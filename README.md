@@ -59,7 +59,7 @@ Verify integrity against `SHA256SUMS.txt`.
 Large `.gguf` weights exceed GitHub's 100 MB file limit and are distributed on **Hugging Face Hub**:
 
 - **Tier 1 — [Noah's Ark 9B (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)** (`noahs-ark-9b`): 9B hybrid local coding/agentic model (`Noahs-Ark-9B-Q6_K.gguf` / `IQ4_XS.gguf` + optional `Noahs-Ark-9B-mmproj-F16.gguf`, MIT) served on `http://127.0.0.1:1235`.
-- **Tier 2 — [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** (`noahs-ark-router-126m`): Full-scratch 125.86M 4-class JSON intent router (`Noahs-Ark-Router-126M-F16.gguf` / `Q8_0.gguf`, 96.7% held-out accuracy, ~20 ms GPU / `0 MiB` CPU mode, MIT) served on `http://127.0.0.1:1236`.
+- **Tier 2 — [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** (`noahs-ark-router-126m`): Full-scratch 125.86M 4-class JSON intent router (`Noahs-Ark-Router-126M-F16.gguf` / `Q8_0.gguf`, 96.7% held-out accuracy, ~20 ms GPU / `0 MiB` CPU mode, MIT) served on `http://127.0.0.1:1236`. Reproducible full-scratch training & evaluation pipeline included in [`training/router-126m/`](training/router-126m/README.md).
 
 ---
 

@@ -20,3 +20,8 @@ Thumbs.db
 probe_*.py
 verify_*.py
 bench_*.py
+
+# Python
+__pycache__/
+*.pyc
+
