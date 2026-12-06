@@ -1,6 +1,7 @@
 import { Code2, Download, Eye, RotateCw, X } from "lucide-react";
 import { useState } from "react";
 import { triggerTextDownload } from "../lib/exportMarkdown";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 
 /**
@@ -12,6 +13,7 @@ export function ArtifactPreview() {
   const artifact = useChatStore((s) => s.activeArtifact);
   const setActiveArtifact = useChatStore((s) => s.setActiveArtifact);
   const isLight = useChatStore((s) => s.config?.ui.theme === "light");
+  const lang = useChatStore((s) => resolveLanguage(s.config?.ui.language));
   const [view, setView] = useState<"preview" | "code">("preview");
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -105,8 +107,8 @@ export function ArtifactPreview() {
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
             className="rounded-md p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
-            title="プレビューを再読込"
-            aria-label="Reload preview"
+            title={tr(lang, "プレビューを再読込", "Reload preview")}
+            aria-label={tr(lang, "プレビューを再読込", "Reload preview")}
           >
             <RotateCw className="h-3.5 w-3.5" />
           </button>
@@ -114,8 +116,8 @@ export function ArtifactPreview() {
             type="button"
             onClick={handleDownload}
             className="rounded-md p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
-            title="ファイルとして保存"
-            aria-label="Download artifact"
+            title={tr(lang, "ファイルとして保存", "Save as file")}
+            aria-label={tr(lang, "ファイルとして保存", "Download artifact")}
           >
             <Download className="h-3.5 w-3.5" />
           </button>
@@ -123,8 +125,8 @@ export function ArtifactPreview() {
             type="button"
             onClick={() => setActiveArtifact(null)}
             className="rounded-md p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
-            title="プレビューを閉じる"
-            aria-label="Close preview"
+            title={tr(lang, "プレビューを閉じる", "Close preview")}
+            aria-label={tr(lang, "プレビューを閉じる", "Close preview")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -140,7 +142,11 @@ export function ArtifactPreview() {
           }`}
         >
           <span>
-            CSP 保護によりプレビュー内の &lt;script&gt; 実行は制限されます（JS 実行は保存してブラウザで開いてください）。
+            {tr(
+              lang,
+              "CSP 保護によりプレビュー内の <script> 実行は制限されます（JS 実行は保存してブラウザで開いてください）。",
+              "Inline <script> execution is restricted by CSP sandbox (save and open in your browser to run JS).",
+            )}
           </span>
         </div>
       )}

@@ -84,7 +84,11 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
       }
     } catch (err) {
       useChatStore.setState({
-        lastError: `RAG 登録失敗: ${err instanceof Error ? err.message : String(err)}`,
+        lastError: tr(
+          lang,
+          `RAG 登録失敗: ${err instanceof Error ? err.message : String(err)}`,
+          `RAG indexing failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
       });
     } finally {
       setIndexingWs(false);
@@ -196,7 +200,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
                     style={{ backgroundColor: "var(--accent)" }}
-                    title="生成中"
+                    title={tr(lang, "生成中", "Generating")}
                   />
                 )}
               </button>
@@ -210,7 +214,11 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                   }}
                   className="rounded p-1 transition-colors duration-100 hover:bg-black/10 hover:text-amber-400 dark:hover:bg-white/10"
                   style={{ color: "var(--text-muted)" }}
-                  title={session.pinned ? "ピン解除" : "ピン留め"}
+                  title={
+                    session.pinned
+                      ? tr(lang, "ピン解除", "Unpin")
+                      : tr(lang, "ピン留め", "Pin")
+                  }
                   aria-label="Toggle pin"
                 >
                   <Pin className="h-3 w-3" />
@@ -221,11 +229,18 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                     onClick={(e) => {
                       e.stopPropagation();
                       void archiveSession(session.id, true);
-                      showToast(`「${session.title}」をアーカイブしました`, "info");
+                      showToast(
+                        tr(
+                          lang,
+                          `「${session.title}」をアーカイブしました`,
+                          `Archived "${session.title}"`,
+                        ),
+                        "info",
+                      );
                     }}
                     className="rounded p-1 transition-colors duration-100 hover:bg-black/10 dark:hover:bg-white/10"
                     style={{ color: "var(--text-muted)" }}
-                    title="アーカイブ"
+                    title={tr(lang, "アーカイブ", "Archive")}
                     aria-label="Archive session"
                   >
                     <Archive className="h-3 w-3" />
@@ -239,7 +254,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                   }}
                   className="rounded p-1 transition-colors duration-100 hover:bg-black/10 dark:hover:bg-white/10"
                   style={{ color: "var(--text-muted)" }}
-                  title="名前変更"
+                  title={tr(lang, "名前変更", "Rename")}
                   aria-label="Rename session"
                 >
                   <Pencil className="h-3 w-3" />
@@ -252,7 +267,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                   }}
                   className="rounded p-1 transition-colors duration-100 hover:bg-black/10 hover:text-rose-400 dark:hover:bg-white/10"
                   style={{ color: "var(--text-muted)" }}
-                  title="削除"
+                  title={tr(lang, "削除", "Delete")}
                   aria-label="Delete session"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -288,7 +303,11 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                 ? "bg-black/[0.04] text-zinc-800"
                 : "bg-white/[0.05] text-zinc-200"
             }`}
-            title={`作業フォルダ: ${workspaceDir}`}
+            title={tr(
+              lang,
+              `作業フォルダ: ${workspaceDir}`,
+              `Workspace: ${workspaceDir}`,
+            )}
           >
             <button
               type="button"
@@ -303,7 +322,11 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
               onClick={() => void handleIndexWorkspaceRag()}
               disabled={indexingWs}
               className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-emerald-400 disabled:opacity-40"
-              title="このプロジェクトをローカル RAG へ登録＆有効化"
+              title={tr(
+                lang,
+                "このプロジェクトをローカル RAG へ登録＆有効化",
+                "Index this workspace into Local RAG and enable",
+              )}
               aria-label="Index workspace to RAG"
             >
               <BookOpen className="h-3 w-3" />
@@ -312,7 +335,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
               type="button"
               onClick={() => void setWorkspaceDir("")}
               className="rounded p-1 text-zinc-500 hover:bg-white/10 hover:text-rose-400"
-              title="プロジェクト紐付けを解除"
+              title={tr(lang, "プロジェクト紐付けを解除", "Unlink workspace")}
               aria-label="Clear workspace"
             >
               <X className="h-3 w-3" />

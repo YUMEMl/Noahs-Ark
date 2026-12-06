@@ -272,7 +272,9 @@ export function RightDrawer() {
               }}
             >
               <div className="flex items-center justify-between px-3 py-2">
-                <span style={{ color: "var(--text-secondary)" }}>接続</span>
+                <span style={{ color: "var(--text-secondary)" }}>
+                  {tr(lang, "接続", "Status")}
+                </span>
                 <span
                   className={
                     connectionStatus === "connected"
@@ -287,14 +289,16 @@ export function RightDrawer() {
                 >
                   {connectionStatus === "connected"
                     ? `${lastLatencyMs ?? 0}ms`
-                    : "未接続"}
+                    : tr(lang, "未接続", "Disconnected")}
                 </span>
               </div>
               <div
                 className="flex items-center justify-between px-3 py-2"
                 style={hairline}
               >
-                <span style={{ color: "var(--text-secondary)" }}>モデル</span>
+                <span style={{ color: "var(--text-secondary)" }}>
+                  {tr(lang, "モデル", "Model")}
+                </span>
                 <span className="max-w-[165px] truncate font-mono">
                   {currentSession?.model || "default"}
                 </span>
@@ -344,7 +348,7 @@ export function RightDrawer() {
                   className="mb-1.5 block text-[11px] font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  プリセット
+                  {tr(lang, "プリセット", "Preset")}
                 </label>
                 <select
                   value=""
@@ -357,7 +361,13 @@ export function RightDrawer() {
                   className={inputCls}
                   style={inputStyle}
                 >
-                  <option value="">プリセットを選択して適用...</option>
+                  <option value="">
+                    {tr(
+                      lang,
+                      "プリセットを選択して適用...",
+                      "Select a preset to apply...",
+                    )}
+                  </option>
                   {(config.paramPresets ?? []).map((pp) => (
                     <option key={pp.id} value={pp.id}>
                       {pp.name} ({pp.description})
@@ -436,7 +446,7 @@ export function RightDrawer() {
                         maxTokens: Number.isFinite(n) && n > 0 ? n : null,
                       });
                     }}
-                    placeholder="自動"
+                    placeholder={tr(lang, "自動", "Auto")}
                     className={`${inputCls} font-mono`}
                     style={inputStyle}
                   />
@@ -478,7 +488,7 @@ export function RightDrawer() {
                 className="flex w-full items-center justify-between text-[11px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                <span>詳細サンプラー</span>
+                <span>{tr(lang, "詳細サンプラー", "Advanced Samplers")}</span>
                 {advancedOpen ? (
                   <ChevronDown className="h-3.5 w-3.5" />
                 ) : (
@@ -587,7 +597,7 @@ export function RightDrawer() {
                         className={inputCls}
                         style={inputStyle}
                       >
-                        <option value="">自動</option>
+                        <option value="">{tr(lang, "自動", "Auto")}</option>
                         <option value="low">low</option>
                         <option value="medium">medium</option>
                         <option value="high">high</option>
@@ -604,7 +614,7 @@ export function RightDrawer() {
                 className="mb-1.5 block text-[11px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                システムプロンプト
+                {tr(lang, "システムプロンプト", "System Prompt")}
               </label>
               <textarea
                 rows={3}
@@ -624,7 +634,10 @@ export function RightDrawer() {
                 style={{ color: "var(--text-secondary)" }}
               >
                 <span>
-                  GBNF Grammar{params.grammar?.trim() ? " (有効)" : ""}
+                  GBNF Grammar
+                  {params.grammar?.trim()
+                    ? tr(lang, " (有効)", " (Active)")
+                    : ""}
                 </span>
                 {gbnfOpen ? (
                   <ChevronDown className="h-3.5 w-3.5" />
@@ -667,7 +680,7 @@ export function RightDrawer() {
                             : null,
                         })
                       }
-                      placeholder="空欄で無効"
+                      placeholder={tr(lang, "空欄で無効", "Empty = disabled")}
                       className={`${inputCls} resize-y font-mono text-[11px]`}
                       style={inputStyle}
                     />
@@ -687,11 +700,13 @@ export function RightDrawer() {
                 borderColor: "var(--border-subtle)",
               }}
             >
-              <span className="font-medium">ローカル RAG</span>
+              <span className="font-medium">
+                {tr(lang, "ローカル RAG", "Local RAG")}
+              </span>
               <ToggleSwitch
                 checked={config.rag.enabled}
                 onChange={(v) => void updateRagConfig({ ...config.rag, enabled: v })}
-                ariaLabel="ローカルRAG切替"
+                ariaLabel={tr(lang, "ローカルRAG切替", "Toggle Local RAG")}
               />
             </div>
 
@@ -748,14 +763,14 @@ export function RightDrawer() {
                 className="block text-[11px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                フォルダ登録
+                {tr(lang, "フォルダ登録", "Index Folder")}
               </label>
               <div className="flex gap-1.5">
                 <input
                   type="text"
                   value={ragPathInput}
                   onChange={(e) => setRagPathInput(e.target.value)}
-                  placeholder="フォルダパス..."
+                  placeholder={tr(lang, "フォルダパス...", "Folder path...")}
                   className={inputCls}
                   style={inputStyle}
                 />
@@ -764,7 +779,7 @@ export function RightDrawer() {
                   onClick={() => void handlePickRagFolder()}
                   className={btnCls}
                   style={{ borderColor: "var(--border-subtle)" }}
-                  aria-label="フォルダを参照"
+                  aria-label={tr(lang, "フォルダを参照", "Browse folder")}
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                 </button>
@@ -779,12 +794,16 @@ export function RightDrawer() {
                   }}
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
-                  {ragIndexing ? "..." : "登録"}
+                  {ragIndexing ? "..." : tr(lang, "登録", "Index")}
                 </button>
               </div>
               {ragReport && (
                 <p className="text-[11px] text-emerald-400">
-                  {ragReport.filesIndexed} ファイル / {ragReport.chunksCreated} チャンク
+                  {tr(
+                    lang,
+                    `${ragReport.filesIndexed} ファイル / ${ragReport.chunksCreated} チャンク`,
+                    `${ragReport.filesIndexed} files / ${ragReport.chunksCreated} chunks`,
+                  )}
                 </p>
               )}
               {ragErr && <p className="text-[11px] text-rose-400">{ragErr}</p>}
@@ -795,7 +814,7 @@ export function RightDrawer() {
                 className="block text-[11px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                検索テスト
+                {tr(lang, "検索テスト", "Test Search")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -805,7 +824,7 @@ export function RightDrawer() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void handleRagTestSearch();
                   }}
-                  placeholder="キーワード..."
+                  placeholder={tr(lang, "キーワード...", "Keyword...")}
                   className={inputCls}
                   style={inputStyle}
                 />
@@ -814,7 +833,7 @@ export function RightDrawer() {
                   onClick={() => void handleRagTestSearch()}
                   className={btnCls}
                   style={{ borderColor: "var(--border-subtle)" }}
-                  aria-label="検索"
+                  aria-label={tr(lang, "検索", "Search")}
                 >
                   <Search className="h-3.5 w-3.5" />
                 </button>
@@ -857,7 +876,7 @@ export function RightDrawer() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span style={{ color: "var(--text-secondary)" }}>
-                  登録済み ({ragSources.length})
+                  {tr(lang, "登録済み", "Indexed")} ({ragSources.length})
                 </span>
                 {ragSources.length > 0 && (
                   <button
@@ -865,7 +884,7 @@ export function RightDrawer() {
                     onClick={() => void ragClearIndex()}
                     className="text-rose-400 hover:underline"
                   >
-                    全削除
+                    {tr(lang, "全削除", "Clear all")}
                   </button>
                 )}
               </div>
@@ -881,7 +900,7 @@ export function RightDrawer() {
                     className="p-3 text-center text-[11px]"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    登録ソースはありません
+                    {tr(lang, "登録ソースはありません", "No indexed sources")}
                   </p>
                 ) : (
                   ragSources.map((src) => (
@@ -931,7 +950,7 @@ export function RightDrawer() {
                     setMemoryInput("");
                   }
                 }}
-                placeholder="記憶を追加..."
+                placeholder={tr(lang, "記憶を追加...", "Add a memory...")}
                 className={inputCls}
                 style={inputStyle}
               />
@@ -950,14 +969,14 @@ export function RightDrawer() {
                 }}
               >
                 <Plus className="h-3.5 w-3.5" />
-                追加
+                {tr(lang, "追加", "Add")}
               </button>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span style={{ color: "var(--text-secondary)" }}>
-                  保存済み ({memories.length})
+                  {tr(lang, "保存済み", "Saved")} ({memories.length})
                 </span>
                 {memories.length > 0 && (
                   <button
@@ -965,7 +984,7 @@ export function RightDrawer() {
                     onClick={() => void clearMemories()}
                     className="text-rose-400 hover:underline"
                   >
-                    全削除
+                    {tr(lang, "全削除", "Clear all")}
                   </button>
                 )}
               </div>
@@ -974,7 +993,7 @@ export function RightDrawer() {
                   className="py-6 text-center text-[11px]"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  メモリはありません
+                  {tr(lang, "メモリはありません", "No saved memories")}
                 </p>
               ) : (
                 <div
@@ -1036,12 +1055,12 @@ export function RightDrawer() {
                   }
                 >
                   {serverStatus.phase === "starting"
-                    ? "起動中..."
+                    ? tr(lang, "起動中...", "Starting...")
                     : serverStatus.running
                       ? serverStatus.mainExternal
-                        ? "外部稼働中"
+                        ? tr(lang, "外部稼働中", "External")
                         : `PID ${serverStatus.pid ?? "?"}`
-                      : "停止中"}
+                      : tr(lang, "停止中", "Stopped")}
                 </span>
               </div>
               {serverStatus.routerRunning && (
@@ -1049,10 +1068,10 @@ export function RightDrawer() {
                   className="mt-1 flex items-center justify-between font-mono text-[10.5px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  <span>126M ルーター</span>
+                  <span>{tr(lang, "126M ルーター", "126M Router")}</span>
                   <span className="text-emerald-400">
                     {serverStatus.routerExternal
-                      ? "外部稼働中"
+                      ? tr(lang, "外部稼働中", "External")
                       : `PID ${serverStatus.routerPid ?? "?"}`}
                   </span>
                 </div>
@@ -1067,7 +1086,11 @@ export function RightDrawer() {
                     color: "var(--text-primary)",
                   }}
                 >
-                  3-Tier 自動起動を適用＆起動
+                  {tr(
+                    lang,
+                    "3-Tier 自動起動を適用＆起動",
+                    "Apply 3-Tier Auto-Start & Launch",
+                  )}
                 </button>
               )}
               {serverStatus.running && serverStatus.url && (
@@ -1076,7 +1099,11 @@ export function RightDrawer() {
                   onClick={() => void setApiUrl(serverStatus.url!)}
                   className="mt-2 w-full rounded-md border border-emerald-500/30 bg-emerald-500/10 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/20"
                 >
-                  {serverStatus.url} へ接続
+                  {tr(
+                    lang,
+                    `${serverStatus.url} へ接続`,
+                    `Connect to ${serverStatus.url}`,
+                  )}
                 </button>
               )}
             </div>
@@ -1087,7 +1114,7 @@ export function RightDrawer() {
                   className="mb-1 block text-[11px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  バイナリ
+                  {tr(lang, "バイナリ", "Binary")}
                 </label>
                 <div className="flex gap-1.5">
                   <input
@@ -1104,7 +1131,7 @@ export function RightDrawer() {
                     onClick={() => void handlePickBinary()}
                     className={btnCls}
                     style={{ borderColor: "var(--border-subtle)" }}
-                    aria-label="バイナリを選択"
+                    aria-label={tr(lang, "バイナリを選択", "Browse binary")}
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                   </button>
@@ -1121,7 +1148,7 @@ export function RightDrawer() {
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <RefreshCw className="h-3 w-3" />
-                    スキャン
+                    {tr(lang, "スキャン", "Scan")}
                   </button>
                 </div>
                 <div className="flex gap-1.5">
@@ -1139,7 +1166,7 @@ export function RightDrawer() {
                     onClick={() => void handlePickGguf()}
                     className={btnCls}
                     style={{ borderColor: "var(--border-subtle)" }}
-                    aria-label="GGUFを選択"
+                    aria-label={tr(lang, "GGUFを選択", "Browse GGUF")}
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                   </button>
@@ -1157,7 +1184,9 @@ export function RightDrawer() {
                     className={`${inputCls} mt-1.5`}
                     style={inputStyle}
                   >
-                    <option value="">検出済み ({ggufModels.length})...</option>
+                    <option value="">
+                      {tr(lang, "検出済み", "Detected")} ({ggufModels.length})...
+                    </option>
                     {ggufModels.map((m) => (
                       <option key={m.path} value={m.path}>
                         {m.name} ({(m.sizeMb / 1024).toFixed(1)} GB)
@@ -1224,7 +1253,7 @@ export function RightDrawer() {
                   className="flex w-full items-center justify-center gap-1.5 rounded-md border border-rose-500/35 py-1.5 font-medium text-rose-400 hover:bg-rose-500/10 disabled:opacity-40"
                 >
                   <Square className="h-3 w-3 fill-current" />
-                  停止
+                  {tr(lang, "停止", "Stop")}
                 </button>
               ) : (
                 <button
@@ -1238,7 +1267,7 @@ export function RightDrawer() {
                   }}
                 >
                   <Play className="h-3 w-3 fill-current" />
-                  起動
+                  {tr(lang, "起動", "Start")}
                 </button>
               )}
 
@@ -1252,11 +1281,13 @@ export function RightDrawer() {
                 className="mb-1 text-[11px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                ログ ({serverStatus.logs.length})
+                {tr(lang, "ログ", "Logs")} ({serverStatus.logs.length})
               </p>
               <div className="h-40 overflow-y-auto rounded-md border border-white/[0.08] bg-[#090b0f] p-2 font-mono text-[10px] leading-relaxed text-zinc-300">
                 {serverStatus.logs.length === 0 ? (
-                  <span className="text-zinc-600">ログなし</span>
+                  <span className="text-zinc-600">
+                    {tr(lang, "ログなし", "No logs")}
+                  </span>
                 ) : (
                   serverStatus.logs.map((line, i) => (
                     <div key={i} className="break-all">

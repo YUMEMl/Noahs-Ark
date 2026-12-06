@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { notifyTurnCompletedIfBackground } from "../lib/settingsUtils";
 import { tauriApi } from "../lib/tauri";
+import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import type {
   AppConfig,
   ArtifactPayload,
@@ -81,6 +83,7 @@ interface ChatStore {
   rightDrawerTab: "params" | "rag" | "memory" | "server";
 
   streamingMessages: Record<string, ChatMessage>;
+  compacting: boolean;
   lastError: string | null;
   toast: { message: string; tone: "success" | "info" } | null;
   initialized: boolean;
@@ -180,6 +183,8 @@ interface ChatStore {
   editMessageAndResend: (messageId: string, content: string) => Promise<void>;
   regenerateLastResponse: () => Promise<void>;
   abortCurrentSession: () => Promise<void>;
+  compactSession: (keepRecent?: number) => Promise<boolean>;
+  revertFileCheckpoint: (checkpointId: string) => Promise<boolean>;
   clearError: () => void;
 
   handleStreamEvent: (event: StreamEvent) => void;
@@ -268,6 +273,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   rightDrawerTab: "params",
 
   streamingMessages: {},
+  compacting: false,
   lastError: null,
   toast: null,
   initialized: false,
@@ -1095,9 +1101,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const preset =
       get().threeTierPreset ?? (await tauriApi.detectThreeTierPreset());
     if (!preset) {
+      const lang = resolveLanguage(get().config?.ui.language);
       set({
-        lastError:
-          "3-Tier モデルファイルが見つかりません（llama-server.exe / MiMo-9B GGUF を確認してください）",
+        lastError: tr(
+          lang,
+          "3-Tier モデルファイルが見つかりません（llama-server.exe / メイン GGUF を確認してください）",
+          "3-Tier model files not found (check llama-server.exe and main GGUF path).",
+        ),
       });
       return false;
     }
@@ -1118,7 +1128,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       });
     }
     await get().startLocalServer(preset);
-    get().showToast("3-Tier 自動起動を有効化し、サーバーを起動中...", "info");
+    const lang = resolveLanguage(get().config?.ui.language);
+    get().showToast(
+      tr(
+        lang,
+        "3-Tier 自動起動を有効化し、サーバーを起動中...",
+        "Enabled 3-Tier auto-start and starting local server...",
+      ),
+      "info",
+    );
     return true;
   },
 
@@ -1128,10 +1146,19 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     if (nextStatus.phase === "ready" && prevPhase !== "ready") {
       void get().refreshModels();
       void get().refreshGpuTelemetry();
+      const lang = resolveLanguage(get().config?.ui.language);
       get().showToast(
         nextStatus.routerRunning
-          ? "3-Tier サーバー (9B + 126M) が準備完了しました"
-          : "ローカルサーバーが準備完了しました",
+          ? tr(
+              lang,
+              "3-Tier サーバー (9B + 126M) が準備完了しました",
+              "3-Tier servers (9B + 126M) are ready",
+            )
+          : tr(
+              lang,
+              "ローカルサーバーが準備完了しました",
+              "Local server is ready",
+            ),
         "success",
       );
     } else if (nextStatus.phase === "stopped" && prevPhase !== "stopped") {
@@ -1171,11 +1198,30 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
   sendMessage: async (content: string, images: ImageAttachment[] = []) => {
     const trimmed = content.trim();
-    const { currentSession } = get();
+    const { currentSession, config, serverCtxSize, compacting } = get();
     if ((!trimmed && images.length === 0) || !currentSession) return;
 
     const sessionId = currentSession.id;
     set({ lastError: null });
+
+    // Auto-Compaction: コンテキスト上限 78% 超過かつ 6 メッセージ以上のとき送信前に自動圧縮
+    if (
+      config?.ui.autoCompact &&
+      !compacting &&
+      currentSession.messages.length >= 6
+    ) {
+      const params = currentSession.params ?? config.defaultParams;
+      const ctxCap =
+        params.contextLimit ?? serverCtxSize ?? config.server.ctxSize ?? 8192;
+      const estTokens = estimateSessionContextTokens(
+        config.systemPrompt,
+        currentSession.messages,
+        trimmed,
+      );
+      if (estTokens >= Math.floor(ctxCap * 0.78)) {
+        await get().compactSession(4);
+      }
+    }
 
     try {
       const assistantMessageId = await tauriApi.sendMessage(
@@ -1273,6 +1319,67 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       await tauriApi.abortSession(currentSession.id);
     } catch (err) {
       set({ lastError: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  compactSession: async (keepRecent = 4) => {
+    const { currentSession, compacting } = get();
+    if (!currentSession || compacting || currentSession.isStreaming) {
+      return false;
+    }
+    const lang = resolveLanguage(get().config?.ui.language);
+    set({ compacting: true, lastError: null });
+    try {
+      const updated = await tauriApi.compactSession(
+        currentSession.id,
+        keepRecent,
+      );
+      set((state) => ({
+        compacting: false,
+        currentSession:
+          state.currentSession?.id === currentSession.id
+            ? updated
+            : state.currentSession,
+      }));
+      await get().refreshSessions();
+      get().showToast(
+        tr(
+          lang,
+          "会話コンテキストを圧縮しました",
+          "Conversation context compacted",
+        ),
+        "success",
+      );
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set({ compacting: false, lastError: msg });
+      return false;
+    }
+  },
+
+  revertFileCheckpoint: async (checkpointId: string) => {
+    const { currentSession } = get();
+    const lang = resolveLanguage(get().config?.ui.language);
+    try {
+      const summary = await tauriApi.revertFileCheckpoint(checkpointId);
+      if (currentSession) {
+        const refreshed = await tauriApi.getSession(currentSession.id);
+        set((state) => ({
+          currentSession:
+            state.currentSession?.id === currentSession.id
+              ? refreshed
+              : state.currentSession,
+        }));
+      }
+      get().showToast(
+        tr(lang, `復元完了: ${summary}`, `Reverted: ${summary}`),
+        "success",
+      );
+      return true;
+    } catch (err) {
+      set({ lastError: err instanceof Error ? err.message : String(err) });
+      return false;
     }
   },
 

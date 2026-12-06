@@ -1,4 +1,5 @@
 import { CheckCircle2, Info, X } from "lucide-react";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 
 /**
@@ -7,6 +8,7 @@ import { useChatStore } from "../store/chatStore";
 export function ToastBanner() {
   const toast = useChatStore((s) => s.toast);
   const dismissToast = useChatStore((s) => s.dismissToast);
+  const lang = useChatStore((s) => resolveLanguage(s.config?.ui.language));
 
   if (!toast) return null;
 
@@ -36,7 +38,7 @@ export function ToastBanner() {
           type="button"
           onClick={dismissToast}
           className="ml-1 rounded p-0.5 opacity-60 transition hover:opacity-100"
-          aria-label="通知を閉じる"
+          aria-label={tr(lang, "通知を閉じる", "Dismiss notification")}
         >
           <X className="h-3 w-3" />
         </button>

@@ -395,6 +395,8 @@ pub struct UiPreferences {
     #[serde(default)]
     pub mask_server_logs: bool,
     #[serde(default)]
+    pub auto_compact: bool,
+    #[serde(default)]
     pub shortcuts: ShortcutMap,
 }
 
@@ -433,6 +435,7 @@ impl Default for UiPreferences {
             show_code_line_numbers: true,
             notify_on_complete: false,
             mask_server_logs: false,
+            auto_compact: false,
             shortcuts: ShortcutMap::default(),
         }
     }
@@ -1152,6 +1155,21 @@ pub struct MemoryItem {
     pub created_at: String,
 }
 
+/// エージェント `write_file` 実行前のファイル復元チェックポイント
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileCheckpoint {
+    pub id: String,
+    pub workspace_dir: String,
+    pub relative_path: String,
+    pub existed_before: bool,
+    pub previous_content: Option<String>,
+    pub diff: String,
+    #[serde(default)]
+    pub reverted: bool,
+    pub created_at: String,
+}
+
 /// エージェントツール実行記録（Bionic / Claude Code ツールカード表示用）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1161,6 +1179,36 @@ pub struct ToolCallRecord {
     pub arguments: String,
     pub result: String,
     pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub reverted: bool,
+}
+
+impl ToolCallRecord {
+    pub fn simple(
+        id: String,
+        name: String,
+        arguments: String,
+        result: String,
+        ok: bool,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            arguments,
+            result,
+            ok,
+            diff: None,
+            checkpoint_id: None,
+            file_path: None,
+            reverted: false,
+        }
+    }
 }
 
 /// 生成パフォーマンス計測メトリクス

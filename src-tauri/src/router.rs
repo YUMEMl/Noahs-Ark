@@ -51,7 +51,7 @@ pub struct AutoRouterConfig {
     /// ルーターサーバー URL（既定 http://127.0.0.1:1236）
     #[serde(default = "default_router_api_url")]
     pub api_url: String,
-    /// ルーターモデルエイリアス（既定 scratch-126m-v2）
+    /// ルーターモデルエイリアス（既定 noahs-ark-router-126m）
     #[serde(default = "default_router_model")]
     pub model: String,
     /// 分類タイムアウト ms（200..=10000、既定 1500）

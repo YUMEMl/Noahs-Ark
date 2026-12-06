@@ -27,6 +27,7 @@ import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { formatMetrics } from "../lib/exportMarkdown";
+import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isAllowedMarkdownImageSrc,
   sanitizeMarkdownLinkHref,
@@ -39,6 +40,7 @@ import { TaskProgressCard } from "./TaskProgressCard";
 import type {
   ChatMessage,
   CommandRisk,
+  LanguageMode,
   PermissionLevel,
   ShellExecResult,
 } from "../types/llm";
@@ -122,12 +124,14 @@ const SHELL_LANGS = new Set([
 function CodeBlock({
   language,
   code,
+  lang = "ja",
   permissionLevel = "off",
   defaultLineNumbers = true,
   onSendCommandOutput,
 }: {
   language: string;
   code: string;
+  lang?: LanguageMode;
   permissionLevel?: PermissionLevel;
   defaultLineNumbers?: boolean;
   onSendCommandOutput?: (formattedOutput: string) => void;
@@ -240,9 +244,13 @@ function CodeBlock({
           {hasBidiOrInvisible && (
             <span
               className="rounded bg-rose-500/20 px-1.5 py-0.5 font-sans text-[10px] text-rose-400"
-              title="不可視文字または Unicode BiDi 制御文字が含まれています。表示と実際の実行内容が異なる可能性があります。"
+              title={tr(
+                lang,
+                "不可視文字または Unicode BiDi 制御文字が含まれています。表示と実際の実行内容が異なる可能性があります。",
+                "Contains invisible or Unicode BiDi control characters; displayed text may differ from executed content.",
+              )}
             >
-              ⚠ 不可視/BiDi文字
+              {tr(lang, "⚠ 不可視/BiDi文字", "⚠ Invisible/BiDi chars")}
             </span>
           )}
         </span>
@@ -261,7 +269,11 @@ function CodeBlock({
                 })
               }
               className="flex items-center gap-1 rounded px-1.5 py-0.5 text-sky-400 transition hover:bg-black/10 dark:hover:bg-white/[0.08]"
-              title="サンドボックス内でインタラクティブにプレビュー表示"
+              title={tr(
+                lang,
+                "サンドボックス内でインタラクティブにプレビュー表示",
+                "Open interactive sandboxed preview",
+              )}
             >
               <Eye className="h-3 w-3" />
               Preview
@@ -273,7 +285,11 @@ function CodeBlock({
               disabled={running}
               onClick={() => void handleRunClick()}
               className="flex items-center gap-1 rounded px-1.5 py-0.5 text-emerald-500 transition hover:bg-black/10 disabled:opacity-40 dark:text-emerald-400 dark:hover:bg-white/[0.08]"
-              title="現在の権限ポリシーに従ってコマンドを実行"
+              title={tr(
+                lang,
+                "現在の権限ポリシーに従ってコマンドを実行",
+                "Execute command under active permission policy",
+              )}
             >
               <Play className="h-3 w-3 fill-current" />
               {running ? "Running..." : "Run"}
@@ -285,7 +301,11 @@ function CodeBlock({
               onClick={() => setCollapsed((c) => !c)}
               className="flex items-center gap-0.5 rounded px-1.5 py-0.5 transition hover:opacity-100"
               style={{ color: "var(--text-secondary)" }}
-              title={collapsed ? "コードを展開" : "コードを折りたたむ"}
+              title={
+                collapsed
+                  ? tr(lang, "コードを展開", "Expand code")
+                  : tr(lang, "コードを折りたたむ", "Collapse code")
+              }
             >
               {collapsed ? (
                 <ChevronDown className="h-3 w-3" />
@@ -304,7 +324,7 @@ function CodeBlock({
                 ? "var(--accent-soft)"
                 : "transparent",
             }}
-            title="行番号表示切替"
+            title={tr(lang, "行番号表示切替", "Toggle line numbers")}
           >
             <Hash className="h-3 w-3" />
           </button>
@@ -316,7 +336,7 @@ function CodeBlock({
               color: wrap ? "var(--accent)" : "var(--text-muted)",
               backgroundColor: wrap ? "var(--accent-soft)" : "transparent",
             }}
-            title="折り返し表示切替"
+            title={tr(lang, "折り返し表示切替", "Toggle word wrap")}
           >
             <WrapText className="h-3 w-3" />
           </button>
@@ -389,7 +409,11 @@ function CodeBlock({
           }}
         >
           <ChevronDown className="h-3 w-3" />
-          残り {lineCount - 12} 行を展開
+          {tr(
+            lang,
+            `残り ${lineCount - 12} 行を展開`,
+            `Expand ${lineCount - 12} more lines`,
+          )}
         </button>
       )}
 
@@ -404,8 +428,16 @@ function CodeBlock({
           <span className="flex items-center gap-1.5">
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
             {pendingConfirm === "high_risk"
-              ? "自動レビュー警告: 破壊的操作または高リスクコマンドです。本当に実行しますか？"
-              : "このコマンドの実行を承認しますか？"}
+              ? tr(
+                  lang,
+                  "自動レビュー警告: 破壊的操作または高リスクコマンドです。本当に実行しますか？",
+                  "AutoReview warning: destructive or high-risk command. Execute anyway?",
+                )
+              : tr(
+                  lang,
+                  "このコマンドの実行を承認しますか？",
+                  "Approve executing this command?",
+                )}
           </span>
           <div className="flex items-center gap-1.5">
             <button
@@ -417,7 +449,7 @@ function CodeBlock({
                 color: "var(--text-secondary)",
               }}
             >
-              キャンセル
+              {tr(lang, "キャンセル", "Cancel")}
             </button>
             <button
               type="button"
@@ -432,7 +464,7 @@ function CodeBlock({
                     }
               }
             >
-              承認して実行
+              {tr(lang, "承認して実行", "Approve & Run")}
             </button>
           </div>
         </div>
@@ -466,8 +498,8 @@ function CodeBlock({
                   type="button"
                   onClick={() => {
                     const parts = [
-                      `実行コマンド:\n\`\`\`${language || "shell"}\n${execResult.command}\n\`\`\``,
-                      `終了コード: ${execResult.exitCode}${execResult.timedOut ? " (timeout)" : ""}`,
+                      `${tr(lang, "実行コマンド", "Executed command")}:\n\`\`\`${language || "shell"}\n${execResult.command}\n\`\`\``,
+                      `${tr(lang, "終了コード", "Exit code")}: ${execResult.exitCode}${execResult.timedOut ? " (timeout)" : ""}`,
                       execResult.stdout.trim()
                         ? `stdout:\n\`\`\`text\n${execResult.stdout.trim()}\n\`\`\``
                         : null,
@@ -484,7 +516,7 @@ function CodeBlock({
                   }}
                 >
                   <Send className="h-2.5 w-2.5" />
-                  結果を AI へ送信
+                  {tr(lang, "結果を AI へ送信", "Send output to AI")}
                 </button>
               )}
               <button
@@ -492,7 +524,7 @@ function CodeBlock({
                 onClick={() => setExecResult(null)}
                 className="text-[10px] hover:opacity-100"
               >
-                閉じる
+                {tr(lang, "閉じる", "Close")}
               </button>
             </div>
           </div>
@@ -535,10 +567,15 @@ export function MessageBubble({
   const [editing, setEditing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [draft, setDraft] = useState(message.content);
-  const [toolsOpen, setToolsOpen] = useState(isStreaming);
+  const [toolsOpen, setToolsOpen] = useState(
+    isStreaming || (message.toolCalls ?? []).some((t) => Boolean(t.diff)),
+  );
   const [ragOpen, setRagOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(isStreaming);
+  const [revertingId, setRevertingId] = useState<string | null>(null);
   const uiPrefs = useChatStore((s) => s.config?.ui);
+  const revertFileCheckpoint = useChatStore((s) => s.revertFileCheckpoint);
+  const lang = resolveLanguage(uiPrefs?.language);
   const isUser = message.role === "user";
 
   const parsed = splitThinkBlocks(message.content, message.reasoning);
@@ -552,10 +589,13 @@ export function MessageBubble({
   }, [isStreaming, parsed.isThinkingOpen, uiPrefs?.autoCollapseThink]);
 
   useEffect(() => {
-    if (!isStreaming) {
+    const hasDiff = (message.toolCalls ?? []).some((t) => Boolean(t.diff));
+    if (!isStreaming && !hasDiff) {
       setToolsOpen(false);
+    } else if (hasDiff) {
+      setToolsOpen(true);
     }
-  }, [isStreaming]);
+  }, [isStreaming, message.toolCalls]);
 
   useEffect(() => {
     return () => {
@@ -572,11 +612,13 @@ export function MessageBubble({
       setSpeaking(false);
       return;
     }
-    const clean = textToSpeak.replace(/```[\s\S]*?```/g, " コードブロック ").trim();
+    const clean = textToSpeak
+      .replace(/```[\s\S]*?```/g, tr(lang, " コードブロック ", " code block "))
+      .trim();
     if (!clean) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = "ja-JP";
+    utterance.lang = lang === "en" ? "en-US" : "ja-JP";
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
     setSpeaking(true);
@@ -635,7 +677,7 @@ export function MessageBubble({
                     : "border-white/10 text-zinc-300 hover:bg-white/[0.06]"
                 }`}
               >
-                キャンセル
+                {tr(lang, "キャンセル", "Cancel")}
               </button>
                 <button
                   type="button"
@@ -646,7 +688,7 @@ export function MessageBubble({
                     color: "var(--accent-fg)",
                   }}
                 >
-                  分岐して再送信
+                  {tr(lang, "分岐して再送信", "Branch & Resend")}
                 </button>
             </div>
           </div>
@@ -739,8 +781,16 @@ export function MessageBubble({
           style={{ color: "var(--text-muted)" }}
           title={
             message.routeDecision.fallbackReason
-              ? `Auto-Router フォールバック: ${message.routeDecision.fallbackReason}`
-              : `Auto-Router 判定: ${message.routeDecision.route} (${message.routeDecision.latencyMs}ms)`
+              ? tr(
+                  lang,
+                  `Auto-Router フォールバック: ${message.routeDecision.fallbackReason}`,
+                  `Auto-Router fallback: ${message.routeDecision.fallbackReason}`,
+                )
+              : tr(
+                  lang,
+                  `Auto-Router 判定: ${message.routeDecision.route} (${message.routeDecision.latencyMs}ms)`,
+                  `Auto-Router route: ${message.routeDecision.route} (${message.routeDecision.latencyMs}ms)`,
+                )
           }
         >
           <span>
@@ -790,7 +840,9 @@ export function MessageBubble({
               className="h-3 w-3 shrink-0"
               style={{ color: "var(--text-muted)" }}
             />
-            <span>ツール実行 ({toolCalls.length})</span>
+            <span>
+              {tr(lang, "ツール実行", "Tool calls")} ({toolCalls.length})
+            </span>
           </button>
           <div className="accordion-grid" data-open={toolsOpen}>
             <div className="accordion-inner">
@@ -814,20 +866,108 @@ export function MessageBubble({
                           }`}
                         />
                         {tc.name}
+                        {tc.filePath && (
+                          <span
+                            className="font-normal"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            · {tc.filePath}
+                          </span>
+                        )}
                       </span>
-                      <span
-                        className="text-[10px]"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        {tc.ok ? "ok" : "error"}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {tc.checkpointId &&
+                          (tc.reverted ? (
+                            <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-sans text-[10px] text-emerald-400">
+                              {tr(lang, "復元済み", "Reverted")}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                isStreaming || revertingId === tc.checkpointId
+                              }
+                              onClick={() => {
+                                const cid = tc.checkpointId;
+                                if (!cid) return;
+                                setRevertingId(cid);
+                                void revertFileCheckpoint(cid).finally(() =>
+                                  setRevertingId(null),
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-sans text-[10px] transition hover:bg-black/10 disabled:opacity-45 dark:hover:bg-white/[0.08]"
+                              style={{
+                                borderColor: "var(--border-strong)",
+                                color: "var(--text-primary)",
+                              }}
+                              title={tr(
+                                lang,
+                                "このファイル変更を直前の状態へ戻す",
+                                "Revert this file edit back to pre-write checkpoint",
+                              )}
+                            >
+                              <RotateCcw className="h-2.5 w-2.5" />
+                              {revertingId === tc.checkpointId
+                                ? tr(lang, "復元中...", "Reverting...")
+                                : tr(lang, "元に戻す", "Revert")}
+                            </button>
+                          ))}
+                        <span
+                          className="text-[10px]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {tc.ok ? "ok" : "error"}
+                        </span>
+                      </div>
                     </div>
-                    {tc.arguments && (
+                    {tc.arguments && !tc.diff && (
                       <div
                         className="mt-0.5 truncate text-[10.5px]"
                         style={{ color: "var(--text-muted)" }}
                       >
                         {tc.arguments}
+                      </div>
+                    )}
+                    {tc.diff && (
+                      <div
+                        className="my-1.5 max-h-56 overflow-auto rounded border font-mono text-[10.5px] leading-relaxed"
+                        style={{
+                          backgroundColor: "var(--code-bg)",
+                          borderColor: "var(--border-subtle)",
+                        }}
+                      >
+                        {tc.diff.split("\n").map((line, li) => {
+                          const isAdd =
+                            line.startsWith("+") && !line.startsWith("+++");
+                          const isDel =
+                            line.startsWith("-") && !line.startsWith("---");
+                          const isHunk = line.startsWith("@@");
+                          const isHeader =
+                            line.startsWith("--- ") || line.startsWith("+++ ");
+                          return (
+                            <div
+                              key={li}
+                              className={`whitespace-pre px-2 py-0.5 ${
+                                isAdd
+                                  ? "bg-emerald-500/15 text-emerald-300"
+                                  : isDel
+                                    ? "bg-rose-500/15 text-rose-300"
+                                    : isHunk
+                                      ? "bg-sky-500/10 text-sky-400"
+                                      : isHeader
+                                        ? "font-semibold opacity-75"
+                                        : ""
+                              }`}
+                              style={
+                                !isAdd && !isDel && !isHunk
+                                  ? { color: "var(--text-secondary)" }
+                                  : undefined
+                              }
+                            >
+                              {line || " "}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                     {tc.result && (
@@ -874,7 +1014,10 @@ export function MessageBubble({
               className="h-3 w-3 shrink-0"
               style={{ color: "var(--text-muted)" }}
             />
-            <span>参照ドキュメント ({ragSources.length})</span>
+            <span>
+              {tr(lang, "参照ドキュメント", "Referenced documents")} (
+              {ragSources.length})
+            </span>
           </button>
           <div className="accordion-grid" data-open={ragOpen}>
             <div className="accordion-inner">
@@ -938,8 +1081,8 @@ export function MessageBubble({
             />
             <span>
               {isStreaming && parsed.isThinkingOpen
-                ? "思考中..."
-                : "思考プロセス"}
+                ? tr(lang, "思考中...", "Thinking...")
+                : tr(lang, "思考プロセス", "Thinking")}
             </span>
             <span
               className="text-[10.5px] tabular-nums"
@@ -979,6 +1122,7 @@ export function MessageBubble({
                     <CodeBlock
                       language={match?.[1] ?? ""}
                       code={raw}
+                      lang={lang}
                       permissionLevel={permissionLevel}
                       defaultLineNumbers={
                         uiPrefs?.showCodeLineNumbers ?? true
@@ -1010,7 +1154,11 @@ export function MessageBubble({
                       e.preventDefault();
                       void navigator.clipboard?.writeText(safeHref).catch(() => {});
                     }}
-                    title={`クリックで URL をコピー（WebView 内の直接遷移を無効化）: ${safeHref}`}
+                    title={tr(
+                      lang,
+                      `クリックで URL をコピー（WebView 内の直接遷移を無効化）: ${safeHref}`,
+                      `Click to copy URL (direct WebView navigation disabled): ${safeHref}`,
+                    )}
                     className="cursor-pointer underline decoration-sky-400/60 underline-offset-2 hover:text-sky-300"
                   >
                     {children}
@@ -1022,7 +1170,11 @@ export function MessageBubble({
                 if (!isAllowedMarkdownImageSrc(src)) {
                   return (
                     <span className="inline-block rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-zinc-400">
-                      [外部画像をブロック: {alt || "image"}]
+                      {tr(
+                        lang,
+                        `[外部画像をブロック: ${alt || "image"}]`,
+                        `[External image blocked: ${alt || "image"}]`,
+                      )}
                     </span>
                   );
                 }
@@ -1039,7 +1191,10 @@ export function MessageBubble({
             {parsed.content}
           </ReactMarkdown>
         ) : isStreaming ? (
-          <span className="streaming-caret" aria-label="生成中" />
+          <span
+            className="streaming-caret"
+            aria-label={tr(lang, "生成中", "Streaming")}
+          />
         ) : null}
       </div>
 
@@ -1082,17 +1237,25 @@ export function MessageBubble({
                   className={`flex items-center gap-1 hover:text-zinc-200 ${
                     speaking ? "text-sky-400" : ""
                   }`}
-                  title={speaking ? "読み上げを停止" : "音声で読み上げ (Web Speech TTS)"}
+                  title={
+                    speaking
+                      ? tr(lang, "読み上げを停止", "Stop reading aloud")
+                      : tr(
+                          lang,
+                          "音声で読み上げ (Web Speech TTS)",
+                          "Read aloud (Web Speech TTS)",
+                        )
+                  }
                 >
                   {speaking ? (
                     <>
                       <VolumeX className="h-3.5 w-3.5" />
-                      停止
+                      {tr(lang, "停止", "Stop")}
                     </>
                   ) : (
                     <>
                       <Volume2 className="h-3.5 w-3.5" />
-                      読み上げ
+                      {tr(lang, "読み上げ", "Read")}
                     </>
                   )}
                 </button>
@@ -1103,10 +1266,14 @@ export function MessageBubble({
                   type="button"
                   onClick={onRegenerate}
                   className="flex items-center gap-1 hover:text-zinc-200"
-                  title="Regenerate (creates new branch)"
+                  title={tr(
+                    lang,
+                    "再生成（新しい分岐を作成）",
+                    "Regenerate (creates new branch)",
+                  )}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  再生成
+                  {tr(lang, "再生成", "Regenerate")}
                 </button>
               )}
 
@@ -1115,10 +1282,14 @@ export function MessageBubble({
                   type="button"
                   onClick={() => onFork(message.id)}
                   className="flex items-center gap-1 hover:text-zinc-200"
-                  title="ここまでの会話を新しいチャットとして複製"
+                  title={tr(
+                    lang,
+                    "ここまでの会話を新しいチャットとして複製",
+                    "Fork conversation up to this message into a new chat",
+                  )}
                 >
                   <GitFork className="h-3.5 w-3.5" />
-                  複製
+                  {tr(lang, "複製", "Fork")}
                 </button>
               )}
 
@@ -1127,10 +1298,10 @@ export function MessageBubble({
                   type="button"
                   onClick={() => onDelete(message.id)}
                   className="flex items-center gap-1 hover:text-rose-400"
-                  title="Delete branch"
+                  title={tr(lang, "分岐を削除", "Delete branch")}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  削除
+                  {tr(lang, "削除", "Delete")}
                 </button>
               )}
             </div>

@@ -5,6 +5,7 @@ import {
   Cpu,
   FolderOpen,
   MessageSquare,
+  Minimize2,
   Moon,
   Plus,
   Radar,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { filterSessions } from "../lib/exportMarkdown";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 import { DEFAULT_AUTO_ROUTER_CONFIG } from "../types/llm";
 
@@ -57,6 +59,8 @@ export function CommandPalette({
   const setWorkspaceDir = useChatStore((s) => s.setWorkspaceDir);
   const openRightDrawerTab = useChatStore((s) => s.openRightDrawerTab);
   const autoDiscoverAndConnect = useChatStore((s) => s.autoDiscoverAndConnect);
+  const compactSession = useChatStore((s) => s.compactSession);
+  const currentSession = useChatStore((s) => s.currentSession);
 
   useEffect(() => {
     if (open) {
@@ -68,6 +72,7 @@ export function CommandPalette({
   if (!open) return null;
 
   const isLight = config?.ui.theme === "light";
+  const lang = resolveLanguage(config?.ui.language);
   const q = query.trim().toLowerCase();
 
   const runAndClose = (fn: () => void) => {
@@ -80,7 +85,7 @@ export function CommandPalette({
     {
       id: "act-new",
       section: "Actions",
-      label: "新規チャットを作成",
+      label: tr(lang, "新規チャットを作成", "New Chat"),
       meta: "Ctrl+N",
       icon: <Plus className="h-4 w-4 text-zinc-400" />,
       run: () => {
@@ -88,10 +93,30 @@ export function CommandPalette({
         void createSession();
       },
     },
+    ...(currentSession && currentSession.messages.length >= 4
+      ? [
+          {
+            id: "act-compact",
+            section: "Actions" as const,
+            label: tr(
+              lang,
+              "会話コンテキストを圧縮 (要約)",
+              "Compact conversation context (summarize)",
+            ),
+            meta: `${currentSession.messages.length} msgs`,
+            icon: <Minimize2 className="h-4 w-4 text-zinc-400" />,
+            run: () => void compactSession(4),
+          },
+        ]
+      : []),
     {
       id: "act-discover",
       section: "Actions",
-      label: "ローカル推論サーバーを自動検出して接続",
+      label: tr(
+        lang,
+        "ローカル推論サーバーを自動検出して接続",
+        "Auto-discover and connect to local inference server",
+      ),
       meta: "1235/8080/1234/11434",
       icon: <Radar className="h-4 w-4 text-emerald-400" />,
       run: () => void autoDiscoverAndConnect(),
@@ -99,7 +124,11 @@ export function CommandPalette({
     {
       id: "act-auto-router",
       section: "Actions",
-      label: `Auto-Router (126M 意図分類) を ${config?.router?.enabled ? "OFF" : "ON"} に切り替え`,
+      label: tr(
+        lang,
+        `Auto-Router (126M 意図分類) を ${config?.router?.enabled ? "OFF" : "ON"} に切り替え`,
+        `Turn Auto-Router (126M intent classifier) ${config?.router?.enabled ? "OFF" : "ON"}`,
+      ),
       meta: config?.router?.model ?? DEFAULT_AUTO_ROUTER_CONFIG.model,
       icon: <Route className="h-4 w-4 text-zinc-400" />,
       run: () => {
@@ -111,8 +140,14 @@ export function CommandPalette({
     {
       id: "act-workspace",
       section: "Actions",
-      label: "プロジェクト作業フォルダを選択",
-      meta: config?.workspaceDir ? "変更" : "未設定",
+      label: tr(
+        lang,
+        "プロジェクト作業フォルダを選択",
+        "Select project workspace folder",
+      ),
+      meta: config?.workspaceDir
+        ? tr(lang, "変更", "Change")
+        : tr(lang, "未設定", "Not set"),
       icon: <FolderOpen className="h-4 w-4 text-zinc-400" />,
       run: () => {
         void openDialog({ directory: true, multiple: false })
@@ -125,7 +160,11 @@ export function CommandPalette({
     {
       id: "act-rag",
       section: "Actions",
-      label: `ローカル RAG を ${config?.rag.enabled ? "OFF" : "ON"} に切り替え`,
+      label: tr(
+        lang,
+        `ローカル RAG を ${config?.rag.enabled ? "OFF" : "ON"} に切り替え`,
+        `Turn Local RAG ${config?.rag.enabled ? "OFF" : "ON"}`,
+      ),
       icon: <BookOpen className="h-4 w-4 text-zinc-400" />,
       run: () => {
         if (!config) return;
@@ -136,29 +175,37 @@ export function CommandPalette({
       id: "act-compare",
       section: "Actions",
       label: compareMode
-        ? "通常チャットへ戻る"
-        : "並列比較モード (Compare) を開く",
+        ? tr(lang, "通常チャットへ戻る", "Return to normal chat")
+        : tr(lang, "並列比較モード (Compare) を開く", "Open Compare Mode"),
       icon: <Columns2 className="h-4 w-4 text-zinc-400" />,
       run: () => setCompareMode(!compareMode),
     },
     {
       id: "act-server",
       section: "Actions",
-      label: "llama-server 管理タブを開く",
+      label: tr(lang, "llama-server 管理タブを開く", "Open llama-server tab"),
       icon: <Cpu className="h-4 w-4 text-zinc-400" />,
       run: () => void openRightDrawerTab("server"),
     },
     {
       id: "act-models",
       section: "Actions",
-      label: "モデル一覧を再取得 (/v1/models)",
+      label: tr(
+        lang,
+        "モデル一覧を再取得 (/v1/models)",
+        "Refresh models list (/v1/models)",
+      ),
       icon: <RefreshCw className="h-4 w-4 text-zinc-400" />,
       run: () => void refreshModels(),
     },
     {
       id: "act-theme",
       section: "Actions",
-      label: `テーマを切替（現在: ${config?.ui.theme === "midnight" ? "Midnight" : isLight ? "Light" : "Graphite"}）`,
+      label: tr(
+        lang,
+        `テーマを切替（現在: ${config?.ui.theme === "midnight" ? "Midnight" : isLight ? "Light" : "Graphite"}）`,
+        `Cycle theme (current: ${config?.ui.theme === "midnight" ? "Midnight" : isLight ? "Light" : "Graphite"})`,
+      ),
       icon: isLight ? (
         <Moon className="h-4 w-4 text-zinc-500" />
       ) : (
@@ -181,7 +228,11 @@ export function CommandPalette({
     {
       id: "act-settings",
       section: "Actions",
-      label: "設定・GBNF・サンプリングを開く",
+      label: tr(
+        lang,
+        "設定・GBNF・サンプリングを開く",
+        "Open Settings, GBNF & Sampling",
+      ),
       meta: "Ctrl+,",
       icon: <Settings className="h-4 w-4 text-zinc-400" />,
       run: onOpenSettings,
@@ -196,7 +247,7 @@ export function CommandPalette({
       id: `model-${m}`,
       section: "Models",
       label: m,
-      meta: "モデル切替",
+      meta: tr(lang, "モデル切替", "Switch model"),
       icon: <Cpu className="h-3.5 w-3.5 text-zinc-400" />,
       run: () => void setModel(m),
     }));
@@ -260,7 +311,11 @@ export function CommandPalette({
               setActiveIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="アクション・モデル・チャットを検索... (↑↓ 選択 · Enter 実行)"
+            placeholder={tr(
+              lang,
+              "アクション・モデル・チャットを検索... (↑↓ 選択 · Enter 実行)",
+              "Search actions, models, chats... (↑↓ Select · Enter Run)",
+            )}
             autoFocus
             className="flex-1 bg-transparent text-sm placeholder-zinc-500 outline-none"
           />
@@ -278,7 +333,7 @@ export function CommandPalette({
         <div className="max-h-96 overflow-y-auto p-2 text-xs">
           {allEntries.length === 0 ? (
             <p className="px-3 py-6 text-center text-zinc-500">
-              一致する項目がありません
+              {tr(lang, "一致する項目がありません", "No matching items")}
             </p>
           ) : (
             allEntries.map((entry, idx) => {

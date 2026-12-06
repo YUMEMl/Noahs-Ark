@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { formatMetrics } from "../lib/exportMarkdown";
+import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isAllowedMarkdownImageSrc,
   sanitizeMarkdownLinkHref,
@@ -18,6 +19,7 @@ export function CompareView() {
   const abortCompare = useChatStore((s) => s.abortCompare);
 
   const isLight = config?.ui.theme === "light";
+  const lang = resolveLanguage(config?.ui.language);
   const defaultModel = config?.defaultModel || models[0] || "";
   const defaultParams = config?.defaultParams ?? {
     temperature: 0.7,
@@ -158,7 +160,11 @@ export function CompareView() {
             type="text"
             value={sysVal}
             onChange={(e) => setSysVal(e.target.value)}
-            placeholder="System Prompt（スロット個別指定可）"
+            placeholder={tr(
+              lang,
+              "System Prompt（スロット個別指定可）",
+              "System Prompt (per-slot override)",
+            )}
             className={`${inputCls} w-full`}
           />
         </div>
@@ -197,7 +203,11 @@ export function CompareView() {
                             ?.writeText(safeHref)
                             .catch(() => {});
                         }}
-                        title={`クリックで URL をコピー: ${safeHref}`}
+                        title={tr(
+                          lang,
+                          `クリックで URL をコピー: ${safeHref}`,
+                          `Click to copy URL: ${safeHref}`,
+                        )}
                         className="cursor-pointer underline decoration-sky-400/60 underline-offset-2"
                       >
                         {children}
@@ -208,7 +218,11 @@ export function CompareView() {
                     if (!isAllowedMarkdownImageSrc(src)) {
                       return (
                         <span className="inline-block rounded border border-white/10 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
-                          [外部画像をブロック: {alt || "image"}]
+                          {tr(
+                            lang,
+                            `[外部画像をブロック: ${alt || "image"}]`,
+                            `[External image blocked: ${alt || "image"}]`,
+                          )}
                         </span>
                       );
                     }
@@ -226,10 +240,17 @@ export function CompareView() {
               </ReactMarkdown>
             </div>
           ) : res.isStreaming ? (
-            <span className="streaming-caret" aria-label="生成中" />
+            <span
+              className="streaming-caret"
+              aria-label={tr(lang, "生成中", "Streaming")}
+            />
           ) : (
             <p className="text-xs text-slate-500">
-              プロンプトを入力して並列比較を実行してください
+              {tr(
+                lang,
+                "プロンプトを入力して並列比較を実行してください",
+                "Enter a prompt to run a side-by-side comparison",
+              )}
             </p>
           )}
         </div>
@@ -286,7 +307,11 @@ export function CompareView() {
             onKeyDown={handleKeyDown}
             rows={2}
             disabled={isRunning}
-            placeholder="Slot A / B へ同時に投げるプロンプトを入力... (Enter で並列実行)"
+            placeholder={tr(
+              lang,
+              "Slot A / B へ同時に投げるプロンプトを入力... (Enter で並列実行)",
+              "Enter prompt to send to Slot A & B simultaneously... (Enter to run)",
+            )}
             className={`min-h-[44px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm outline-none disabled:opacity-50 ${
               isLight
                 ? "text-zinc-900 placeholder-zinc-400"

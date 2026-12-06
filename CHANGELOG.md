@@ -1,6 +1,15 @@
 # Changelog
 
-All notable changes to LLM Desktop are documented here.
+All notable changes to Noah's Ark are documented here.
+
+## [2.11.0] - 2026-12-07
+
+### Added
+- **Brand unification & automatic AppData migration**: Unified app branding to **Noah's Ark** (`productName: "Noahs Ark"`, `identifier: "io.github.yumeml.noahs-ark"`) with automatic, non-destructive, idempotent migration from legacy `%APPDATA%\com.llmdesktop.app` (SQLite DB + WAL/SHM + `state.json`, preserving Windows DPAPI-encrypted API keys).
+- **Complete Japanese / English i18n coverage**: Localized all remaining UI copy across all 12 frontend components (`SettingsModal`, `InputBar`, `RightDrawer`, `MessageBubble`, `StatusBar`, `CommandPalette`, `Sidebar`, `CompareView`, `ChatView`, `ArtifactPreview`, `Toast`, `TaskProgressCard`, `App`) plus an automated Bun regression guard (`tests/i18n.test.ts`).
+- **Agent `write_file` Unified Diff preview & 1-click Revert Checkpoints**: Pure-Rust unified diff generation and SQLite-backed pre-write checkpoints (capped at 100 entries) rendered inline in tool cards with workspace-scoped, symlink-safe 1-click file revert (`revert_file_checkpoint`).
+- **Conversation Context Auto-Compaction**: Manual compaction via Status Bar, Composer, Command Palette, and `/compact` slash command (`compact_session`), plus opt-in Auto-Compaction (`UiPreferences.autoCompact`) when estimated context usage exceeds 78%.
+- **Claude Code / Anthropic `/v1/messages` Bridge Card**: Copy-ready PowerShell & Bash snippets in Settings → Connection & API for pointing Claude Code or Aider directly at the managed `llama-server` endpoint.
 
 ## [2.10.0] - 2026-12-06
 

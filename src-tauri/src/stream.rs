@@ -1,10 +1,10 @@
 use crate::config::{
-    ChatMessage, CompareStreamEvent, ConnectionCheckResult, DiscoveredServer, ImageAttachment,
-    MessageMetrics, ModelParams, PermissionLevel, PlanStep, PlanStepStatus, StreamEvent,
-    TaskProgress, ToolCallRecord,
+    ChatMessage, CompareStreamEvent, ConnectionCheckResult, DiscoveredServer, FileCheckpoint,
+    ImageAttachment, MessageMetrics, ModelParams, PermissionLevel, PlanStep, PlanStepStatus,
+    StreamEvent, TaskProgress, ToolCallRecord,
 };
 use crate::tools::{
-    build_openai_tool_schemas, dispatch_agent_tool_with_extra, format_web_results_for_prompt,
+    build_openai_tool_schemas, dispatch_agent_tool_detailed, format_web_results_for_prompt,
     parse_update_plan_args, search_web_ddg, summarize_tool_activity,
 };
 use futures::StreamExt;
@@ -757,6 +757,7 @@ pub struct StreamOutcome {
     pub reasoning: String,
     pub metrics: Option<MessageMetrics>,
     pub tool_calls: Vec<ToolCallRecord>,
+    pub file_checkpoints: Vec<FileCheckpoint>,
     pub task_progress: Option<TaskProgress>,
     /// Terminal IPC event (Done / Aborted / Error) emitted strictly AFTER AppState + SQLite commit.
     pub terminal_event: StreamEvent,
@@ -874,6 +875,7 @@ where
     let mut content_acc = String::new();
     let mut reasoning_acc = String::new();
     let mut tool_records: Vec<ToolCallRecord> = Vec::new();
+    let mut file_checkpoints: Vec<FileCheckpoint> = Vec::new();
     let mut tracker = ProgressTracker::new(rag_source_count);
     let mut ttft_ms: Option<u64> = None;
     let mut prompt_tokens: Option<u32> = None;
@@ -909,6 +911,7 @@ where
                     reasoning: reasoning_acc,
                     metrics: None,
                     tool_calls: tool_records,
+                    file_checkpoints,
                     task_progress: tracker.into_option(),
                     terminal_event: StreamEvent::Aborted {
                         session_id: session_id.to_string(),
@@ -928,11 +931,11 @@ where
                     }
                     effective_system.push_str(&formatted);
                 }
-                ToolCallRecord {
-                    id: format!("web-{}", uuid::Uuid::new_v4()),
-                    name: "web_search".to_string(),
-                    arguments: serde_json::json!({ "query": last_user_query }).to_string(),
-                    result: if hits.is_empty() {
+                ToolCallRecord::simple(
+                    format!("web-{}", uuid::Uuid::new_v4()),
+                    "web_search".to_string(),
+                    serde_json::json!({ "query": last_user_query }).to_string(),
+                    if hits.is_empty() {
                         "検索結果なし".to_string()
                     } else {
                         hits.iter()
@@ -940,16 +943,16 @@ where
                             .collect::<Vec<_>>()
                             .join("\n")
                     },
-                    ok: true,
-                }
+                    true,
+                )
             }
-            Err(err) => ToolCallRecord {
-                id: format!("web-{}", uuid::Uuid::new_v4()),
-                name: "web_search".to_string(),
-                arguments: serde_json::json!({ "query": last_user_query }).to_string(),
-                result: err,
-                ok: false,
-            },
+            Err(err) => ToolCallRecord::simple(
+                format!("web-{}", uuid::Uuid::new_v4()),
+                "web_search".to_string(),
+                serde_json::json!({ "query": last_user_query }).to_string(),
+                err,
+                false,
+            ),
         };
         tracker.finish_auto_step(web_step_idx, web_ok);
         emit_plan(&tracker);
@@ -1054,6 +1057,7 @@ where
                     reasoning: reasoning_acc,
                     metrics: None,
                     tool_calls: tool_records,
+                    file_checkpoints,
                     task_progress: tracker.into_option(),
                     terminal_event: StreamEvent::Aborted {
                         session_id: session_id.to_string(),
@@ -1070,6 +1074,7 @@ where
                             reasoning: reasoning_acc,
                             metrics: None,
                             tool_calls: tool_records,
+                            file_checkpoints,
                             task_progress: tracker.into_option(),
                             terminal_event: StreamEvent::Error {
                                 session_id: session_id.to_string(),
@@ -1095,16 +1100,16 @@ where
                 && should_fallback_without_tools(status, &body)
             {
                 tools_disabled_fallback = true;
-                let record = ToolCallRecord {
-                    id: format!("fallback-{}", uuid::Uuid::new_v4()),
-                    name: "agent_fallback".to_string(),
-                    arguments: "{}".to_string(),
-                    result: format!(
+                let record = ToolCallRecord::simple(
+                    format!("fallback-{}", uuid::Uuid::new_v4()),
+                    "agent_fallback".to_string(),
+                    "{}".to_string(),
+                    format!(
                         "サーバーが tools 呼び出しを拒否 (HTTP {}) したため、ツールなしで自動再試行します（llama-server 利用時は --jinja オプションが必要です）。",
                         status
                     ),
-                    ok: false,
-                };
+                    false,
+                );
                 emit_event(StreamEvent::ToolActivity {
                     session_id: session_id.to_string(),
                     message_id: message_id.to_string(),
@@ -1119,6 +1124,7 @@ where
                 reasoning: reasoning_acc,
                 metrics: None,
                 tool_calls: tool_records,
+                file_checkpoints,
                 task_progress: tracker.into_option(),
                 terminal_event: StreamEvent::Error {
                     session_id: session_id.to_string(),
@@ -1150,6 +1156,7 @@ where
                         reasoning: reasoning_acc,
                         metrics,
                         tool_calls: tool_records,
+                        file_checkpoints,
                         task_progress: tracker.into_option(),
                         terminal_event: StreamEvent::Aborted {
                             session_id: session_id.to_string(),
@@ -1243,6 +1250,7 @@ where
                                 reasoning: reasoning_acc,
                                 metrics: None,
                                 tool_calls: tool_records,
+                                file_checkpoints,
                                 task_progress: tracker.into_option(),
                                 terminal_event: StreamEvent::Error {
                                     session_id: session_id.to_string(),
@@ -1315,6 +1323,7 @@ where
                                     reasoning: reasoning_acc,
                                     metrics: None,
                                     tool_calls: tool_records,
+                                    file_checkpoints,
                                     task_progress: tracker.into_option(),
                                     terminal_event: StreamEvent::Error {
                                         session_id: session_id.to_string(),
@@ -1397,13 +1406,13 @@ where
             let parsed_args = match parsed_args_res {
                 Ok(val) => val,
                 Err(err_msg) => {
-                    let record = ToolCallRecord {
-                        id: call_id.clone(),
-                        name: tool_name,
-                        arguments: truncate_chars(&args_raw, 600),
-                        result: err_msg.clone(),
-                        ok: false,
-                    };
+                    let record = ToolCallRecord::simple(
+                        call_id.clone(),
+                        tool_name,
+                        truncate_chars(&args_raw, 600),
+                        err_msg.clone(),
+                        false,
+                    );
                     emit_event(StreamEvent::ToolActivity {
                         session_id: session_id.to_string(),
                         message_id: message_id.to_string(),
@@ -1467,6 +1476,7 @@ where
                             reasoning: reasoning_acc,
                             metrics: None,
                             tool_calls: tool_records,
+                            file_checkpoints,
                             task_progress: tracker.into_option(),
                             terminal_event: StreamEvent::Aborted {
                                 session_id: session_id.to_string(),
@@ -1474,7 +1484,7 @@ where
                             },
                         };
                     }
-                    res = dispatch_agent_tool_with_extra(
+                    res = dispatch_agent_tool_detailed(
                         client,
                         workspace_dir,
                         permission_level,
@@ -1486,11 +1496,11 @@ where
                 }
             };
 
-            let (ok, result_text) = match exec_outcome {
-                Ok(out) => (true, out),
+            let (ok, result_text, checkpoint_opt) = match exec_outcome {
+                Ok(out) => (true, out.result, out.checkpoint),
                 Err(err) => {
                     *failed_tool_sigs.entry(sig_key).or_insert(0) += 1;
-                    (false, err)
+                    (false, err, None)
                 }
             };
             tracker.finish_auto_step(step_idx, ok);
@@ -1506,12 +1516,25 @@ where
                 effective_ctx_size,
                 used_prompt_chars,
             );
+            let (diff, checkpoint_id, file_path) = if let Some(cp) = checkpoint_opt {
+                let d = Some(cp.diff.clone());
+                let cid = Some(cp.id.clone());
+                let fp = Some(cp.relative_path.clone());
+                file_checkpoints.push(cp);
+                (d, cid, fp)
+            } else {
+                (None, None, None)
+            };
             let record = ToolCallRecord {
                 id: call_id.clone(),
                 name: tool_name,
                 arguments: truncate_chars(&args_raw, 600),
                 result: clipped_result.clone(),
                 ok,
+                diff,
+                checkpoint_id,
+                file_path,
+                reverted: false,
             };
             emit_event(StreamEvent::ToolActivity {
                 session_id: session_id.to_string(),
@@ -1547,6 +1570,7 @@ where
         reasoning: reasoning_acc,
         metrics: metrics.clone(),
         tool_calls: tool_records,
+        file_checkpoints,
         task_progress: tracker.into_option(),
         terminal_event: StreamEvent::Done {
             session_id: session_id.to_string(),

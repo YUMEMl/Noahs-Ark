@@ -8,6 +8,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { resolveLanguage, tr } from "../lib/i18n";
+import { useChatStore } from "../store/chatStore";
 import type { PlanStepStatus, TaskProgress } from "../types/llm";
 
 interface TaskProgressCardProps {
@@ -52,6 +54,7 @@ export function TaskProgressCard({
   progress,
   isStreaming,
 }: TaskProgressCardProps) {
+  const lang = useChatStore((s) => resolveLanguage(s.config?.ui.language));
   const total = progress.steps.length;
   const doneCount = progress.steps.filter((s) => s.status === "done").length;
   const hasSteps = total > 0;
@@ -69,7 +72,11 @@ export function TaskProgressCard({
 
   const titleText =
     progress.focus.trim() ||
-    (isStreaming ? "処理中..." : hasSteps ? "作業完了" : "");
+    (isStreaming
+      ? tr(lang, "処理中...", "Working...")
+      : hasSteps
+        ? tr(lang, "作業完了", "Completed")
+        : "");
 
   if (!titleText && !hasSteps) return null;
 

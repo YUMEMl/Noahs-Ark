@@ -235,7 +235,13 @@ export default function App() {
         formatSessionAsMarkdown(currentSession),
       );
       setExported(true);
-      showToast("会話を Markdown 形式でコピーしました");
+      showToast(
+        tr(
+          lang,
+          "会話を Markdown 形式でコピーしました",
+          "Conversation copied as Markdown",
+        ),
+      );
       setTimeout(() => setExported(false), 1500);
     } catch {
       // クリップボード権限拒否時は無視
@@ -326,7 +332,7 @@ export default function App() {
                 disabled={!canGoBack}
                 className="rounded-md p-1 transition-colors duration-100 hover:bg-black/[0.05] disabled:opacity-25 dark:hover:bg-white/[0.06]"
                 style={{ color: "var(--text-secondary)" }}
-                aria-label="前のページに戻る"
+                aria-label={tr(lang, "前のページに戻る", "Go back")}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -338,7 +344,7 @@ export default function App() {
                 disabled={!canGoForward}
                 className="rounded-md p-1 transition-colors duration-100 hover:bg-black/[0.05] disabled:opacity-25 dark:hover:bg-white/[0.06]"
                 style={{ color: "var(--text-secondary)" }}
-                aria-label="次のページに進む"
+                aria-label={tr(lang, "次のページに進む", "Go forward")}
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -368,7 +374,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("min")}
                 className={winCtrlCls}
-                title="最小化"
+                title={tr(lang, "最小化", "Minimize")}
                 aria-label="Minimize"
               >
                 <Minus className="h-3.5 w-3.5" />
@@ -377,7 +383,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
-                title="最大化 / 元に戻す"
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
                 aria-label="Toggle Maximize"
               >
                 <Square className="h-3 w-3" />
@@ -386,7 +392,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("close")}
                 className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
-                title="閉じる"
+                title={tr(lang, "閉じる", "Close")}
                 aria-label="Close"
               >
                 <X className="h-4 w-4" />
@@ -405,7 +411,11 @@ export default function App() {
                 type="button"
                 onClick={() => void toggleSidebar()}
                 className={ghostIconCls}
-                title={`サイドバー切替 (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`}
+                title={tr(
+                  lang,
+                  `サイドバー切替 (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`,
+                  `Toggle Sidebar (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`,
+                )}
                 aria-label="Toggle Sidebar"
               >
                 <PanelLeft className="h-4 w-4" />
@@ -417,7 +427,11 @@ export default function App() {
                   void createSession();
                 }}
                 className={ghostIconCls}
-                title={`新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`}
+                title={tr(
+                  lang,
+                  `新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`,
+                  `New Chat (Ctrl+${shortcuts.newChat.toUpperCase()})`,
+                )}
                 aria-label="New Chat"
               >
                 <SquarePen className="h-3.5 w-3.5" />
@@ -433,13 +447,13 @@ export default function App() {
                 className="truncate text-[12.5px] font-medium"
               >
                 {compareMode
-                  ? "並列比較"
-                  : currentSession?.title ?? "LLM Desktop"}
+                  ? tr(lang, "並列比較", "Compare")
+                  : currentSession?.title ?? "Noah's Ark"}
               </span>
 
               {currentSession?.temporary && !compareMode && (
                 <span className="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                  一時チャット
+                  {tr(lang, "一時チャット", "Temporary")}
                 </span>
               )}
 
@@ -451,7 +465,11 @@ export default function App() {
                     ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
                     : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
                 }`}
-                title="クリックで再接続テスト"
+                title={tr(
+                  lang,
+                  "クリックで再接続テスト",
+                  "Click to test connection",
+                )}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
@@ -465,8 +483,8 @@ export default function App() {
                 {connectionStatus === "connected"
                   ? `${lastLatencyMs ?? 0}ms`
                   : connectionStatus === "error"
-                    ? "未接続"
-                    : "待機"}
+                    ? tr(lang, "未接続", "Offline")
+                    : tr(lang, "待機", "Idle")}
               </button>
             </div>
 
@@ -480,7 +498,11 @@ export default function App() {
                         type="button"
                         onClick={() => void handleCopyMarkdown()}
                         className={ghostIconCls}
-                        title="Markdown 形式でコピー"
+                        title={tr(
+                          lang,
+                          "Markdown 形式でコピー",
+                          "Copy chat as Markdown",
+                        )}
                         aria-label="Copy chat as Markdown"
                       >
                         {exported ? (
@@ -493,7 +515,11 @@ export default function App() {
                         type="button"
                         onClick={handleDownloadJson}
                         className={ghostIconCls}
-                        title="セッション JSON を保存"
+                        title={tr(
+                          lang,
+                          "セッション JSON を保存",
+                          "Export session JSON",
+                        )}
                         aria-label="Export Session JSON"
                       >
                         <Download className="h-3.5 w-3.5" />
@@ -502,7 +528,11 @@ export default function App() {
                         type="button"
                         onClick={() => void clearCurrentSession()}
                         className={`${ghostIconCls} hover:!text-rose-400`}
-                        title="メッセージをクリア"
+                        title={tr(
+                          lang,
+                          "メッセージをクリア",
+                          "Clear messages",
+                        )}
                         aria-label="Clear messages"
                       >
                         <Eraser className="h-3.5 w-3.5" />
@@ -532,7 +562,11 @@ export default function App() {
                   type="button"
                   onClick={() => setPaletteOpen(true)}
                   className={ghostIconCls}
-                  title="コマンドパレット (Ctrl+K)"
+                  title={tr(
+                    lang,
+                    "コマンドパレット (Ctrl+K)",
+                    "Command Palette (Ctrl+K)",
+                  )}
                   aria-label="Command Palette"
                 >
                   <Command className="h-3.5 w-3.5" />
@@ -548,7 +582,11 @@ export default function App() {
                         : "!bg-white/[0.12] !text-white"
                       : ""
                   }`}
-                  title="右インスペクター開閉 (Ctrl+.)"
+                  title={tr(
+                    lang,
+                    "右インスペクター開閉 (Ctrl+.)",
+                    "Toggle Inspector Drawer (Ctrl+.)",
+                  )}
                   aria-label="Toggle Inspector Drawer"
                 >
                   <PanelRight className="h-4 w-4" />
@@ -564,7 +602,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("min")}
                 className={winCtrlCls}
-                title="最小化"
+                title={tr(lang, "最小化", "Minimize")}
                 aria-label="Minimize"
               >
                 <Minus className="h-3.5 w-3.5" />
@@ -573,7 +611,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
-                title="最大化 / 元に戻す"
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
                 aria-label="Toggle Maximize"
               >
                 <Square className="h-3 w-3" />
@@ -582,7 +620,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("close")}
                 className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
-                title="閉じる"
+                title={tr(lang, "閉じる", "Close")}
                 aria-label="Close"
               >
                 <X className="h-4 w-4" />

@@ -1,8 +1,8 @@
 use crate::config::{
-    AppConfig, ChatMessage, DbStats, EndpointProfile, ImageAttachment, MemoryItem, MessageMetrics,
-    ModelParams, PermissionLevel, RagConfig, RagIndexReport, RagSourceHit, RagSourceSummary,
-    ServerLaunchConfig, Session, SessionSummary, SystemPromptPreset, ToolCallRecord, UiPreferences,
-    MAX_IMAGE_PAYLOADS_PER_MESSAGE,
+    AppConfig, ChatMessage, DbStats, EndpointProfile, FileCheckpoint, ImageAttachment, MemoryItem,
+    MessageMetrics, ModelParams, PermissionLevel, RagConfig, RagIndexReport, RagSourceHit,
+    RagSourceSummary, ServerLaunchConfig, Session, SessionSummary, SystemPromptPreset,
+    ToolCallRecord, UiPreferences, MAX_IMAGE_PAYLOADS_PER_MESSAGE,
 };
 use crate::db::Database;
 use crate::rag::{
@@ -37,6 +37,7 @@ pub struct AppState {
     compare_abort_senders: Vec<oneshot::Sender<()>>,
     pub detected_server_ctx: Option<u32>,
     pub http_client: reqwest::Client,
+    checkpoints: HashMap<String, FileCheckpoint>,
     db: Option<Database>,
     db_path: Option<PathBuf>,
 }
@@ -132,6 +133,7 @@ impl AppState {
                 compare_abort_senders: Vec::new(),
                 detected_server_ctx: None,
                 http_client,
+                checkpoints: HashMap::new(),
                 db: Some(database),
                 db_path,
             };
@@ -168,6 +170,7 @@ impl AppState {
             compare_abort_senders: Vec::new(),
             detected_server_ctx: None,
             http_client,
+            checkpoints: HashMap::new(),
             db: None,
             db_path: None,
         };
@@ -1426,6 +1429,219 @@ impl AppState {
         }
         Ok(())
     }
+
+    /// エージェント `write_file` チェックポイントをメモリ＋SQLite へ保存する
+    pub fn save_file_checkpoints(&mut self, cps: Vec<FileCheckpoint>) {
+        for cp in cps {
+            if let Some(ref db) = self.db {
+                if let Err(err) = db.save_file_checkpoint(&cp) {
+                    eprintln!("[noahs-ark] save_file_checkpoint error: {}", err);
+                }
+            }
+            self.checkpoints.insert(cp.id.clone(), cp);
+        }
+    }
+
+    /// 保存済みチェックポイントからファイルを安全に元へ戻し、該当メッセージの ToolCallRecord を更新する
+    pub fn revert_file_checkpoint(&mut self, checkpoint_id: &str) -> Result<String, String> {
+        let cp = if let Some(found) = self.checkpoints.get(checkpoint_id).cloned() {
+            found
+        } else if let Some(ref db) = self.db {
+            db.get_file_checkpoint(checkpoint_id)?
+                .ok_or_else(|| format!("Checkpoint not found: {}", checkpoint_id))?
+        } else {
+            return Err(format!("Checkpoint not found: {}", checkpoint_id));
+        };
+
+        let msg = crate::tools::revert_workspace_checkpoint(&cp, &self.config.workspace_dir)?;
+
+        if let Some(ref db) = self.db {
+            db.mark_file_checkpoint_reverted(checkpoint_id)?;
+        }
+        let mut updated_cp = cp;
+        updated_cp.reverted = true;
+        self.checkpoints
+            .insert(checkpoint_id.to_string(), updated_cp);
+
+        let mut dirty_sessions = Vec::new();
+        for (sid, sess) in self.sessions.iter_mut() {
+            let mut changed = false;
+            for node in &mut sess.nodes {
+                for tc in &mut node.tool_calls {
+                    if tc.checkpoint_id.as_deref() == Some(checkpoint_id) {
+                        tc.reverted = true;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                *sess = resolve_session_view(sess);
+                dirty_sessions.push(sid.clone());
+            }
+        }
+        for sid in dirty_sessions {
+            self.persist_session(&sid);
+        }
+        Ok(msg)
+    }
+
+    /// コンテキスト圧縮対象の古いターン列と実行パラメータを安全に抽出する
+    pub fn prepare_compaction(
+        &self,
+        session_id: &str,
+        keep_recent: usize,
+    ) -> Result<CompactionPreparation, String> {
+        let session = self
+            .sessions
+            .get(session_id)
+            .ok_or_else(|| format!("Session not found: {}", session_id))?;
+        if session.is_streaming {
+            return Err("Cannot compact while streaming is in progress.".to_string());
+        }
+        let keep = keep_recent.clamp(2, 12);
+        if session.messages.len() <= keep + 1 {
+            return Err(format!(
+                "Not enough messages to compact (current: {}, need at least {}).",
+                session.messages.len(),
+                keep + 2
+            ));
+        }
+
+        // 直近ターン列が必ず user メッセージから始まるように分割位置を微調整する
+        let mut split_idx = session.messages.len() - keep;
+        while split_idx > 1 && session.messages[split_idx].role != "user" {
+            split_idx -= 1;
+        }
+        if split_idx < 2 {
+            return Err("Not enough earlier turns to compact cleanly.".to_string());
+        }
+
+        let older = session.messages[..split_idx].to_vec();
+        let model = if session.model.trim().is_empty() {
+            self.config.default_model.clone()
+        } else {
+            session.model.clone()
+        };
+
+        Ok(CompactionPreparation {
+            api_url: self.config.api_url.clone(),
+            api_key: self.config.api_key.clone(),
+            model,
+            language: self.config.ui.language.clone(),
+            older_messages: older,
+            split_idx,
+            http_client: self.http_client.clone(),
+        })
+    }
+
+    /// 要約済みコンテキスト＋直近ターンでセッションのアクティブ履歴をクリーンに置き換える
+    pub fn apply_compacted_history(
+        &mut self,
+        session_id: &str,
+        summary_text: String,
+        split_idx: usize,
+    ) -> Result<Session, String> {
+        let clean_summary = summary_text.trim().to_string();
+        if clean_summary.is_empty() {
+            return Err("Compaction summary was empty.".to_string());
+        }
+
+        let session = self
+            .sessions
+            .get_mut(session_id)
+            .ok_or_else(|| format!("Session not found: {}", session_id))?;
+        if session.is_streaming {
+            return Err("Cannot apply compaction while streaming is active.".to_string());
+        }
+        if split_idx == 0 || split_idx >= session.messages.len() {
+            return Err("Conversation changed during compaction; please retry.".to_string());
+        }
+
+        let recent: Vec<ChatMessage> = session.messages[split_idx..].to_vec();
+        let now = Utc::now().to_rfc3339();
+        let is_en = self.config.ui.language == "en";
+
+        let summary_user_id = Uuid::new_v4().to_string();
+        let summary_ack_id = Uuid::new_v4().to_string();
+
+        let summary_header = if is_en {
+            format!(
+                "[Compacted Context — summarized {} earlier messages]\n\n{}",
+                split_idx, clean_summary
+            )
+        } else {
+            format!(
+                "[コンテキスト圧縮 — 過去の {} メッセージを要約]\n\n{}",
+                split_idx, clean_summary
+            )
+        };
+        let ack_text = if is_en {
+            "Understood. I have the compacted conversation context and will continue from here."
+                .to_string()
+        } else {
+            "了解しました。圧縮されたこれまでの文脈を引き継いで続行します。".to_string()
+        };
+
+        let mut new_nodes: Vec<ChatMessage> = Vec::with_capacity(recent.len() + 2);
+        new_nodes.push(ChatMessage {
+            id: summary_user_id.clone(),
+            parent_id: None,
+            role: "user".to_string(),
+            content: summary_header,
+            reasoning: None,
+            images: Vec::new(),
+            metrics: None,
+            rag_sources: Vec::new(),
+            tool_calls: Vec::new(),
+            task_progress: None,
+            route_decision: None,
+            sibling_index: 0,
+            sibling_count: 1,
+            sibling_ids: vec![summary_user_id.clone()],
+            created_at: now.clone(),
+        });
+        new_nodes.push(ChatMessage {
+            id: summary_ack_id.clone(),
+            parent_id: Some(summary_user_id),
+            role: "assistant".to_string(),
+            content: ack_text,
+            reasoning: None,
+            images: Vec::new(),
+            metrics: None,
+            rag_sources: Vec::new(),
+            tool_calls: Vec::new(),
+            task_progress: None,
+            route_decision: None,
+            sibling_index: 0,
+            sibling_count: 1,
+            sibling_ids: vec![summary_ack_id.clone()],
+            created_at: now,
+        });
+
+        let mut prev_id = summary_ack_id;
+        for mut msg in recent {
+            msg.parent_id = Some(prev_id);
+            prev_id = msg.id.clone();
+            new_nodes.push(msg);
+        }
+
+        session.nodes = new_nodes;
+        session.active_leaf_id = Some(prev_id);
+        let resolved = resolve_session_view(session);
+        *session = resolved.clone();
+        self.persist_session(session_id);
+        Ok(resolved)
+    }
+}
+
+pub struct CompactionPreparation {
+    pub api_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub language: String,
+    pub older_messages: Vec<ChatMessage>,
+    pub split_idx: usize,
+    pub http_client: reqwest::Client,
 }
 
 impl Default for AppState {
@@ -2093,5 +2309,100 @@ mod tests {
             assistant_msg.task_progress.as_ref().unwrap().steps.len(),
             2
         );
+    }
+
+    #[test]
+    fn compaction_and_file_checkpoint_revert_persist_in_sqlite() {
+        let dir = std::env::temp_dir().join(format!(
+            "noahs_ark_state_v211_{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let ws = dir.to_str().unwrap().to_string();
+        fs::write(dir.join("demo.txt"), "before\n").unwrap();
+
+        let mut state = AppState::with_in_memory_db();
+        state.set_workspace_dir(ws.clone()).unwrap();
+        let sid = state.current_session_id.clone();
+
+        // Populate 3 full turns (6 messages)
+        for i in 1..=3 {
+            let p = state
+                .begin_user_turn(&sid, format!("Question {}", i), vec![])
+                .unwrap();
+            let mut tool_calls = vec![];
+            if i == 3 {
+                let out = crate::tools::write_workspace_file_with_checkpoint(
+                    &ws,
+                    "demo.txt",
+                    "after\n",
+                    PermissionLevel::AutoReview,
+                )
+                .unwrap();
+                let cp_id = out.checkpoint.id.clone();
+                let diff = out.checkpoint.diff.clone();
+                state.save_file_checkpoints(vec![out.checkpoint]);
+                tool_calls.push(ToolCallRecord {
+                    id: "tc-1".to_string(),
+                    name: "write_file".to_string(),
+                    arguments: "{}".to_string(),
+                    result: out.summary,
+                    ok: true,
+                    diff: Some(diff),
+                    checkpoint_id: Some(cp_id),
+                    file_path: Some("demo.txt".to_string()),
+                    reverted: false,
+                });
+            }
+            state.finish_assistant_turn(
+                &sid,
+                p.assistant_message_id,
+                p.assistant_parent_id,
+                format!("Answer {}", i),
+                String::new(),
+                None,
+                vec![],
+                tool_calls,
+            );
+        }
+
+        // Revert checkpoint and verify disk + session ToolCallRecord both update
+        let cp_id = state
+            .get_session(&sid)
+            .unwrap()
+            .messages
+            .last()
+            .unwrap()
+            .tool_calls[0]
+            .checkpoint_id
+            .clone()
+            .unwrap();
+        assert_eq!(fs::read_to_string(dir.join("demo.txt")).unwrap(), "after\n");
+        state.revert_file_checkpoint(&cp_id).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("demo.txt")).unwrap(), "before\n");
+        assert!(
+            state
+                .get_session(&sid)
+                .unwrap()
+                .messages
+                .last()
+                .unwrap()
+                .tool_calls[0]
+                .reverted
+        );
+
+        // Compact keeping 2 recent messages (1 full user+assistant turn)
+        let prep = state.prepare_compaction(&sid, 2).unwrap();
+        assert_eq!(prep.older_messages.len(), 4);
+        let compacted = state
+            .apply_compacted_history(&sid, "- Summary bullet 1".to_string(), prep.split_idx)
+            .unwrap();
+        assert_eq!(compacted.messages.len(), 4); // summary user + ack assistant + Q3 + A3
+        assert_eq!(compacted.messages[0].role, "user");
+        assert_eq!(compacted.messages[1].role, "assistant");
+        assert_eq!(compacted.messages[2].role, "user");
+        assert_eq!(compacted.messages[2].content, "Question 3");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

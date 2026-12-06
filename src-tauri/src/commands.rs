@@ -599,6 +599,9 @@ fn spawn_stream_task(
         let terminal_event = outcome.terminal_event;
         {
             let mut guard = shared_state.lock().await;
+            if !outcome.file_checkpoints.is_empty() {
+                guard.save_file_checkpoints(outcome.file_checkpoints);
+            }
             guard.finish_assistant_turn_full(
                 &session_id,
                 prep.assistant_message_id,
@@ -1019,4 +1022,106 @@ pub async fn test_router_connection(
     };
     let prompt = sample_prompt.unwrap_or_default();
     Ok(run_router_connection_test(&client, &cfg, &prompt).await)
+}
+
+#[tauri::command]
+pub async fn revert_file_checkpoint(
+    state: tauri::State<'_, SharedState>,
+    checkpoint_id: String,
+) -> Result<String, String> {
+    let mut guard = state.lock().await;
+    guard.revert_file_checkpoint(&checkpoint_id)
+}
+
+#[tauri::command]
+pub async fn compact_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    keep_recent: Option<usize>,
+) -> Result<Session, String> {
+    let prep = {
+        let guard = state.lock().await;
+        guard.prepare_compaction(&session_id, keep_recent.unwrap_or(4))?
+    };
+
+    let mut transcript = String::new();
+    const MAX_TRANSCRIPT_CHARS: usize = 36_000;
+    for msg in &prep.older_messages {
+        let cleaned = crate::stream::strip_think_blocks_for_history(&msg.content);
+        if cleaned.trim().is_empty() {
+            continue;
+        }
+        let role_label = if msg.role == "user" {
+            "User"
+        } else {
+            "Assistant"
+        };
+        let piece = format!("### {}\n{}\n\n", role_label, cleaned.trim());
+        if transcript.chars().count() + piece.chars().count() > MAX_TRANSCRIPT_CHARS {
+            let remaining = MAX_TRANSCRIPT_CHARS.saturating_sub(transcript.chars().count());
+            let clipped: String = piece.chars().take(remaining).collect();
+            transcript.push_str(&clipped);
+            transcript.push_str("\n...(truncated)...\n");
+            break;
+        }
+        transcript.push_str(&piece);
+    }
+
+    let is_en = prep.language == "en";
+    let sys_prompt = if is_en {
+        "You are a conversation context compactor. Summarize the conversation below into concise bullet points preserving: (1) user goals & preferences, (2) confirmed facts & decisions, (3) exact file paths, identifiers, and code changes, and (4) unresolved tasks. Do not invent details."
+    } else {
+        "あなたは会話コンテキスト圧縮アシスタントです。以下の会話履歴を簡潔な箇条書きに要約してください。(1) ユーザーの目的・制約、(2) 確定した事実・決定事項、(3) ファイルパス・識別子・コード変更点、(4) 未完了タスク を漏れなく残し、推測は追加しないでください。"
+    };
+
+    let endpoint = format!(
+        "{}/v1/chat/completions",
+        prep.api_url.trim_end_matches('/')
+    );
+    let payload = serde_json::json!({
+        "model": prep.model,
+        "stream": false,
+        "temperature": 0.2,
+        "max_tokens": 1024,
+        "messages": [
+            { "role": "system", "content": sys_prompt },
+            { "role": "user", "content": transcript }
+        ]
+    });
+
+    let mut req = prep
+        .http_client
+        .post(&endpoint)
+        .timeout(std::time::Duration::from_secs(90))
+        .json(&payload);
+    if !prep.api_key.trim().is_empty() {
+        req = req.bearer_auth(prep.api_key.trim());
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Compaction request failed: {}", e))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Compaction API error ({}): {}", status, body));
+    }
+
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse compaction response: {}", e))?;
+    let raw_summary = json
+        .pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let cleaned_summary = crate::stream::strip_think_blocks_for_history(&raw_summary);
+    if cleaned_summary.trim().is_empty() {
+        return Err("Model returned an empty compaction summary.".to_string());
+    }
+
+    let mut guard = state.lock().await;
+    guard.apply_compacted_history(&session_id, cleaned_summary, prep.split_idx)
 }

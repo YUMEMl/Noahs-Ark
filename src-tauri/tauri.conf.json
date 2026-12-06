@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LLM Desktop",
-  "version": "2.10.0",
-  "identifier": "com.llmdesktop.app",
+  "productName": "Noahs Ark",
+  "version": "2.11.0",
+  "identifier": "io.github.yumeml.noahs-ark",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "LLM Desktop",
+        "title": "Noah's Ark",
         "width": 1200,
         "height": 800,
         "minWidth": 800,
@@ -39,7 +39,7 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "shortDescription": "Native Local LLM Desktop GUI with 3-Tier Auto-Router, Local RAG, and Agentic Tools",
+    "shortDescription": "Noah's Ark — Native Local LLM Desktop GUI with 3-Tier Auto-Router, Local RAG, and Agentic Tools",
     "category": "DeveloperTool",
     "windows": {
       "nsis": {

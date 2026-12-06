@@ -1,4 +1,4 @@
-# Noah's Ark (LLM Desktop)
+# Noah's Ark
 
 > **言語:** [English](README.md) | 日本語
 
@@ -10,16 +10,17 @@
 
 ## 主な機能
 
-- **静かなネイティブ UI（日本語 / English 対応）**: 高コントラスト配色（`Graphite` / `Midnight` / `Light`）、38px 単一タイトルバー、即時オートセーブの 8 ページ全画面設定（バージョン・アプリ情報確認＆言語切替付き）、フラット右インスペクター、ゼロ依存 XSS 安全シンタックスハイライト。
-- **ネイティブ 3 層ランタイム自動管理**:
+- **静かなネイティブ UI（完全日英対応）**: 高コントラスト配色（`Graphite` / `Midnight` / `Light`）、38px 単一タイトルバー、即時オートセーブの 8 ページ全画面設定（バージョン・Bundle ID 確認＆全画面日本語/英語切替付き）、フラット右インスペクター、ゼロ依存 XSS 安全シンタックスハイライト。
+- **ネイティブ 3 層ランタイム自動管理 ＆ Claude Code ブリッジ**:
   - `llm-desktop.exe` を開くだけで主力 9B（`:1235`）と 126M ルーター（`:1236`）を裏で自動起動し、準備完了と同時に自動接続します。
   - アプリ終了時・クラッシュ時・強制終了時でも Windows Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）で管理下サーバーのみ確実停止し VRAM を解放します（外部起動済みサーバーには干渉しません）。
-  - Vision（`mmproj`）併用時の自動コンテキスト調整（`32K → 24K`）および CPU 専用ルーターモード（`-ngl 0 --device none`, VRAM `0 MiB`）に対応しています。
+  - Vision（`mmproj`）併用時の自動コンテキスト調整（`32K → 24K`）、CPU 専用ルーターモード（`-ngl 0 --device none`, VRAM `0 MiB`）、さらに最新 `llama-server` の Anthropic Messages API（`/v1/messages`）向け **Claude Code 接続スニペット** を設定画面からワンクリックコピーできます。
 - **3 層 Auto-Router（`chat` / `code` / `rag` / `agent`）**:
   - 軽量 126M ルーターが毎ターン数十 ms で意図を分類し、保存済み設定や権限レベルを変更せず「その 1 ターン限り」で DRY・RAG・Agent を最適適用します。
-- **自律ワークスペースエージェント ＆ ローカル RAG**:
+- **自律ワークスペースエージェント・Diff/復元・自動コンテキスト圧縮**:
   - OpenAI 互換 `tool_calls` マルチステップ実行（`list_files` / `read_file` / `search_files` / `write_file` / `run_command` / オプトイン `web_search`）と 4 段階コマンド権限（`オフ` / `毎回確認` / `自動レビュー` / `すべて許可`）。
-  - SQLite WAL 永続化、日本語バイグラム＋英語 BM25 ローカル RAG、`@` ファイル参照、長期記憶（Memory）、`AGENTS.md`/`CLAUDE.md` 自動読込、サンドボックス HTML/SVG Artifact プレビュー。
+  - `write_file` 実行時の **Unified Diff インライン表示 ＆ ワンクリック復元チェックポイント**、さらに手動（`/compact`）および 78% 超過時の **自動コンテキスト圧縮** に対応しています。
+  - SQLite WAL 永続化（旧 `com.llmdesktop.app` AppData からの非破壊自動マイグレーション付き）、日本語バイグラム＋英語 BM25 ローカル RAG、`@` ファイル参照、長期記憶（Memory）、`AGENTS.md`/`CLAUDE.md` 自動読込、サンドボックス HTML/SVG Artifact プレビュー。
 - **多層防御セキュリティ**:
   - Windows DPAPI 暗号化保存・IPC シークレットマスク・別オリジン/ルーターへの API キー非転送・fail-closed `AutoReview`・NTFS ジャンクション脱出防止・厳格 CSP・ループバックプロキシバイパス。詳細は [SECURITY.md](SECURITY.md) を参照してください。
 
@@ -31,15 +32,15 @@
 
 [GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases) から最新版をダウンロードしてください。
 
-- **インストーラー**: `LLM Desktop_*_x64-setup.exe`（ユーザー単位インストール・管理者権限不要）
-- **ポータブル版**: `llm-desktop-v*-windows-x64-portable.zip`（展開して `llm-desktop.exe` をダブルクリック）
+- **インストーラー**: `Noahs Ark_*_x64-setup.exe`（ユーザー単位インストール・管理者権限不要）
+- **ポータブル版**: `Noahs-Ark-v*-windows-x64-portable.zip`（展開して `llm-desktop.exe` をダブルクリック）
 
 `SHA256SUMS.txt` で整合性を検証できます。
 
 ### 方法 2: 既存のローカルサーバーへ接続
 
 1. **LM Studio**・**Ollama**・**`llama-server`** のいずれかを起動します。
-2. **LLM Desktop** を開き、**自動検出** をクリックするか、**設定 → ローカルモデル → 接続・API** から接続プロファイルを選択します。
+2. **Noah's Ark** を開き、**自動検出** をクリックするか、**設定 → ローカルモデル → 接続・API** から接続プロファイルを選択します。
 
 ### 方法 3: 内蔵サーバー自動起動（`llama-server`）
 

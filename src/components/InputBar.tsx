@@ -50,6 +50,7 @@ import {
   DEFAULT_AUTO_ROUTER_CONFIG,
   type AttachedFile,
   type ImageAttachment,
+  type LanguageMode,
   type PermissionLevel,
 } from "../types/llm";
 
@@ -83,32 +84,50 @@ interface InputBarProps {
   centered?: boolean;
 }
 
-const PERMISSION_OPTIONS: {
+function getPermissionOptions(lang: LanguageMode): {
   level: PermissionLevel;
   title: string;
   desc: string;
-}[] = [
-  {
-    level: "off",
-    title: "オフ",
-    desc: "シェルコマンドを許可しない",
-  },
-  {
-    level: "ask",
-    title: "毎回確認",
-    desc: "コマンドを実行するたびに確認",
-  },
-  {
-    level: "auto_review",
-    title: "自動レビュー",
-    desc: "エージェントがコマンドをレビュー",
-  },
-  {
-    level: "allow_all",
-    title: "すべて許可",
-    desc: "エージェントにすべてのコマンドの実行を許可",
-  },
-];
+}[] {
+  return [
+    {
+      level: "off",
+      title: tr(lang, "オフ", "Off"),
+      desc: tr(
+        lang,
+        "シェルコマンドを許可しない",
+        "Disallow shell commands",
+      ),
+    },
+    {
+      level: "ask",
+      title: tr(lang, "毎回確認", "Ask Every Time"),
+      desc: tr(
+        lang,
+        "コマンドを実行するたびに確認",
+        "Confirm before executing every command",
+      ),
+    },
+    {
+      level: "auto_review",
+      title: tr(lang, "自動レビュー", "Auto-Review"),
+      desc: tr(
+        lang,
+        "エージェントがコマンドをレビュー",
+        "Auto-allow safe read-only commands; prompt for writes/risky ops",
+      ),
+    },
+    {
+      level: "allow_all",
+      title: tr(lang, "すべて許可", "Allow All"),
+      desc: tr(
+        lang,
+        "エージェントにすべてのコマンドの実行を許可",
+        "Allow agent to run all commands without prompting",
+      ),
+    },
+  ];
+}
 
 function PermissionIcon({
   level,
@@ -158,9 +177,13 @@ export function InputBar({ centered = false }: InputBarProps) {
   const streamingMessages = useChatStore((s) => s.streamingMessages);
   const compareMode = useChatStore((s) => s.compareMode);
   const isLight = config?.ui.theme === "light";
+  const lang = resolveLanguage(config?.ui.language);
+  const permissionOptions = getPermissionOptions(lang);
 
   const sendMessage = useChatStore((s) => s.sendMessage);
   const abortCurrentSession = useChatStore((s) => s.abortCurrentSession);
+  const compactSession = useChatStore((s) => s.compactSession);
+  const compacting = useChatStore((s) => s.compacting);
   const setModel = useChatStore((s) => s.setModel);
   const refreshModels = useChatStore((s) => s.refreshModels);
   const updateRagConfig = useChatStore((s) => s.updateRagConfig);
@@ -189,17 +212,46 @@ export function InputBar({ centered = false }: InputBarProps) {
   }[] = [
     {
       cmd: "/new",
-      desc: "新規チャットを作成",
+      desc: tr(lang, "新規チャットを作成", "Create a new chat"),
       run: () => createSession(),
     },
     {
       cmd: "/temp",
-      desc: "一時チャット（履歴・メモリ非保存）を開始",
+      desc: tr(
+        lang,
+        "一時チャット（履歴・メモリ非保存）を開始",
+        "Start a temporary chat (not saved to history/memory)",
+      ),
       run: () => createTemporarySession(),
     },
     {
+      cmd: "/compact",
+      desc: tr(
+        lang,
+        "過去の会話を要約してコンテキストを圧縮",
+        "Summarize earlier turns to compact context",
+      ),
+      run: async () => {
+        const ok = await compactSession(4);
+        if (ok) {
+          setSlashFeedback(
+            tr(
+              lang,
+              "会話コンテキストを圧縮しました",
+              "Conversation context compacted",
+            ),
+          );
+          setTimeout(() => setSlashFeedback(null), 2500);
+        }
+      },
+    },
+    {
       cmd: "/agent",
-      desc: `自律エージェントモードを ${config?.agentMode ? "OFF" : "ON"} に切替`,
+      desc: tr(
+        lang,
+        `自律エージェントモードを ${config?.agentMode ? "OFF" : "ON"} に切替`,
+        `Turn Agent Mode ${config?.agentMode ? "OFF" : "ON"}`,
+      ),
       run: async () => {
         if (!config) return;
         await setAgentMode(!config.agentMode);
@@ -207,7 +259,11 @@ export function InputBar({ centered = false }: InputBarProps) {
     },
     {
       cmd: "/web",
-      desc: `Web 検索コンテキスト注入を ${config?.webSearchEnabled ? "OFF" : "ON"} に切替`,
+      desc: tr(
+        lang,
+        `Web 検索コンテキスト注入を ${config?.webSearchEnabled ? "OFF" : "ON"} に切替`,
+        `Turn Web Search injection ${config?.webSearchEnabled ? "OFF" : "ON"}`,
+      ),
       run: async () => {
         if (!config) return;
         await setWebSearchEnabled(!config.webSearchEnabled);
@@ -215,22 +271,34 @@ export function InputBar({ centered = false }: InputBarProps) {
     },
     {
       cmd: "/memory",
-      desc: "右インスペクターの長期記憶 (Memory) タブを開く",
+      desc: tr(
+        lang,
+        "右インスペクターの長期記憶 (Memory) タブを開く",
+        "Open Long-Term Memory tab in Inspector",
+      ),
       run: () => openRightDrawerTab("memory"),
     },
     {
       cmd: "/clear",
-      desc: "現在のチャット履歴をクリア",
+      desc: tr(lang, "現在のチャット履歴をクリア", "Clear current chat history"),
       run: () => clearCurrentSession(),
     },
     {
       cmd: "/compare",
-      desc: "並列比較モード (Compare) を切替",
+      desc: tr(
+        lang,
+        "並列比較モード (Compare) を切替",
+        "Toggle side-by-side Compare Mode",
+      ),
       run: () => setCompareMode(!compareMode),
     },
     {
       cmd: "/rag",
-      desc: `ローカル RAG を ${config?.rag.enabled ? "OFF" : "ON"} に切替`,
+      desc: tr(
+        lang,
+        `ローカル RAG を ${config?.rag.enabled ? "OFF" : "ON"} に切替`,
+        `Turn Local RAG ${config?.rag.enabled ? "OFF" : "ON"}`,
+      ),
       run: async () => {
         if (!config) return;
         await updateRagConfig({ ...config.rag, enabled: !config.rag.enabled });
@@ -238,61 +306,109 @@ export function InputBar({ centered = false }: InputBarProps) {
     },
     {
       cmd: "/discover",
-      desc: "稼働中のローカルサーバーを自動検出して接続",
+      desc: tr(
+        lang,
+        "稼働中のローカルサーバーを自動検出して接続",
+        "Auto-discover and connect to running local server",
+      ),
       run: async () => {
         const ok = await autoDiscoverAndConnect();
         setSlashFeedback(
           ok
-            ? "ローカルサーバーを検出して接続しました"
-            : "標準ポート (8080/1234/11434) で稼働中サーバーが見つかりません",
+            ? tr(
+                lang,
+                "ローカルサーバーを検出して接続しました",
+                "Detected and connected to local server",
+              )
+            : tr(
+                lang,
+                "標準ポート (1235/8080/1234/11434) で稼働中サーバーが見つかりません",
+                "No running server found on standard ports (1235/8080/1234/11434)",
+              ),
         );
         setTimeout(() => setSlashFeedback(null), 2500);
       },
     },
     {
       cmd: "/server",
-      desc: "右インスペクターの Server タブを開く",
+      desc: tr(
+        lang,
+        "右インスペクターの Server タブを開く",
+        "Open Server tab in Inspector",
+      ),
       run: () => openRightDrawerTab("server"),
     },
     {
       cmd: "/export",
-      desc: "現在の会話を Markdown でコピー",
+      desc: tr(
+        lang,
+        "現在の会話を Markdown でコピー",
+        "Copy current conversation as Markdown",
+      ),
       run: async () => {
         if (!currentSession || currentSession.messages.length === 0) return;
         await navigator.clipboard.writeText(
           formatSessionAsMarkdown(currentSession),
         );
-        setSlashFeedback("Markdown をクリップボードへコピーしました");
+        setSlashFeedback(
+          tr(
+            lang,
+            "Markdown をクリップボードへコピーしました",
+            "Copied Markdown to clipboard",
+          ),
+        );
         setTimeout(() => setSlashFeedback(null), 2000);
       },
     },
     {
       cmd: "/auto",
-      desc: "Auto-Router (126M 意図分類) の ON/OFF を切替",
+      desc: tr(
+        lang,
+        "Auto-Router (126M 意図分類) の ON/OFF を切替",
+        "Toggle Auto-Router (126M intent classifier)",
+      ),
       run: async () => {
         const next = !routerCfg.enabled;
         await setRouterConfig({ ...routerCfg, enabled: next });
         setSlashFeedback(
-          next ? "Auto-Router を ON にしました" : "Auto-Router を OFF にしました",
+          next
+            ? tr(lang, "Auto-Router を ON にしました", "Auto-Router enabled")
+            : tr(lang, "Auto-Router を OFF にしました", "Auto-Router disabled"),
         );
         setTimeout(() => setSlashFeedback(null), 2000);
       },
     },
     ...(config?.promptPresets ?? []).map((p) => ({
       cmd: `/preset:${p.name}`,
-      desc: "System Prompt プリセットを適用",
+      desc: tr(
+        lang,
+        "System Prompt プリセットを適用",
+        "Apply System Prompt preset",
+      ),
       run: async () => {
         await setSystemPrompt(p.content);
-        setSlashFeedback(`プリセット「${p.name}」を適用しました`);
+        setSlashFeedback(
+          tr(
+            lang,
+            `プリセット「${p.name}」を適用しました`,
+            `Applied preset "${p.name}"`,
+          ),
+        );
         setTimeout(() => setSlashFeedback(null), 2000);
       },
     })),
     ...models.slice(0, 6).map((m) => ({
       cmd: `/model:${m}`,
-      desc: "モデルを切り替え",
+      desc: tr(lang, "モデルを切り替え", "Switch active model"),
       run: async () => {
         await setModel(m);
-        setSlashFeedback(`モデルを「${m}」に切り替えました`);
+        setSlashFeedback(
+          tr(
+            lang,
+            `モデルを「${m}」に切り替えました`,
+            `Switched model to "${m}"`,
+          ),
+        );
         setTimeout(() => setSlashFeedback(null), 2000);
       },
     })),
@@ -353,7 +469,11 @@ export function InputBar({ centered = false }: InputBarProps) {
     }
     if (images.length + attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
       setAttachError(
-        `添付ファイルは最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 件までです`,
+        tr(
+          lang,
+          `添付ファイルは最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 件までです`,
+          `Maximum ${MAX_ATTACHMENTS_PER_MESSAGE} attachments per message`,
+        ),
       );
       return;
     }
@@ -375,7 +495,11 @@ export function InputBar({ centered = false }: InputBarProps) {
       );
     } catch (err) {
       setAttachError(
-        `@${relPath} の読み込みに失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+        tr(
+          lang,
+          `@${relPath} の読み込みに失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+          `Failed to read @${relPath}: ${err instanceof Error ? err.message : String(err)}`,
+        ),
       );
     }
   };
@@ -397,14 +521,18 @@ export function InputBar({ centered = false }: InputBarProps) {
     const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!Ctor) {
       setAttachError(
-        "この WebView 環境では音声入力 (Web Speech API) が利用できません",
+        tr(
+          lang,
+          "この WebView 環境では音声入力 (Web Speech API) が利用できません",
+          "Voice input (Web Speech API) is unavailable in this WebView",
+        ),
       );
       return;
     }
     setAttachError(null);
     try {
       const rec = new Ctor();
-      rec.lang = "ja-JP";
+      rec.lang = lang === "en" ? "en-US" : "ja-JP";
       rec.interimResults = false;
       rec.continuous = false;
       rec.onresult = (event) => {
@@ -426,10 +554,20 @@ export function InputBar({ centered = false }: InputBarProps) {
             event.error === "network"
           ) {
             setAttachError(
-              "この WebView2 環境では標準音声認識が制限されています（Windows の Win+H 音声入力はそのまま使えます）",
+              tr(
+                lang,
+                "この WebView2 環境では標準音声認識が制限されています（Windows の Win+H 音声入力はそのまま使えます）",
+                "Speech recognition is restricted in this WebView2 environment (Windows Win+H dictation works natively)",
+              ),
             );
           } else {
-            setAttachError(`音声入力エラー: ${event.error}`);
+            setAttachError(
+              tr(
+                lang,
+                `音声入力エラー: ${event.error}`,
+                `Voice input error: ${event.error}`,
+              ),
+            );
           }
         }
         setListening(false);
@@ -442,7 +580,11 @@ export function InputBar({ centered = false }: InputBarProps) {
       setListening(true);
     } catch (err) {
       setAttachError(
-        `音声入力を開始できませんでした: ${err instanceof Error ? err.message : String(err)}`,
+        tr(
+          lang,
+          `音声入力を開始できませんでした: ${err instanceof Error ? err.message : String(err)}`,
+          `Failed to start voice input: ${err instanceof Error ? err.message : String(err)}`,
+        ),
       );
       setListening(false);
     }
@@ -537,7 +679,13 @@ export function InputBar({ centered = false }: InputBarProps) {
             currentCount += 1;
             currentTotalBytes += file.size;
           } catch {
-            setAttachError(`画像「${file.name}」を読み込めませんでした`);
+            setAttachError(
+              tr(
+                lang,
+                `画像「${file.name}」を読み込めませんでした`,
+                `Failed to read image "${file.name}"`,
+              ),
+            );
           }
           continue;
         }
@@ -560,7 +708,13 @@ export function InputBar({ centered = false }: InputBarProps) {
             currentCount += 1;
             currentTotalBytes += file.size;
           } catch {
-            setAttachError(`動画「${file.name}」の処理に失敗しました`);
+            setAttachError(
+              tr(
+                lang,
+                `動画「${file.name}」の処理に失敗しました`,
+                `Failed to process video "${file.name}"`,
+              ),
+            );
           }
           continue;
         }
@@ -571,7 +725,13 @@ export function InputBar({ centered = false }: InputBarProps) {
           currentCount += 1;
           currentTotalBytes += file.size;
         } catch {
-          setAttachError(`「${file.name}」を読み込めませんでした`);
+          setAttachError(
+            tr(
+              lang,
+              `「${file.name}」を読み込めませんでした`,
+              `Failed to read "${file.name}"`,
+            ),
+          );
         }
       }
     } finally {
@@ -823,7 +983,11 @@ export function InputBar({ centered = false }: InputBarProps) {
                 className="px-2.5 py-1 text-[10px] font-medium"
                 style={{ color: "var(--text-muted)" }}
               >
-                スラッシュコマンド（↑↓ 選択 · Enter 実行）
+                {tr(
+                  lang,
+                  "スラッシュコマンド（↑↓ 選択 · Enter 実行）",
+                  "Slash commands (↑↓ Select · Enter Run)",
+                )}
               </div>
               {matchedSlash.map((item, idx) => (
                 <button
@@ -868,21 +1032,29 @@ export function InputBar({ centered = false }: InputBarProps) {
                 className="px-2.5 py-1 text-[10px] font-medium"
                 style={{ color: "var(--text-muted)" }}
               >
-                @ Workspace ファイル参照（↑↓ 選択 · Enter / Tab で添付）
+                {tr(
+                  lang,
+                  "@ Workspace ファイル参照（↑↓ 選択 · Enter / Tab で添付）",
+                  "@ Workspace file mention (↑↓ Select · Enter / Tab Attach)",
+                )}
               </div>
               {!config?.workspaceDir ? (
                 <div
                   className="px-2.5 py-2 text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  左サイドバーの「プロジェクト」からフォルダを選択すると、@ファイル名で安全に添付できます。
+                  {tr(
+                    lang,
+                    "左サイドバーの「プロジェクト」からフォルダを選択すると、@ファイル名で安全に添付できます。",
+                    'Select a folder under "Workspace" in the sidebar to safely attach files with @filename.',
+                  )}
                 </div>
               ) : matchedMentions.length === 0 ? (
                 <div
                   className="px-2.5 py-2 text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  一致するファイルがありません
+                  {tr(lang, "一致するファイルがありません", "No matching files")}
                 </div>
               ) : (
                 matchedMentions.map((relPath, idx) => (
@@ -993,7 +1165,11 @@ export function InputBar({ centered = false }: InputBarProps) {
 
           {attachProcessing && (
             <p className="px-4 pt-2 text-xs text-zinc-400">
-              メディアを処理中（圧縮／動画キーフレーム抽出）...
+              {tr(
+                lang,
+                "メディアを処理中（圧縮／動画キーフレーム抽出）...",
+                "Processing media (compression / video keyframes)...",
+              )}
             </p>
           )}
 
@@ -1043,8 +1219,12 @@ export function InputBar({ centered = false }: InputBarProps) {
                   }}
                   disabled={isStreaming || attachProcessing}
                   className={iconBtnCls}
-                  title="添付・モード切替"
-                  aria-label="添付とモードメニュー"
+                  title={tr(lang, "添付・モード切替", "Attach & Modes")}
+                  aria-label={tr(
+                    lang,
+                    "添付とモードメニュー",
+                    "Attachments and mode menu",
+                  )}
                   aria-expanded={plusMenuOpen}
                 >
                   <Plus className="h-4 w-4" />
@@ -1071,7 +1251,9 @@ export function InputBar({ centered = false }: InputBarProps) {
                         className="h-3.5 w-3.5 shrink-0"
                         style={{ color: "var(--text-muted)" }}
                       />
-                      <span>ファイルを添付</span>
+                      <span>
+                        {tr(lang, "ファイルを添付", "Attach files")}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1085,7 +1267,9 @@ export function InputBar({ centered = false }: InputBarProps) {
                         className="h-3.5 w-3.5 shrink-0"
                         style={{ color: "var(--text-muted)" }}
                       />
-                      <span>画像・動画を添付</span>
+                      <span>
+                        {tr(lang, "画像・動画を添付", "Attach images / video")}
+                      </span>
                     </button>
 
                     {config && (
@@ -1098,7 +1282,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                           className="px-2.5 py-1 text-[10px] font-medium"
                           style={{ color: "var(--text-muted)" }}
                         >
-                          モード切替
+                          {tr(lang, "モード切替", "Modes")}
                         </div>
 
                         {[
@@ -1115,14 +1299,14 @@ export function InputBar({ centered = false }: InputBarProps) {
                           },
                           {
                             id: "agent",
-                            label: "自律エージェント",
+                            label: tr(lang, "自律エージェント", "Agent Mode"),
                             icon: Bot,
                             active: config.agentMode,
                             toggle: () => void setAgentMode(!config.agentMode),
                           },
                           {
                             id: "rag",
-                            label: "ローカル RAG",
+                            label: tr(lang, "ローカル RAG", "Local RAG"),
                             icon: BookOpen,
                             active: ragEnabled,
                             toggle: () =>
@@ -1133,7 +1317,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                           },
                           {
                             id: "web",
-                            label: "Web 検索",
+                            label: tr(lang, "Web 検索", "Web Search"),
                             icon: Globe,
                             active: config.webSearchEnabled,
                             toggle: () =>
@@ -1183,9 +1367,9 @@ export function InputBar({ centered = false }: InputBarProps) {
                     setPermMenuOpen((o) => !o);
                   }}
                   className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-100 ${permBtnCls}`}
-                  title={`コマンド実行権限: ${
-                    PERMISSION_OPTIONS.find((p) => p.level === permissionLevel)
-                      ?.title ?? "オフ"
+                  title={`${tr(lang, "コマンド実行権限", "Command permission")}: ${
+                    permissionOptions.find((p) => p.level === permissionLevel)
+                      ?.title ?? tr(lang, "オフ", "Off")
                   }`}
                   aria-label="Command execution permission level"
                 >
@@ -1205,10 +1389,14 @@ export function InputBar({ centered = false }: InputBarProps) {
                       className="px-2.5 py-1.5 text-[11px] font-medium"
                       style={{ color: "var(--text-muted)" }}
                     >
-                      コマンド実行の承認ポリシー
+                      {tr(
+                        lang,
+                        "コマンド実行の承認ポリシー",
+                        "Command execution approval policy",
+                      )}
                     </div>
                     <div className="space-y-0.5">
-                      {PERMISSION_OPTIONS.map((opt) => {
+                      {permissionOptions.map((opt) => {
                         const selected = permissionLevel === opt.level;
                         return (
                           <button
@@ -1274,7 +1462,11 @@ export function InputBar({ centered = false }: InputBarProps) {
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
                       }}
-                      title="Auto-Router 有効中（クリックで OFF）"
+                      title={tr(
+                        lang,
+                        "Auto-Router 有効中（クリックで OFF）",
+                        "Auto-Router active (click to disable)",
+                      )}
                     >
                       <Route className="h-3 w-3" />
                       Auto
@@ -1289,7 +1481,11 @@ export function InputBar({ centered = false }: InputBarProps) {
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
                       }}
-                      title="Agent Mode 有効中（クリックで OFF）"
+                      title={tr(
+                        lang,
+                        "Agent Mode 有効中（クリックで OFF）",
+                        "Agent Mode active (click to disable)",
+                      )}
                     >
                       <Bot className="h-3 w-3" />
                       Agent
@@ -1306,7 +1502,11 @@ export function InputBar({ centered = false }: InputBarProps) {
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
                       }}
-                      title="ローカル RAG 有効中（クリックで OFF）"
+                      title={tr(
+                        lang,
+                        "ローカル RAG 有効中（クリックで OFF）",
+                        "Local RAG active (click to disable)",
+                      )}
                     >
                       <BookOpen className="h-3 w-3" />
                       RAG
@@ -1321,7 +1521,11 @@ export function InputBar({ centered = false }: InputBarProps) {
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
                       }}
-                      title="Web 検索有効中（クリックで OFF）"
+                      title={tr(
+                        lang,
+                        "Web 検索有効中（クリックで OFF）",
+                        "Web Search active (click to disable)",
+                      )}
                     >
                       <Globe className="h-3 w-3" />
                       Web
@@ -1360,10 +1564,10 @@ export function InputBar({ centered = false }: InputBarProps) {
                   }`}
                   title={
                     connectionStatus === "connected"
-                      ? "接続済み"
+                      ? tr(lang, "接続済み", "Connected")
                       : connectionStatus === "error"
-                        ? "未接続"
-                        : "接続待機中"
+                        ? tr(lang, "未接続", "Disconnected")
+                        : tr(lang, "接続待機中", "Waiting for connection")
                   }
                 />
                 {models.length > 0 ? (
@@ -1372,7 +1576,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     onChange={(e) => void setModel(e.target.value)}
                     className="h-6 max-w-[180px] truncate bg-transparent pr-1 text-[11.5px] outline-none"
                     style={{ color: "var(--text-secondary)" }}
-                    title="使用モデルを選択"
+                    title={tr(lang, "使用モデルを選択", "Select active model")}
                   >
                     {currentSession?.model &&
                       !models.includes(currentSession.model) && (
@@ -1393,14 +1597,19 @@ export function InputBar({ centered = false }: InputBarProps) {
                     disabled={modelsLoading}
                     className="flex h-6 items-center gap-1.5 px-1 text-[11.5px]"
                     style={{ color: "var(--text-secondary)" }}
-                    title="サーバーからモデル一覧を再取得"
+                    title={tr(
+                      lang,
+                      "サーバーからモデル一覧を再取得",
+                      "Refresh model list from server",
+                    )}
                   >
                     <RefreshCw
                       className={`h-3 w-3 ${modelsLoading ? "animate-spin" : ""}`}
                     />
                     {modelsLoading
-                      ? "読込中..."
-                      : currentSession?.model || "未接続"}
+                      ? tr(lang, "読込中...", "Loading...")
+                      : currentSession?.model ||
+                        tr(lang, "未接続", "Disconnected")}
                   </button>
                 )}
               </div>
@@ -1418,8 +1627,12 @@ export function InputBar({ centered = false }: InputBarProps) {
                 }`}
                 title={
                   listening
-                    ? "音声入力を停止"
-                    : "音声入力（非対応環境では Win+H）"
+                    ? tr(lang, "音声入力を停止", "Stop voice input")
+                    : tr(
+                        lang,
+                        "音声入力（非対応環境では Win+H）",
+                        "Voice input (use Win+H if unsupported)",
+                      )
                 }
                 aria-label="Voice input"
               >
@@ -1435,7 +1648,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                   type="button"
                   onClick={() => void abortCurrentSession()}
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-950 transition-opacity duration-100 hover:opacity-90"
-                  title="停止 (Esc)"
+                  title={tr(lang, "停止 (Esc)", "Stop (Esc)")}
                   aria-label="Stop generation"
                 >
                   <Square className="h-2.5 w-2.5 fill-current" />
@@ -1459,8 +1672,8 @@ export function InputBar({ centered = false }: InputBarProps) {
                   }
                   title={
                     config?.ui.sendOnEnter === false
-                      ? "送信 (Ctrl+Enter)"
-                      : "送信 (Enter)"
+                      ? tr(lang, "送信 (Ctrl+Enter)", "Send (Ctrl+Enter)")
+                      : tr(lang, "送信 (Enter)", "Send (Enter)")
                   }
                   aria-label="Send message"
                 >
@@ -1483,6 +1696,24 @@ export function InputBar({ centered = false }: InputBarProps) {
                 {tr(resolveLanguage(config?.ui.language), "文字", "chars")}
               </span>
             )}
+            {(currentSession?.messages.length ?? 0) >= 4 && !isStreaming && (
+              <button
+                type="button"
+                disabled={compacting}
+                onClick={() => void compactSession(4)}
+                className="font-sans text-[11px] underline-offset-2 transition hover:underline disabled:opacity-50"
+                style={{ color: "var(--text-secondary)" }}
+                title={tr(
+                  lang,
+                  "過去の会話を要約してコンテキストを圧縮 (/compact)",
+                  "Summarize earlier turns to compact context (/compact)",
+                )}
+              >
+                {compacting
+                  ? tr(lang, "圧縮中...", "Compacting...")
+                  : tr(lang, "圧縮", "Compact")}
+              </button>
+            )}
             <span
               className={
                 ctxPct >= 85
@@ -1497,12 +1728,8 @@ export function InputBar({ centered = false }: InputBarProps) {
                   : ""
               }`}
             >
-              {tr(
-                resolveLanguage(config?.ui.language),
-                "コンテキスト長",
-                "Context",
-              )}{" "}
-              : {estTokens.toLocaleString()} / {formatCompactCtx(ctxLimit)}
+              {tr(lang, "コンテキスト長", "Context")} :{" "}
+              {estTokens.toLocaleString()} / {formatCompactCtx(ctxLimit)}
             </span>
           </div>
         )}

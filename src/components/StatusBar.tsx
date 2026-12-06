@@ -6,25 +6,33 @@ import {
   Hand,
   Keyboard,
   Loader2,
+  Minimize2,
   ShieldAlert,
   ShieldCheck,
   Sliders,
 } from "lucide-react";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import { useChatStore } from "../store/chatStore";
-import type { PermissionLevel } from "../types/llm";
+import type { LanguageMode, PermissionLevel } from "../types/llm";
 
 interface StatusBarProps {
   onOpenPalette: () => void;
   onOpenSettings: (initialTab?: string) => void;
 }
 
-const PERMISSION_LABEL: Record<PermissionLevel, string> = {
-  off: "権限: オフ",
-  ask: "権限: 毎回確認",
-  auto_review: "権限: 自動レビュー",
-  allow_all: "権限: すべて許可",
-};
+function permissionLabel(level: PermissionLevel, lang: LanguageMode): string {
+  switch (level) {
+    case "off":
+      return tr(lang, "権限: オフ", "Perm: Off");
+    case "ask":
+      return tr(lang, "権限: 毎回確認", "Perm: Ask");
+    case "auto_review":
+      return tr(lang, "権限: 自動レビュー", "Perm: AutoReview");
+    case "allow_all":
+      return tr(lang, "権限: すべて許可", "Perm: Allow All");
+  }
+}
 
 function PermissionMiniIcon({ level }: { level: PermissionLevel }) {
   if (level === "off") return <Ban className="h-3 w-3 opacity-60" />;
@@ -56,18 +64,27 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
   const refreshModels = useChatStore((s) => s.refreshModels);
   const setWorkspaceDir = useChatStore((s) => s.setWorkspaceDir);
   const openRightDrawerTab = useChatStore((s) => s.openRightDrawerTab);
+  const compactSession = useChatStore((s) => s.compactSession);
+  const compacting = useChatStore((s) => s.compacting);
 
   if (!config || config.ui.showStatusBar !== true) return null;
+  const lang = resolveLanguage(config.ui.language);
 
   const params = currentSession?.params ?? config.defaultParams;
   const activeModel =
-    currentSession?.model || config.defaultModel || "モデル未選択";
+    currentSession?.model ||
+    config.defaultModel ||
+    tr(lang, "モデル未選択", "No model selected");
   const wsLabel = config.workspaceDir
     ? config.workspaceDir.split(/[/\\]/).filter(Boolean).pop() ??
       config.workspaceDir
-    : "フォルダ未選択";
+    : tr(lang, "フォルダ未選択", "No folder");
   const perm = config.permissionLevel ?? "off";
   const sendOnEnter = config.ui.sendOnEnter ?? true;
+  const canCompact =
+    (currentSession?.messages.length ?? 0) >= 4 &&
+    !currentSession?.isStreaming &&
+    !compacting;
 
   const estTokens = estimateSessionContextTokens(
     config.systemPrompt,
@@ -77,10 +94,10 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
   const ctxCap =
     params.contextLimit ?? serverCtxSize ?? config.server.ctxSize ?? 8192;
   const ctxSource = params.contextLimit
-    ? "手動上限"
+    ? tr(lang, "手動上限", "Manual limit")
     : serverCtxSize
-      ? "/props 実測上限"
-      : "設定既定値";
+      ? tr(lang, "/props 実測上限", "/props detected")
+      : tr(lang, "設定既定値", "Config default");
   const ctxPct = Math.min(100, Math.round((estTokens / Math.max(1, ctxCap)) * 100));
 
   const hasAdvancedSampler = Boolean(
@@ -119,7 +136,11 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           type="button"
           onClick={() => void refreshModels()}
           className={itemCls}
-          title={`接続先: ${config.apiUrl}（クリックで再接続テスト）`}
+          title={tr(
+            lang,
+            `接続先: ${config.apiUrl}（クリックで再接続テスト）`,
+            `Endpoint: ${config.apiUrl} (click to test connection)`,
+          )}
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
@@ -132,10 +153,14 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           />
           <span className="font-sans">
             {connectionStatus === "connected"
-              ? `接続中 ${lastLatencyMs ?? 0}ms`
+              ? tr(
+                  lang,
+                  `接続中 ${lastLatencyMs ?? 0}ms`,
+                  `Connected ${lastLatencyMs ?? 0}ms`,
+                )
               : connectionStatus === "error"
-                ? "未接続"
-                : "待機中"}
+                ? tr(lang, "未接続", "Disconnected")
+                : tr(lang, "待機中", "Idle")}
           </span>
         </button>
 
@@ -150,8 +175,12 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           className={`${itemCls} max-w-[165px]`}
           title={
             config.workspaceDir
-              ? `作業フォルダ: ${config.workspaceDir}（クリックで変更）`
-              : "作業フォルダを選択"
+              ? tr(
+                  lang,
+                  `作業フォルダ: ${config.workspaceDir}（クリックで変更）`,
+                  `Workspace: ${config.workspaceDir} (click to change)`,
+                )
+              : tr(lang, "作業フォルダを選択", "Select workspace folder")
           }
         >
           <FolderOpen className="h-3 w-3 shrink-0 opacity-80" />
@@ -165,10 +194,14 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
 
         <span
           className="hidden h-full items-center gap-1.5 px-2.5 font-sans text-[11.5px] sm:flex"
-          title="現在の AI コマンド実行権限レベル"
+          title={tr(
+            lang,
+            "現在の AI コマンド実行権限レベル",
+            "Current AI command execution permission level",
+          )}
         >
           <PermissionMiniIcon level={perm} />
-          <span>{PERMISSION_LABEL[perm]}</span>
+          <span>{permissionLabel(perm, lang)}</span>
         </span>
 
         {config.router?.enabled && (
@@ -181,7 +214,11 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
               type="button"
               onClick={() => onOpenSettings("connection")}
               className={`${itemCls} hidden sm:flex`}
-              title={`Auto-Router 有効 (${config.router.model} · ${config.router.apiUrl}) — クリックで設定`}
+              title={tr(
+                lang,
+                `Auto-Router 有効 (${config.router.model} · ${config.router.apiUrl}) — クリックで設定`,
+                `Auto-Router active (${config.router.model} · ${config.router.apiUrl}) — click to configure`,
+              )}
             >
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -232,7 +269,11 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           type="button"
           onClick={onOpenPalette}
           className={`${itemCls} max-w-[180px]`}
-          title={`モデル: ${activeModel}（クリックでコマンドパレット）`}
+          title={tr(
+            lang,
+            `モデル: ${activeModel}（クリックでコマンドパレット）`,
+            `Model: ${activeModel} (click for command palette)`,
+          )}
         >
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -250,7 +291,11 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           type="button"
           onClick={() => void openRightDrawerTab("params")}
           className={`${itemCls} hidden md:flex`}
-          title="推論パラメータ・サンプラーを開く"
+          title={tr(
+            lang,
+            "推論パラメータ・サンプラーを開く",
+            "Open inference parameters & samplers",
+          )}
         >
           <Sliders className="h-3 w-3 opacity-75" />
           <span>
@@ -268,17 +313,42 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           type="button"
           onClick={() => onOpenSettings("params")}
           className={`${itemCls} hidden sm:flex`}
-          title={`推定コンテキスト使用量: 約 ${estTokens.toLocaleString()} / ${ctxCap.toLocaleString()} tokens (${ctxPct}% · ${ctxSource})`}
+          title={tr(
+            lang,
+            `推定コンテキスト使用量: 約 ${estTokens.toLocaleString()} / ${ctxCap.toLocaleString()} tokens (${ctxPct}% · ${ctxSource})`,
+            `Estimated context usage: ~${estTokens.toLocaleString()} / ${ctxCap.toLocaleString()} tokens (${ctxPct}% · ${ctxSource})`,
+          )}
         >
-          <span
-            className={
-              ctxPct > 85 ? "text-amber-400" : undefined
-            }
-          >
+          <span className={ctxPct > 85 ? "text-amber-400" : undefined}>
             CTX {estTokens >= 1000 ? `${(estTokens / 1000).toFixed(1)}k` : estTokens}/
             {Math.round(ctxCap / 1024)}k
           </span>
         </button>
+
+        {(canCompact || compacting) && (
+          <button
+            type="button"
+            disabled={!canCompact}
+            onClick={() => void compactSession(4)}
+            className={`${itemCls} hidden font-sans sm:flex disabled:opacity-60`}
+            title={tr(
+              lang,
+              "古い会話を要約してコンテキストを圧縮",
+              "Summarize earlier turns to compact context",
+            )}
+          >
+            {compacting ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Minimize2 className="h-3 w-3 opacity-75" />
+            )}
+            <span>
+              {compacting
+                ? tr(lang, "圧縮中...", "Compacting...")
+                : tr(lang, "圧縮", "Compact")}
+            </span>
+          </button>
+        )}
 
         {gpuTelemetry && (
           <>
@@ -311,10 +381,18 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           type="button"
           onClick={() => onOpenSettings("keybindings")}
           className={`${itemCls} hidden font-sans xl:flex`}
-          title="送信キー・ショートカット設定を開く"
+          title={tr(
+            lang,
+            "送信キー・ショートカット設定を開く",
+            "Open send-key & keyboard shortcut settings",
+          )}
         >
           <Keyboard className="h-3 w-3 opacity-75" />
-          <span>{sendOnEnter ? "Enter 送信" : "Ctrl+Enter 送信"}</span>
+          <span>
+            {sendOnEnter
+              ? tr(lang, "Enter 送信", "Enter to send")
+              : tr(lang, "Ctrl+Enter 送信", "Ctrl+Enter to send")}
+          </span>
         </button>
       </div>
     </footer>

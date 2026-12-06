@@ -1,6 +1,6 @@
 use crate::config::{
-    AppConfig, ChatMessage, DbStats, ImageAttachment, MemoryItem, MessageMetrics, ModelParams,
-    RagSourceHit, RagSourceSummary, Session, ToolCallRecord,
+    AppConfig, ChatMessage, DbStats, FileCheckpoint, ImageAttachment, MemoryItem, MessageMetrics,
+    ModelParams, RagSourceHit, RagSourceSummary, Session, ToolCallRecord,
 };
 use crate::storage::load_persisted;
 use chrono::Utc;
@@ -99,6 +99,17 @@ impl Database {
                 CREATE TABLE IF NOT EXISTS memories (
                     id TEXT PRIMARY KEY,
                     content TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS file_checkpoints (
+                    id TEXT PRIMARY KEY,
+                    workspace_dir TEXT NOT NULL,
+                    relative_path TEXT NOT NULL,
+                    existed_before INTEGER NOT NULL,
+                    previous_content TEXT,
+                    diff TEXT NOT NULL,
+                    reverted INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
                 ",
@@ -682,6 +693,70 @@ impl Database {
             })
             .map(|c| c.max(0) as usize)
             .unwrap_or(0)
+    }
+
+    // --- エージェント write_file チェックポイント（最新 100 件を上限保持） ---
+
+    pub fn save_file_checkpoint(&self, cp: &FileCheckpoint) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO file_checkpoints
+                 (id, workspace_dir, relative_path, existed_before, previous_content, diff, reverted, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    cp.id,
+                    cp.workspace_dir,
+                    cp.relative_path,
+                    if cp.existed_before { 1 } else { 0 },
+                    cp.previous_content,
+                    cp.diff,
+                    if cp.reverted { 1 } else { 0 },
+                    cp.created_at,
+                ],
+            )
+            .map_err(|e| format!("SQLite save_file_checkpoint error: {}", e))?;
+
+        let _ = self.conn.execute(
+            "DELETE FROM file_checkpoints
+             WHERE id NOT IN (
+                 SELECT id FROM file_checkpoints ORDER BY created_at DESC LIMIT 100
+             )",
+            [],
+        );
+        Ok(())
+    }
+
+    pub fn get_file_checkpoint(&self, id: &str) -> Result<Option<FileCheckpoint>, String> {
+        self.conn
+            .query_row(
+                "SELECT id, workspace_dir, relative_path, existed_before, previous_content, diff, reverted, created_at
+                 FROM file_checkpoints WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(FileCheckpoint {
+                        id: r.get(0)?,
+                        workspace_dir: r.get(1)?,
+                        relative_path: r.get(2)?,
+                        existed_before: r.get::<_, i64>(3)? != 0,
+                        previous_content: r.get(4)?,
+                        diff: r.get(5)?,
+                        reverted: r.get::<_, i64>(6)? != 0,
+                        created_at: r.get(7)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| format!("SQLite get_file_checkpoint error: {}", e))
+    }
+
+    pub fn mark_file_checkpoint_reverted(&self, id: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE file_checkpoints SET reverted = 1 WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| format!("SQLite mark_file_checkpoint_reverted error: {}", e))?;
+        Ok(())
     }
 }
 

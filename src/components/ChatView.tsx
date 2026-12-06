@@ -84,7 +84,11 @@ export function ChatView() {
     setDiscovering(false);
     if (!connected) {
       setDiscoverHint(
-        "稼働中サーバー未検出 (1235/8080/1234/11434) — Server タブから起動できます",
+        tr(
+          lang,
+          "稼働中サーバー未検出 (1235/8080/1234/11434) — Server タブから起動できます",
+          "No active server detected (1235/8080/1234/11434) — start one from the Server tab",
+        ),
       );
     }
   };
@@ -115,7 +119,7 @@ export function ChatView() {
               className="text-[15px] font-medium tracking-[-0.015em]"
               style={{ color: "var(--text-primary)" }}
             >
-              {currentSession.model || config?.defaultModel || "LLM Desktop"}
+              {currentSession.model || config?.defaultModel || "Noah's Ark"}
             </h1>
             <span
               className="font-mono text-[11px]"
@@ -258,7 +262,7 @@ export function ChatView() {
                   type="button"
                   onClick={() => setBannerDismissed(true)}
                   className="rounded p-0.5 opacity-60 transition-opacity duration-75 hover:opacity-100"
-                  aria-label="閉じる"
+                  aria-label={tr(lang, "閉じる", "Close")}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -370,7 +374,7 @@ export function ChatView() {
           }`}
         >
           <ArrowDown className="h-3.5 w-3.5" />
-          最新へ
+          {tr(lang, "最新へ", "Latest")}
         </button>
       )}
 

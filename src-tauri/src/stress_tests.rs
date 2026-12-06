@@ -1358,6 +1358,7 @@ fn v210_extended_model_params_presets_and_ui_preferences() {
             show_code_line_numbers: true,
             notify_on_complete: true,
             mask_server_logs: true,
+            auto_compact: false,
             shortcuts: ShortcutMap {
                 palette: "p".to_string(),
                 ..Default::default()

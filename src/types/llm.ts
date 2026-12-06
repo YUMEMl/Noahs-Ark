@@ -85,6 +85,7 @@ export interface UiPreferences {
   showCodeLineNumbers?: boolean;
   notifyOnComplete?: boolean;
   maskServerLogs?: boolean;
+  autoCompact?: boolean;
   shortcuts?: ShortcutMap;
 }
 
@@ -178,6 +179,10 @@ export interface ToolCallRecord {
   arguments: string;
   result: string;
   ok: boolean;
+  diff?: string | null;
+  checkpointId?: string | null;
+  filePath?: string | null;
+  reverted?: boolean;
 }
 
 export interface ArtifactPayload {

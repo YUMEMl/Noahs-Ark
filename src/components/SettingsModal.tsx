@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Cpu,
   Eye,
   EyeOff,
@@ -189,61 +190,99 @@ const THEME_OPTIONS: {
   },
 ];
 
-const ACCENT_OPTIONS: { id: AccentMode; label: string; color: string }[] = [
-  { id: "blue", label: "ブルー", color: "#2563eb" },
-  { id: "monochrome", label: "モノクロ", color: "#d4d4d8" },
-  { id: "emerald", label: "エメラルド", color: "#10b981" },
-  { id: "amber", label: "アンバー", color: "#f59e0b" },
+const ACCENT_OPTIONS: {
+  id: AccentMode;
+  label: string;
+  labelEn: string;
+  color: string;
+}[] = [
+  { id: "blue", label: "ブルー", labelEn: "Blue", color: "#2563eb" },
+  { id: "monochrome", label: "モノクロ", labelEn: "Monochrome", color: "#d4d4d8" },
+  { id: "emerald", label: "エメラルド", labelEn: "Emerald", color: "#10b981" },
+  { id: "amber", label: "アンバー", labelEn: "Amber", color: "#f59e0b" },
 ];
 
 const PERMISSION_ROWS: {
   level: PermissionLevel;
   title: string;
+  titleEn: string;
   desc: string;
+  descEn: string;
 }[] = [
-  { level: "off", title: "オフ", desc: "コマンドを実行しません" },
-  { level: "ask", title: "毎回確認", desc: "実行前に承認を求めます" },
+  {
+    level: "off",
+    title: "オフ",
+    titleEn: "Off",
+    desc: "コマンドを実行しません",
+    descEn: "Never execute shell commands",
+  },
+  {
+    level: "ask",
+    title: "毎回確認",
+    titleEn: "Ask Every Time",
+    desc: "実行前に承認を求めます",
+    descEn: "Require explicit approval before every execution",
+  },
   {
     level: "auto_review",
     title: "自動レビュー",
+    titleEn: "Auto-Review",
     desc: "安全な読み取りコマンドのみ自動実行します",
+    descEn: "Auto-run safe read-only commands; prompt for writes/risky ops",
   },
   {
     level: "allow_all",
     title: "すべて許可",
+    titleEn: "Allow All",
     desc: "エージェントにすべてのコマンド実行を許可します",
+    descEn: "Allow agent to execute all commands without prompting",
   },
 ];
 
 const VRAM_PRESETS: {
   level: VramProtectionLevel;
   label: string;
+  labelEn: string;
   ctxLabel: string;
+  ctxLabelEn: string;
   desc: string;
+  descEn: string;
 }[] = [
   {
     level: "off",
     label: "オフ",
+    labelEn: "Off",
     ctxLabel: "手動",
+    ctxLabelEn: "Manual",
     desc: "コンテキスト長を自動調整しません",
+    descEn: "Do not cap context size automatically",
   },
   {
     level: "relaxed",
     label: "緩和（推奨）",
+    labelEn: "Relaxed (Recommended)",
     ctxLabel: "32K ctx",
+    ctxLabelEn: "32K ctx",
     desc: "9B + 126M 同時稼働時に空き VRAM 約 2.2 GB を確保します",
+    descEn: "Keeps ~2.2 GB VRAM headroom with 9B + 126M running together",
   },
   {
     level: "balanced",
     label: "バランス",
+    labelEn: "Balanced",
     ctxLabel: "16K ctx",
+    ctxLabelEn: "16K ctx",
     desc: "他アプリと GPU を共有しながら安定動作します",
+    descEn: "Stable headroom while sharing GPU with other apps",
   },
   {
     level: "strict",
     label: "厳格",
+    labelEn: "Strict",
     ctxLabel: "8K ctx",
+    ctxLabelEn: "8K ctx",
     desc: "VRAM 消費を最小限に抑えます",
+    descEn: "Minimizes VRAM footprint for tight GPU budgets",
   },
 ];
 
@@ -399,7 +438,11 @@ export function SettingsModal({
     String(routerCfg.codeDryMultiplier),
   );
   const [routerSamplePrompt, setRouterSamplePrompt] = useState(
-    "RustでVecの合計を求める関数を書いて",
+    tr(
+      resolveLanguage(config?.ui.language),
+      "RustでVecの合計を求める関数を書いて",
+      "Write a Rust function to sum a Vec<i32>",
+    ),
   );
   const [routerTesting, setRouterTesting] = useState(false);
   const [routerTestResult, setRouterTestResult] =
@@ -443,6 +486,7 @@ export function SettingsModal({
   );
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
+  const [bridgeCopied, setBridgeCopied] = useState<"ps" | "sh" | null>(null);
   const [ggufScanDir, setGgufScanDir] = useState("");
   const [scanningGguf, setScanningGguf] = useState(false);
 
@@ -506,6 +550,7 @@ export function SettingsModal({
   }, [serverStatus.logs, maskServerLogs]);
 
   if (!config || !ui) return null;
+  const lang = resolveLanguage(ui.language);
 
   const patchUi = async (patch: Partial<typeof ui>) => {
     await updateUiPreferences({ ...ui, ...patch });
@@ -532,7 +577,13 @@ export function SettingsModal({
     const timeoutMs = Number.parseInt(routerTimeoutDraft.trim(), 10);
     const codeDryMultiplier = Number.parseFloat(routerDryDraft.trim());
     if (!Number.isFinite(timeoutMs) || timeoutMs < 200 || timeoutMs > 10000) {
-      setRouterErr("タイムアウトは 200〜10000 ms で指定してください");
+      setRouterErr(
+        tr(
+          lang,
+          "タイムアウトは 200〜10000 ms で指定してください",
+          "Timeout must be between 200 and 10000 ms",
+        ),
+      );
       return;
     }
     if (
@@ -540,7 +591,13 @@ export function SettingsModal({
       codeDryMultiplier < 0 ||
       codeDryMultiplier > 5
     ) {
-      setRouterErr("DRY multiplier は 0.0〜5.0 で指定してください");
+      setRouterErr(
+        tr(
+          lang,
+          "DRY multiplier は 0.0〜5.0 で指定してください",
+          "DRY multiplier must be between 0.0 and 5.0",
+        ),
+      );
       return;
     }
     await patchRouter({
@@ -557,7 +614,13 @@ export function SettingsModal({
     const next: ShortcutMap = { ...shortcuts, [field]: ch };
     const vals = Object.values(next).map((v) => v.trim().toLowerCase());
     if (new Set(vals).size !== vals.length) {
-      setShortcutErr("同じキーが別のショートカットに割り当てられています");
+      setShortcutErr(
+        tr(
+          lang,
+          "同じキーが別のショートカットに割り当てられています",
+          "This key is already assigned to another shortcut",
+        ),
+      );
       return;
     }
     setShortcutErr(null);
@@ -714,7 +777,7 @@ export function SettingsModal({
     try {
       const next = await tauriApi.vacuumDb();
       setDbStats(next);
-      showToast("データベースを最適化しました");
+      showToast(tr(lang, "データベースを最適化しました", "Database vacuumed"));
     } finally {
       setVacuuming(false);
     }
@@ -725,10 +788,20 @@ export function SettingsModal({
       const raw = await file.text();
       const parsed = JSON.parse(raw) as Session;
       await importSession(parsed);
-      showToast(`「${parsed.title || file.name}」をインポートしました`);
+      showToast(
+        tr(
+          lang,
+          `「${parsed.title || file.name}」をインポートしました`,
+          `Imported "${parsed.title || file.name}"`,
+        ),
+      );
     } catch (err) {
       showToast(
-        `インポート失敗: ${err instanceof Error ? err.message : String(err)}`,
+        tr(
+          lang,
+          `インポート失敗: ${err instanceof Error ? err.message : String(err)}`,
+          `Import failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
         "info",
       );
     }
@@ -740,7 +813,9 @@ export function SettingsModal({
     try {
       await updateServerConfig(serverDraft);
       await startLocalServer(serverDraft);
-      showToast("ローカルサーバーを起動しました");
+      showToast(
+        tr(lang, "ローカルサーバーを起動しました", "Local server started"),
+      );
     } catch (err) {
       setServerErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -753,7 +828,10 @@ export function SettingsModal({
     setServerErr(null);
     try {
       await stopLocalServer();
-      showToast("ローカルサーバーを停止しました", "info");
+      showToast(
+        tr(lang, "ローカルサーバーを停止しました", "Local server stopped"),
+        "info",
+      );
     } catch (err) {
       setServerErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -796,7 +874,6 @@ export function SettingsModal({
 
   const activeAccent: AccentMode =
     ui.accent === "indigo" || !ui.accent ? "blue" : ui.accent;
-  const lang = resolveLanguage(ui.language);
   const activeVram: VramProtectionLevel = config.vramProtection ?? "relaxed";
   const extraPrefixes = config.autoReviewExtraReadonlyPrefixes ?? [];
 
@@ -878,7 +955,7 @@ export function SettingsModal({
             color: "var(--text-muted)",
           }}
         >
-          LLM Desktop v{APP_VERSION}
+          Noah&apos;s Ark v{APP_VERSION}
         </div>
       </nav>
 
@@ -987,9 +1064,38 @@ export function SettingsModal({
                     ariaLabel={tr(lang, "Enterキーで送信", "Send on Enter")}
                   />
                 </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3"
+                  style={hairline}
+                >
+                  <div>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "自動コンテキスト圧縮", "Auto-Compact Context")}
+                    </p>
+                    <p
+                      className="mt-0.5 text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {tr(
+                        lang,
+                        "推定トークンが上限の 78% を超えると、古い会話を自動要約して続行します",
+                        "Automatically summarize earlier turns when context usage exceeds 78%",
+                      )}
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={Boolean(ui.autoCompact)}
+                    onChange={(v) => void patchUi({ autoCompact: v })}
+                    ariaLabel={tr(
+                      lang,
+                      "自動コンテキスト圧縮",
+                      "Auto-Compact Context",
+                    )}
+                  />
+                </div>
               </GroupSheet>
 
-              <GroupSheet label="テーマ・外観">
+              <GroupSheet label={tr(lang, "テーマ・外観", "Theme & Appearance")}>
                 <div className="grid grid-cols-3 gap-2.5 p-3.5">
                   {THEME_OPTIONS.map((t) => {
                     const active = (ui.theme ?? "dark") === t.id;
@@ -1062,7 +1168,9 @@ export function SettingsModal({
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   style={hairline}
                 >
-                  <span className="text-xs font-medium">アクセント</span>
+                  <span className="text-xs font-medium">
+                    {tr(lang, "アクセント", "Accent Color")}
+                  </span>
                   <div className="flex flex-wrap gap-1.5">
                     {ACCENT_OPTIONS.map((opt) => {
                       const active = activeAccent === opt.id;
@@ -1085,7 +1193,7 @@ export function SettingsModal({
                             className="h-2.5 w-2.5 rounded-full"
                             style={{ backgroundColor: opt.color }}
                           />
-                          {opt.label}
+                          {lang === "en" ? opt.labelEn : opt.label}
                         </button>
                       );
                     })}
@@ -1096,13 +1204,15 @@ export function SettingsModal({
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   style={hairline}
                 >
-                  <span className="text-xs font-medium">本文サイズ</span>
+                  <span className="text-xs font-medium">
+                    {tr(lang, "本文サイズ", "Text Size")}
+                  </span>
                   <div className="flex gap-1.5">
                     {(
                       [
-                        { id: "sm", label: "小" },
-                        { id: "md", label: "標準" },
-                        { id: "lg", label: "大" },
+                        { id: "sm", label: tr(lang, "小", "Small") },
+                        { id: "md", label: tr(lang, "標準", "Medium") },
+                        { id: "lg", label: tr(lang, "大", "Large") },
                       ] as const
                     ).map((opt) => {
                       const active = (ui.fontSize ?? "md") === opt.id;
@@ -1131,21 +1241,27 @@ export function SettingsModal({
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="表示">
+              <GroupSheet label={tr(lang, "表示", "Display")}>
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div>
-                    <p className="text-xs font-medium">下部ステータスバー</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "下部ステータスバー", "Bottom Status Bar")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      接続・モデル・VRAM を画面最下部に常時表示します
+                      {tr(
+                        lang,
+                        "接続・モデル・VRAM を画面最下部に常時表示します",
+                        "Always show connection, model, context, and VRAM at the bottom",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
                     checked={ui.showStatusBar === true}
                     onChange={(v) => void patchUi({ showStatusBar: v })}
-                    ariaLabel="下部ステータスバーを表示"
+                    ariaLabel={tr(lang, "下部ステータスバーを表示", "Show bottom status bar")}
                   />
                 </div>
                 <div
@@ -1153,18 +1269,24 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">コード行番号</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "コード行番号", "Code Line Numbers")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      コードブロック左端に行番号を表示します
+                      {tr(
+                        lang,
+                        "コードブロック左端に行番号を表示します",
+                        "Display line numbers on the left gutter of code blocks",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
                     checked={ui.showCodeLineNumbers !== false}
                     onChange={(v) => void patchUi({ showCodeLineNumbers: v })}
-                    ariaLabel="コード行番号を表示"
+                    ariaLabel={tr(lang, "コード行番号を表示", "Show code line numbers")}
                   />
                 </div>
                 <div
@@ -1172,12 +1294,18 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">思考ブロックを自動で閉じる</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "思考ブロックを自動で閉じる", "Auto-Collapse Thinking")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      回答完了後に思考プロセスを折りたたみます
+                      {tr(
+                        lang,
+                        "回答完了後に思考プロセスを折りたたみます",
+                        "Collapse thinking blocks automatically after generation finishes",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1193,7 +1321,7 @@ export function SettingsModal({
                   <span style={{ color: "var(--text-secondary)" }}>
                     {tr(lang, "アプリケーション", "Application")}
                   </span>
-                  <span className="font-medium">LLM Desktop (Noah&apos;s Ark)</span>
+                  <span className="font-medium">Noah&apos;s Ark</span>
                 </div>
                 <div
                   className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
@@ -1203,6 +1331,20 @@ export function SettingsModal({
                     {tr(lang, "バージョン", "Version")}
                   </span>
                   <span className="font-mono tabular-nums">v{APP_VERSION}</span>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
+                  style={hairline}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Bundle ID
+                  </span>
+                  <span
+                    className="font-mono text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    io.github.yumeml.noahs-ark
+                  </span>
                 </div>
                 <div
                   className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
@@ -1235,7 +1377,7 @@ export function SettingsModal({
           {tab === "keybindings" && (
             <>
               <GroupSheet
-                label="グローバルショートカット"
+                label={tr(lang, "グローバルショートカット", "Global Shortcuts")}
                 action={
                   <button
                     type="button"
@@ -1250,17 +1392,17 @@ export function SettingsModal({
                     }}
                   >
                     <RotateCcw className="h-3 w-3" />
-                    既定に戻す
+                    {tr(lang, "既定に戻す", "Reset Defaults")}
                   </button>
                 }
               >
                 {(
                   [
-                    { key: "palette", label: "コマンドパレット" },
-                    { key: "newChat", label: "新規チャット" },
-                    { key: "toggleSidebar", label: "左サイドバー開閉" },
-                    { key: "toggleInspector", label: "右インスペクター開閉" },
-                    { key: "openSettings", label: "設定を開く" },
+                    { key: "palette", label: tr(lang, "コマンドパレット", "Command Palette") },
+                    { key: "newChat", label: tr(lang, "新規チャット", "New Chat") },
+                    { key: "toggleSidebar", label: tr(lang, "左サイドバー開閉", "Toggle Sidebar") },
+                    { key: "toggleInspector", label: tr(lang, "右インスペクター開閉", "Toggle Inspector") },
+                    { key: "openSettings", label: tr(lang, "設定を開く", "Open Settings") },
                   ] as const
                 ).map((row) => (
                   <div
@@ -1294,29 +1436,29 @@ export function SettingsModal({
                 )}
               </GroupSheet>
 
-              <GroupSheet label="入力欄操作">
+              <GroupSheet label={tr(lang, "入力欄操作", "Composer Shortcuts")}>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-2 px-4 py-3 text-xs">
                   <div className="flex items-center justify-between">
                     <span style={{ color: "var(--text-secondary)" }}>
-                      ファイル参照
+                      {tr(lang, "ファイル参照", "Mention File")}
                     </span>
                     <span className="ui-kbd">@</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span style={{ color: "var(--text-secondary)" }}>
-                      コマンド実行
+                      {tr(lang, "コマンド実行", "Slash Command")}
                     </span>
                     <span className="ui-kbd">/</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span style={{ color: "var(--text-secondary)" }}>
-                      入力履歴
+                      {tr(lang, "入力履歴", "Prompt History")}
                     </span>
                     <span className="ui-kbd">↑ / ↓</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span style={{ color: "var(--text-secondary)" }}>
-                      停止 / 戻る
+                      {tr(lang, "停止 / 戻る", "Stop / Back")}
                     </span>
                     <span className="ui-kbd">Esc</span>
                   </div>
@@ -1328,21 +1470,33 @@ export function SettingsModal({
           {/* 3. エージェント（権限・ツール・Auto-Router 126M・自動レビュー指針） */}
           {tab === "agent" && (
             <>
-              <GroupSheet label="Auto-Router（126M 意図分類）">
+              <GroupSheet
+                label={tr(
+                  lang,
+                  "Auto-Router（126M 意図分類）",
+                  "Auto-Router (126M Intent Classifier)",
+                )}
+              >
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div>
-                    <p className="text-xs font-medium">Auto-Router を有効化</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "Auto-Router を有効化", "Enable Auto-Router")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      入力に応じて DRY・RAG・Agent をターン単位で自動切替します
+                      {tr(
+                        lang,
+                        "入力に応じて DRY・RAG・Agent をターン単位で自動切替します",
+                        "Automatically tune DRY, RAG, and Agent mode per turn",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
                     checked={routerCfg.enabled}
                     onChange={(v) => void patchRouter({ enabled: v })}
-                    ariaLabel="Auto-Routerを有効化"
+                    ariaLabel={tr(lang, "Auto-Routerを有効化", "Enable Auto-Router")}
                   />
                 </div>
 
@@ -1350,7 +1504,7 @@ export function SettingsModal({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-medium">
-                        ルーター URL
+                        {tr(lang, "ルーター URL", "Router URL")}
                       </label>
                       <input
                         type="text"
@@ -1364,7 +1518,7 @@ export function SettingsModal({
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium">
-                        ルーターモデル
+                        {tr(lang, "ルーターモデル", "Router Model")}
                       </label>
                       <input
                         type="text"
@@ -1381,7 +1535,7 @@ export function SettingsModal({
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="mb-1 block text-xs font-medium">
-                        タイムアウト (ms)
+                        {tr(lang, "タイムアウト (ms)", "Timeout (ms)")}
                       </label>
                       <input
                         type="number"
@@ -1397,7 +1551,7 @@ export function SettingsModal({
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium">
-                        code 判定時 DRY
+                        {tr(lang, "code 判定時 DRY", "DRY Multiplier on code")}
                       </label>
                       <input
                         type="number"
@@ -1421,11 +1575,17 @@ export function SettingsModal({
                   className="flex items-center justify-between gap-4 px-4 py-2.5"
                   style={hairline}
                 >
-                  <span className="text-xs">rag 判定時にローカル RAG を自動実行</span>
+                  <span className="text-xs">
+                    {tr(
+                      lang,
+                      "rag 判定時にローカル RAG を自動実行",
+                      "Auto-enable Local RAG when routed to rag",
+                    )}
+                  </span>
                   <ToggleSwitch
                     checked={routerCfg.autoEnableRag}
                     onChange={(v) => void patchRouter({ autoEnableRag: v })}
-                    ariaLabel="rag判定時の自動RAG"
+                    ariaLabel={tr(lang, "rag判定時の自動RAG", "Auto-RAG on rag route")}
                   />
                 </div>
                 <div
@@ -1433,12 +1593,16 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <span className="text-xs">
-                    agent 判定時に Agent を自動有効化
+                    {tr(
+                      lang,
+                      "agent 判定時に Agent を自動有効化",
+                      "Auto-enable Agent Mode when routed to agent",
+                    )}
                   </span>
                   <ToggleSwitch
                     checked={routerCfg.autoEnableAgent}
                     onChange={(v) => void patchRouter({ autoEnableAgent: v })}
-                    ariaLabel="agent判定時の自動Agent"
+                    ariaLabel={tr(lang, "agent判定時の自動Agent", "Auto-Agent on agent route")}
                   />
                 </div>
 
@@ -1448,7 +1612,7 @@ export function SettingsModal({
                       type="text"
                       value={routerSamplePrompt}
                       onChange={(e) => setRouterSamplePrompt(e.target.value)}
-                      placeholder="分類テスト入力"
+                      placeholder={tr(lang, "分類テスト入力", "Sample prompt to classify")}
                       className={`${inputCls} flex-1`}
                       style={inputStyle}
                     />
@@ -1459,7 +1623,9 @@ export function SettingsModal({
                       className={secondaryBtnCls}
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      {routerTesting ? "分類中..." : "分類テスト"}
+                      {routerTesting
+                        ? tr(lang, "分類中...", "Routing...")
+                        : tr(lang, "分類テスト", "Test Route")}
                     </button>
                   </div>
                   {routerTestResult && (
@@ -1472,21 +1638,27 @@ export function SettingsModal({
                     >
                       {routerTestResult.ok
                         ? `route=${routerTestResult.route} · ${routerTestResult.latencyMs}ms`
-                        : `フォールバック: ${routerTestResult.error ?? "error"} (${routerTestResult.latencyMs}ms)`}
+                        : `${tr(lang, "フォールバック", "Fallback")}: ${routerTestResult.error ?? "error"} (${routerTestResult.latencyMs}ms)`}
                     </p>
                   )}
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="ツール連携">
+              <GroupSheet label={tr(lang, "ツール連携", "Tools & Integrations")}>
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div>
-                    <p className="text-xs font-medium">自律エージェント</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "自律エージェント", "Agent Mode")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      ファイル読込・検索・編集・コマンド実行ツールを使います
+                      {tr(
+                        lang,
+                        "ファイル読込・検索・編集・コマンド実行ツールを使います",
+                        "Enable workspace file read, search, edit, and command tools",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1495,7 +1667,7 @@ export function SettingsModal({
                       void setAgentMode(v);
                       onSavedPulse();
                     }}
-                    ariaLabel="自律エージェント"
+                    ariaLabel={tr(lang, "自律エージェント", "Agent Mode")}
                   />
                 </div>
                 <div
@@ -1503,12 +1675,18 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">ローカル RAG</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "ローカル RAG", "Local RAG")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      登録ドキュメントから関連抜粋を自動で参照します
+                      {tr(
+                        lang,
+                        "登録ドキュメントから関連抜粋を自動で参照します",
+                        "Automatically retrieve relevant snippets from indexed documents",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1517,7 +1695,7 @@ export function SettingsModal({
                       void updateRagConfig({ ...config.rag, enabled: v });
                       onSavedPulse();
                     }}
-                    ariaLabel="ローカルRAG"
+                    ariaLabel={tr(lang, "ローカルRAG", "Local RAG")}
                   />
                 </div>
                 <div
@@ -1525,12 +1703,18 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">Web 検索</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "Web 検索", "Web Search")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      最新情報が必要なときに DuckDuckGo 検索結果を付与します
+                      {tr(
+                        lang,
+                        "最新情報が必要なときに DuckDuckGo 検索結果を付与します",
+                        "Inject DuckDuckGo search snippets when fresh web info is needed",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -1539,12 +1723,14 @@ export function SettingsModal({
                       void setWebSearchEnabled(v);
                       onSavedPulse();
                     }}
-                    ariaLabel="Web検索"
+                    ariaLabel={tr(lang, "Web検索", "Web Search")}
                   />
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="コマンド実行権限">
+              <GroupSheet
+                label={tr(lang, "コマンド実行権限", "Command Execution Policy")}
+              >
                 {PERMISSION_ROWS.map((row) => {
                   const selected =
                     (config.permissionLevel ?? "off") === row.level;
@@ -1560,12 +1746,14 @@ export function SettingsModal({
                       style={hairline}
                     >
                       <div>
-                        <p className="text-xs font-medium">{row.title}</p>
+                        <p className="text-xs font-medium">
+                          {lang === "en" ? row.titleEn : row.title}
+                        </p>
                         <p
                           className="mt-0.5 text-[11px]"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          {row.desc}
+                          {lang === "en" ? row.descEn : row.desc}
                         </p>
                       </div>
                       <span
@@ -1587,10 +1775,14 @@ export function SettingsModal({
                 })}
               </GroupSheet>
 
-              <GroupSheet label="自動レビュー設定">
+              <GroupSheet
+                label={tr(lang, "自動レビュー設定", "Auto-Review Configuration")}
+              >
                 <div className="space-y-2 p-4">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium">カスタム指針</label>
+                    <label className="text-xs font-medium">
+                      {tr(lang, "カスタム指針", "Custom Guidelines")}
+                    </label>
                     <span
                       className="font-mono text-[10.5px]"
                       style={{ color: "var(--text-muted)" }}
@@ -1603,7 +1795,11 @@ export function SettingsModal({
                     value={autoReviewPromptDraft}
                     onChange={(e) => setAutoReviewPromptDraft(e.target.value)}
                     onBlur={() => void handleCommitAutoReviewPrompt()}
-                    placeholder="自動レビュー時に適用する追加指示を入力..."
+                    placeholder={tr(
+                      lang,
+                      "自動レビュー時に適用する追加指示を入力...",
+                      "Additional review instructions for Auto-Review...",
+                    )}
                     className={inputCls}
                     style={inputStyle}
                   />
@@ -1611,7 +1807,11 @@ export function SettingsModal({
 
                 <div className="space-y-2.5 p-4" style={hairline}>
                   <p className="text-xs font-medium">
-                    追加の読み取り専用コマンド
+                    {tr(
+                      lang,
+                      "追加の読み取り専用コマンド",
+                      "Extra Read-Only Command Prefixes",
+                    )}
                   </p>
                   <div className="flex gap-2">
                     <input
@@ -1624,7 +1824,7 @@ export function SettingsModal({
                           void handleAddPrefix();
                         }
                       }}
-                      placeholder="例: fd, wc, tree, jq"
+                      placeholder={tr(lang, "例: fd, wc, tree, jq", "e.g. fd, wc, tree, jq")}
                       className={`${inputCls} flex-1 font-mono`}
                       style={inputStyle}
                     />
@@ -1636,7 +1836,7 @@ export function SettingsModal({
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      追加
+                      {tr(lang, "追加", "Add")}
                     </button>
                   </div>
                   {autoReviewErr && (
@@ -1658,7 +1858,11 @@ export function SettingsModal({
                             type="button"
                             onClick={() => void handleRemovePrefix(prefix)}
                             className="opacity-60 hover:text-rose-400 hover:opacity-100"
-                            aria-label={`${prefix} を削除`}
+                            aria-label={tr(
+                              lang,
+                              `${prefix} を削除`,
+                              `Remove ${prefix}`,
+                            )}
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -1675,7 +1879,7 @@ export function SettingsModal({
           {tab === "params" && (
             <>
               <GroupSheet
-                label="プリセット"
+                label={tr(lang, "プリセット", "Presets")}
                 action={
                   <button
                     type="button"
@@ -1690,7 +1894,7 @@ export function SettingsModal({
                     }}
                   >
                     <RotateCcw className="h-3 w-3" />
-                    初期値
+                    {tr(lang, "初期値", "Defaults")}
                   </button>
                 }
               >
@@ -1756,7 +1960,11 @@ export function SettingsModal({
                               }
                               className="rounded p-1 hover:text-rose-400"
                               style={{ color: "var(--text-muted)" }}
-                              aria-label={`${pp.name} を削除`}
+                              aria-label={tr(
+                                lang,
+                                `${pp.name} を削除`,
+                                `Delete ${pp.name}`,
+                              )}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1770,7 +1978,11 @@ export function SettingsModal({
                       type="text"
                       value={newParamPresetName}
                       onChange={(e) => setNewParamPresetName(e.target.value)}
-                      placeholder="現在の設定を新規プリセット名で保存..."
+                      placeholder={tr(
+                        lang,
+                        "現在の設定を新規プリセット名で保存...",
+                        "Save current settings as a new preset...",
+                      )}
                       className={`${inputCls} flex-1`}
                       style={inputStyle}
                     />
@@ -1782,13 +1994,13 @@ export function SettingsModal({
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      追加
+                      {tr(lang, "追加", "Add")}
                     </button>
                   </div>
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="サンプリング">
+              <GroupSheet label={tr(lang, "サンプリング", "Sampling")}>
                 <div className="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2">
                   <div>
                     <div className="mb-1.5 flex items-center justify-between text-xs">
@@ -1853,7 +2065,7 @@ export function SettingsModal({
                           maxTokens: v && v > 0 ? v : null,
                         });
                       }}
-                      placeholder="自動"
+                      placeholder={tr(lang, "自動", "Auto")}
                       className={`${inputCls} font-mono`}
                       style={inputStyle}
                     />
@@ -1876,7 +2088,7 @@ export function SettingsModal({
                       className={inputCls}
                       style={inputStyle}
                     >
-                      <option value="">自動</option>
+                      <option value="">{tr(lang, "自動", "Auto")}</option>
                       <option value="low">low</option>
                       <option value="medium">medium</option>
                       <option value="high">high</option>
@@ -1898,7 +2110,7 @@ export function SettingsModal({
                           contextLimit: v && v >= 512 ? v : null,
                         });
                       }}
-                      placeholder="自動"
+                      placeholder={tr(lang, "自動", "Auto")}
                       className={`${inputCls} font-mono`}
                       style={inputStyle}
                     />
@@ -1912,7 +2124,11 @@ export function SettingsModal({
                     className="flex w-full items-center justify-between text-left"
                   >
                     <span className="text-xs font-medium">
-                      詳細サンプラー（Top-K / Min-P / DRY / Mirostat / XTC / GBNF）
+                      {tr(
+                        lang,
+                        "詳細サンプラー（Top-K / Min-P / DRY / Mirostat / XTC / GBNF）",
+                        "Advanced Samplers (Top-K / Min-P / DRY / Mirostat / XTC / GBNF)",
+                      )}
                     </span>
                     {showAdvancedSamplers ? (
                       <ChevronDown
@@ -1980,7 +2196,7 @@ export function SettingsModal({
                               {
                                 label: "Seed",
                                 field: "seed",
-                                ph: "自動",
+                                ph: tr(lang, "自動", "Auto"),
                                 isInt: true,
                               },
                             ] as const
@@ -2010,7 +2226,11 @@ export function SettingsModal({
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div>
                             <label className="mb-1 block text-[11px] font-medium">
-                              Stop Sequences (1行1件)
+                              {tr(
+                                lang,
+                                "Stop Sequences (1行1件)",
+                                "Stop Sequences (one per line)",
+                              )}
                             </label>
                             <textarea
                               rows={2}
@@ -2055,7 +2275,7 @@ export function SettingsModal({
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="システムプロンプト">
+              <GroupSheet label={tr(lang, "システムプロンプト", "System Prompt")}>
                 <div className="space-y-3 p-4">
                   <textarea
                     rows={4}
@@ -2075,7 +2295,11 @@ export function SettingsModal({
                       type="text"
                       value={newPresetName}
                       onChange={(e) => setNewPresetName(e.target.value)}
-                      placeholder="テンプレート名で保存..."
+                      placeholder={tr(
+                        lang,
+                        "テンプレート名で保存...",
+                        "Save as template name...",
+                      )}
                       className={`${inputCls} flex-1`}
                       style={inputStyle}
                     />
@@ -2089,7 +2313,7 @@ export function SettingsModal({
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      追加
+                      {tr(lang, "追加", "Add")}
                     </button>
                   </div>
                 </div>
@@ -2142,7 +2366,11 @@ export function SettingsModal({
                         }
                         className="rounded p-1.5 hover:text-rose-400"
                         style={{ color: "var(--text-muted)" }}
-                        aria-label={`${preset.name} を削除`}
+                        aria-label={tr(
+                          lang,
+                          `${preset.name} を削除`,
+                          `Delete ${preset.name}`,
+                        )}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -2156,7 +2384,7 @@ export function SettingsModal({
           {/* 5. メモリ */}
           {tab === "memory" && (
             <GroupSheet
-              label={`保存済みメモリ (${memories.length})`}
+              label={`${tr(lang, "保存済みメモリ", "Saved Memories")} (${memories.length})`}
               action={
                 memories.length > 0 ? (
                   <button
@@ -2164,7 +2392,7 @@ export function SettingsModal({
                     onClick={() => void clearMemories()}
                     className="text-[11px] text-rose-400 hover:underline"
                   >
-                    すべて削除
+                    {tr(lang, "すべて削除", "Clear All")}
                   </button>
                 ) : undefined
               }
@@ -2182,7 +2410,11 @@ export function SettingsModal({
                       onSavedPulse();
                     }
                   }}
-                  placeholder="会話で常に覚えておく内容を追加..."
+                  placeholder={tr(
+                    lang,
+                    "会話で常に覚えておく内容を追加...",
+                    "Add a persistent fact to remember across chats...",
+                  )}
                   className={`${inputCls} flex-1`}
                   style={inputStyle}
                 />
@@ -2199,7 +2431,7 @@ export function SettingsModal({
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  追加
+                  {tr(lang, "追加", "Add")}
                 </button>
               </div>
               {memories.length === 0 ? (
@@ -2207,7 +2439,7 @@ export function SettingsModal({
                   className="px-4 py-5 text-center text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  保存されたメモリはありません
+                  {tr(lang, "保存されたメモリはありません", "No saved memories yet")}
                 </p>
               ) : (
                 memories.map((mem) => (
@@ -2222,7 +2454,7 @@ export function SettingsModal({
                       onClick={() => void deleteMemory(mem.id)}
                       className="shrink-0 rounded p-1 hover:text-rose-400"
                       style={{ color: "var(--text-muted)" }}
-                      aria-label="メモリを削除"
+                      aria-label={tr(lang, "メモリを削除", "Delete memory")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -2247,7 +2479,7 @@ export function SettingsModal({
                 }}
               />
               <GroupSheet
-                label={`アーカイブ済みチャット (${archivedSessions.length})`}
+                label={`${tr(lang, "アーカイブ済みチャット", "Archived Chats")} (${archivedSessions.length})`}
                 action={
                   <button
                     type="button"
@@ -2256,7 +2488,7 @@ export function SettingsModal({
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <RefreshCw className="h-3 w-3" />
-                    更新
+                    {tr(lang, "更新", "Refresh")}
                   </button>
                 }
               >
@@ -2265,7 +2497,11 @@ export function SettingsModal({
                     className="px-4 py-6 text-center text-xs"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    アーカイブされたチャットはありません
+                    {tr(
+                      lang,
+                      "アーカイブされたチャットはありません",
+                      "No archived chats",
+                    )}
                   </p>
                 ) : (
                   archivedSessions.map((sess) => (
@@ -2289,22 +2525,35 @@ export function SettingsModal({
                           type="button"
                           onClick={() => {
                             void archiveSession(sess.id, false);
-                            showToast(`「${sess.title}」を復元しました`);
+                            showToast(
+                              tr(
+                                lang,
+                                `「${sess.title}」を復元しました`,
+                                `Restored "${sess.title}"`,
+                              ),
+                            );
                           }}
                           className={secondaryBtnCls}
                           style={{ borderColor: "var(--border-subtle)" }}
                         >
-                          復元
+                          {tr(lang, "復元", "Restore")}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
                             void deleteSession(sess.id);
-                            showToast(`「${sess.title}」を削除しました`, "info");
+                            showToast(
+                              tr(
+                                lang,
+                                `「${sess.title}」を削除しました`,
+                                `Deleted "${sess.title}"`,
+                              ),
+                              "info",
+                            );
                           }}
                           className="rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
                         >
-                          削除
+                          {tr(lang, "削除", "Delete")}
                         </button>
                       </div>
                     </div>
@@ -2313,7 +2562,7 @@ export function SettingsModal({
               </GroupSheet>
 
               <GroupSheet
-                label="データ管理"
+                label={tr(lang, "データ管理", "Data Management")}
                 action={
                   <button
                     type="button"
@@ -2322,18 +2571,26 @@ export function SettingsModal({
                     className={secondaryBtnCls}
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
-                    {vacuuming ? "最適化中..." : "DB 最適化"}
+                    {vacuuming
+                      ? tr(lang, "最適化中...", "Vacuuming...")
+                      : tr(lang, "DB 最適化", "Vacuum DB")}
                   </button>
                 }
               >
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div>
-                    <p className="text-xs font-medium">会話を JSON からインポート</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "会話を JSON からインポート", "Import Chat from JSON")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      書き出した会話ファイルを復元します
+                      {tr(
+                        lang,
+                        "書き出した会話ファイルを復元します",
+                        "Restore a previously exported session JSON file",
+                      )}
                     </p>
                   </div>
                   <button
@@ -2343,7 +2600,7 @@ export function SettingsModal({
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <Upload className="h-3.5 w-3.5" />
-                    JSON を選択
+                    {tr(lang, "JSON を選択", "Select JSON")}
                   </button>
                 </div>
                 {dbStats && (
@@ -2356,7 +2613,7 @@ export function SettingsModal({
                         className="text-[11px]"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        会話数
+                        {tr(lang, "会話数", "Sessions")}
                       </p>
                       <p className="mt-0.5 font-mono text-sm font-medium">
                         {dbStats.sessionCount}
@@ -2367,7 +2624,7 @@ export function SettingsModal({
                         className="text-[11px]"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        メッセージ
+                        {tr(lang, "メッセージ", "Messages")}
                       </p>
                       <p className="mt-0.5 font-mono text-sm font-medium">
                         {dbStats.messageCount}
@@ -2378,7 +2635,7 @@ export function SettingsModal({
                         className="text-[11px]"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        RAG チャンク
+                        {tr(lang, "RAG チャンク", "RAG Chunks")}
                       </p>
                       <p className="mt-0.5 font-mono text-sm font-medium">
                         {dbStats.ragChunkCount}
@@ -2389,7 +2646,7 @@ export function SettingsModal({
                         className="text-[11px]"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        DB サイズ
+                        {tr(lang, "DB サイズ", "DB Size")}
                       </p>
                       <p className="mt-0.5 font-mono text-sm font-medium">
                         {Math.max(1, Math.round(dbStats.dbSizeBytes / 1024))} KB
@@ -2405,7 +2662,7 @@ export function SettingsModal({
           {tab === "connection" && (
             <>
               <GroupSheet
-                label="接続先エンドポイント"
+                label={tr(lang, "接続先エンドポイント", "API Endpoint")}
                 action={
                   <button
                     type="button"
@@ -2414,7 +2671,9 @@ export function SettingsModal({
                     className={secondaryBtnCls}
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
-                    {discovering ? "検出中..." : "ローカル自動検出"}
+                    {discovering
+                      ? tr(lang, "検出中...", "Scanning...")
+                      : tr(lang, "ローカル自動検出", "Auto-Discover Local")}
                   </button>
                 }
               >
@@ -2445,7 +2704,9 @@ export function SettingsModal({
                         className={secondaryBtnCls}
                         style={{ borderColor: "var(--border-subtle)" }}
                       >
-                        {checking ? "確認中..." : "接続テスト"}
+                        {checking
+                          ? tr(lang, "確認中...", "Testing...")
+                          : tr(lang, "接続テスト", "Test")}
                       </button>
                     </div>
                     {discovered && (
@@ -2461,7 +2722,11 @@ export function SettingsModal({
                             className="px-3 py-2 text-[11px]"
                             style={{ color: "var(--text-secondary)" }}
                           >
-                            稼働中のローカルサーバーは見つかりませんでした
+                            {tr(
+                              lang,
+                              "稼働中のローカルサーバーは見つかりませんでした",
+                              "No running local server detected",
+                            )}
                           </p>
                         ) : (
                           discovered.map((srv) => (
@@ -2498,12 +2763,12 @@ export function SettingsModal({
                         }`}
                       >
                         {checkResult.ok
-                          ? `接続OK · ${checkResult.latencyMs}ms · ${checkResult.modelCount} モデル${
+                          ? `${tr(lang, "接続OK", "Connected")} · ${checkResult.latencyMs}ms · ${checkResult.modelCount} ${tr(lang, "モデル", "models")}${
                               checkResult.serverCtxSize
                                 ? ` · ${checkResult.serverCtxSize.toLocaleString()} ctx`
                                 : ""
                             }`
-                          : `接続失敗: ${checkResult.error}`}
+                          : `${tr(lang, "接続失敗", "Connection failed")}: ${checkResult.error}`}
                       </p>
                     )}
                   </div>
@@ -2511,7 +2776,7 @@ export function SettingsModal({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-medium">
-                        API キー（外部 API 用）
+                        {tr(lang, "API キー（外部 API 用）", "API Key (External APIs)")}
                       </label>
                       <div className="flex gap-1.5">
                         <input
@@ -2525,7 +2790,9 @@ export function SettingsModal({
                             }
                           }}
                           placeholder={
-                            isMaskedKey(apiKeyDraft) ? "保存済み" : "ローカル時は空欄"
+                            isMaskedKey(apiKeyDraft)
+                              ? tr(lang, "保存済み", "Saved")
+                              : tr(lang, "ローカル時は空欄", "Leave empty for local")
                           }
                           className={`${inputCls} flex-1 font-mono`}
                           style={inputStyle}
@@ -2540,7 +2807,7 @@ export function SettingsModal({
                             }}
                             className="shrink-0 rounded-md border border-rose-500/30 px-2 text-[11px] text-rose-400"
                           >
-                            削除
+                            {tr(lang, "削除", "Clear")}
                           </button>
                         )}
                         <button
@@ -2551,7 +2818,7 @@ export function SettingsModal({
                             borderColor: "var(--border-subtle)",
                             color: "var(--text-muted)",
                           }}
-                          aria-label="APIキー表示切替"
+                          aria-label={tr(lang, "APIキー表示切替", "Toggle API key visibility")}
                         >
                           {showKey ? (
                             <EyeOff className="h-3.5 w-3.5" />
@@ -2563,7 +2830,7 @@ export function SettingsModal({
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium">
-                        デフォルトモデル
+                        {tr(lang, "デフォルトモデル", "Default Model")}
                       </label>
                       <input
                         type="text"
@@ -2576,7 +2843,7 @@ export function SettingsModal({
                           }
                         }}
                         list="detected-models-list"
-                        placeholder="サーバー既定"
+                        placeholder={tr(lang, "サーバー既定", "Server default")}
                         className={`${inputCls} font-mono`}
                         style={inputStyle}
                       />
@@ -2590,13 +2857,13 @@ export function SettingsModal({
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="接続プロファイル">
+              <GroupSheet label={tr(lang, "接続プロファイル", "Connection Profiles")}>
                 <div className="flex gap-2 p-3.5">
                   <input
                     type="text"
                     value={newProfileName}
                     onChange={(e) => setNewProfileName(e.target.value)}
-                    placeholder="プロファイル名..."
+                    placeholder={tr(lang, "プロファイル名...", "Profile name...")}
                     className={`${inputCls} flex-1`}
                     style={inputStyle}
                   />
@@ -2608,7 +2875,7 @@ export function SettingsModal({
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    登録
+                    {tr(lang, "登録", "Save")}
                   </button>
                 </div>
                 {config.profiles.map((prof) => {
@@ -2661,7 +2928,11 @@ export function SettingsModal({
                         }
                         className="rounded p-1.5 hover:text-rose-400"
                         style={{ color: "var(--text-muted)" }}
-                        aria-label={`${prof.name} を削除`}
+                        aria-label={tr(
+                          lang,
+                          `${prof.name} を削除`,
+                          `Delete ${prof.name}`,
+                        )}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -2671,7 +2942,11 @@ export function SettingsModal({
               </GroupSheet>
 
               <GroupSheet
-                label="ローカルサーバー (llama-server)"
+                label={tr(
+                  lang,
+                  "ローカルサーバー (llama-server)",
+                  "Local Server (llama-server)",
+                )}
                 action={
                   <div className="flex items-center gap-1.5">
                     {threeTierPreset && (
@@ -2695,7 +2970,7 @@ export function SettingsModal({
                         className={secondaryBtnCls}
                         style={{ borderColor: "var(--border-subtle)" }}
                       >
-                        3-Tier 自動構成
+                        {tr(lang, "3-Tier 自動構成", "Auto-Configure 3-Tier")}
                       </button>
                     )}
                     {serverStatus.running || serverStatus.phase === "starting" ? (
@@ -2706,7 +2981,7 @@ export function SettingsModal({
                         className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 px-2.5 py-1 text-xs font-medium text-rose-400 hover:bg-rose-500/10"
                       >
                         <Square className="h-3 w-3 fill-current" />
-                        停止
+                        {tr(lang, "停止", "Stop")}
                       </button>
                     ) : (
                       <button
@@ -2720,7 +2995,7 @@ export function SettingsModal({
                         }}
                       >
                         <Play className="h-3 w-3 fill-current" />
-                        起動
+                        {tr(lang, "起動", "Start")}
                       </button>
                     )}
                   </div>
@@ -2738,14 +3013,14 @@ export function SettingsModal({
                               : "bg-zinc-500"
                         }`}
                       />
-                      主力:{" "}
+                      {tr(lang, "主力", "Main")}:{" "}
                       {serverStatus.phase === "starting"
-                        ? "起動中..."
+                        ? tr(lang, "起動中...", "Starting...")
                         : serverStatus.running
                           ? serverStatus.mainExternal
-                            ? "外部稼働中"
-                            : `稼働中 · PID ${serverStatus.pid ?? "?"}`
-                          : "停止中"}
+                            ? tr(lang, "外部稼働中", "External")
+                            : `${tr(lang, "稼働中", "Running")} · PID ${serverStatus.pid ?? "?"}`
+                          : tr(lang, "停止中", "Stopped")}
                     </span>
                     {(serverDraft.launchRouter || serverStatus.routerRunning) && (
                       <span
@@ -2762,9 +3037,9 @@ export function SettingsModal({
                         126M:{" "}
                         {serverStatus.routerRunning
                           ? serverStatus.routerExternal
-                            ? "外部"
+                            ? tr(lang, "外部", "External")
                             : `PID ${serverStatus.routerPid ?? "?"}`
-                          : "停止"}
+                          : tr(lang, "停止", "Stopped")}
                       </span>
                     )}
                   </div>
@@ -2783,12 +3058,18 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">アプリ起動時に自動起動</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "アプリ起動時に自動起動", "Auto-start on launch")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      .exe を開くだけでローカルサーバーをバックグラウンド起動します
+                      {tr(
+                        lang,
+                        ".exe を開くだけでローカルサーバーをバックグラウンド起動します",
+                        "Launch local llama-server automatically in the background when opening the app",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -2799,7 +3080,7 @@ export function SettingsModal({
                       void updateServerConfig(next);
                       onSavedPulse();
                     }}
-                    ariaLabel="アプリ起動時に自動起動"
+                    ariaLabel={tr(lang, "アプリ起動時に自動起動", "Auto-start on launch")}
                   />
                 </div>
                 <div
@@ -2807,12 +3088,22 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">アプリ終了時に VRAM を自動解放</p>
+                    <p className="text-xs font-medium">
+                      {tr(
+                        lang,
+                        "アプリ終了時に VRAM を自動解放",
+                        "Release VRAM automatically on exit",
+                      )}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      このアプリから起動したサーバーのみ終了時に自動停止します
+                      {tr(
+                        lang,
+                        "このアプリから起動したサーバーのみ終了時に自動停止します",
+                        "Stops managed child llama-server processes on app close (external servers are untouched)",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
@@ -2823,7 +3114,11 @@ export function SettingsModal({
                       void updateServerConfig(next);
                       onSavedPulse();
                     }}
-                    ariaLabel="アプリ終了時にVRAMを自動解放"
+                    ariaLabel={tr(
+                      lang,
+                      "アプリ終了時にVRAMを自動解放",
+                      "Release VRAM on exit",
+                    )}
                   />
                 </div>
 
@@ -2831,7 +3126,7 @@ export function SettingsModal({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-[11px] font-medium">
-                        llama-server パス
+                        {tr(lang, "llama-server パス", "llama-server Binary Path")}
                       </label>
                       <div className="flex gap-1.5">
                         <input
@@ -2858,7 +3153,11 @@ export function SettingsModal({
                           }
                           className={secondaryBtnCls}
                           style={{ borderColor: "var(--border-subtle)" }}
-                          aria-label="llama-server を選択"
+                          aria-label={tr(
+                            lang,
+                            "llama-server を選択",
+                            "Browse llama-server binary",
+                          )}
                         >
                           <FolderOpen className="h-3.5 w-3.5" />
                         </button>
@@ -2866,7 +3165,7 @@ export function SettingsModal({
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium">
-                        主力 GGUF モデルパス
+                        {tr(lang, "主力 GGUF モデルパス", "Main GGUF Model Path")}
                       </label>
                       <div className="flex gap-1.5">
                         <input
@@ -2893,7 +3192,11 @@ export function SettingsModal({
                           }
                           className={secondaryBtnCls}
                           style={{ borderColor: "var(--border-subtle)" }}
-                          aria-label="主力 GGUF を選択"
+                          aria-label={tr(
+                            lang,
+                            "主力 GGUF を選択",
+                            "Browse main GGUF model",
+                          )}
                         >
                           <FolderOpen className="h-3.5 w-3.5" />
                         </button>
@@ -2969,7 +3272,7 @@ export function SettingsModal({
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium">
-                        モデル Alias
+                        {tr(lang, "モデル Alias", "Model Alias")}
                       </label>
                       <input
                         type="text"
@@ -2998,12 +3301,18 @@ export function SettingsModal({
                   >
                     <div className="flex items-center justify-between gap-4">
                       <div>
-                        <p className="text-xs font-medium">Vision (mmproj) をロード</p>
+                        <p className="text-xs font-medium">
+                          {tr(lang, "Vision (mmproj) をロード", "Load Vision (mmproj)")}
+                        </p>
                         <p
                           className="mt-0.5 text-[11px]"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          画像入力対応モデル向けに mmproj GGUF を追加します
+                          {tr(
+                            lang,
+                            "画像入力対応モデル向けに mmproj GGUF を追加します",
+                            "Attach a multimodal mmproj GGUF for image inputs",
+                          )}
                         </p>
                       </div>
                       <ToggleSwitch
@@ -3014,7 +3323,7 @@ export function SettingsModal({
                           void updateServerConfig(next);
                           onSavedPulse();
                         }}
-                        ariaLabel="Vision mmproj をロード"
+                        ariaLabel={tr(lang, "Vision mmproj をロード", "Load Vision mmproj")}
                       />
                     </div>
                     {serverDraft.withVision && (
@@ -3043,7 +3352,11 @@ export function SettingsModal({
                           }
                           className={secondaryBtnCls}
                           style={{ borderColor: "var(--border-subtle)" }}
-                          aria-label="mmproj GGUF を選択"
+                          aria-label={tr(
+                            lang,
+                            "mmproj GGUF を選択",
+                            "Browse mmproj GGUF",
+                          )}
                         >
                           <FolderOpen className="h-3.5 w-3.5" />
                         </button>
@@ -3058,12 +3371,22 @@ export function SettingsModal({
                   >
                     <div className="flex items-center justify-between gap-4">
                       <div>
-                        <p className="text-xs font-medium">126M ルーターも同時起動</p>
+                        <p className="text-xs font-medium">
+                          {tr(
+                            lang,
+                            "126M ルーターも同時起動",
+                            "Launch 126M Router alongside Main",
+                          )}
+                        </p>
                         <p
                           className="mt-0.5 text-[11px]"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          Auto-Router 用の軽量 126M サーバーを一緒に起動・停止します
+                          {tr(
+                            lang,
+                            "Auto-Router 用の軽量 126M サーバーを一緒に起動・停止します",
+                            "Start and stop the lightweight 126M Auto-Router server together",
+                          )}
                         </p>
                       </div>
                       <ToggleSwitch
@@ -3074,14 +3397,18 @@ export function SettingsModal({
                           void updateServerConfig(next);
                           onSavedPulse();
                         }}
-                        ariaLabel="126M ルーターも同時起動"
+                        ariaLabel={tr(
+                          lang,
+                          "126M ルーターも同時起動",
+                          "Launch 126M Router together",
+                        )}
                       />
                     </div>
                     {serverDraft.launchRouter && (
                       <div className="space-y-2.5">
                         <div>
                           <label className="mb-1 block text-[11px] font-medium">
-                            ルーター GGUF パス
+                            {tr(lang, "ルーター GGUF パス", "Router GGUF Path")}
                           </label>
                           <div className="flex gap-1.5">
                             <input
@@ -3111,7 +3438,11 @@ export function SettingsModal({
                               }
                               className={secondaryBtnCls}
                               style={{ borderColor: "var(--border-subtle)" }}
-                              aria-label="ルーター GGUF を選択"
+                              aria-label={tr(
+                                lang,
+                                "ルーター GGUF を選択",
+                                "Browse router GGUF",
+                              )}
                             >
                               <FolderOpen className="h-3.5 w-3.5" />
                             </button>
@@ -3120,7 +3451,7 @@ export function SettingsModal({
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="mb-1 block text-[11px] font-medium">
-                              ルーター Port
+                              {tr(lang, "ルーター Port", "Router Port")}
                             </label>
                             <input
                               type="number"
@@ -3141,7 +3472,7 @@ export function SettingsModal({
                           </div>
                           <div>
                             <label className="mb-1 block text-[11px] font-medium">
-                              ルーター Alias
+                              {tr(lang, "ルーター Alias", "Router Alias")}
                             </label>
                             <input
                               type="text"
@@ -3164,13 +3495,21 @@ export function SettingsModal({
                         <div className="flex items-center justify-between gap-4 pt-1">
                           <div>
                             <p className="text-xs font-medium">
-                              ルーターを CPU 専用で実行（VRAM 0 MiB）
+                              {tr(
+                                lang,
+                                "ルーターを CPU 専用で実行（VRAM 0 MiB）",
+                                "Run Router on CPU only (0 MiB VRAM)",
+                              )}
                             </p>
                             <p
                               className="mt-0.5 text-[11px]"
                               style={{ color: "var(--text-secondary)" }}
                             >
-                              Vision 併用時や VRAM を温存したい場合に有効にします
+                              {tr(
+                                lang,
+                                "Vision 併用時や VRAM を温存したい場合に有効にします",
+                                "Enable when pairing Vision or preserving maximum GPU VRAM",
+                              )}
                             </p>
                           </div>
                           <ToggleSwitch
@@ -3181,7 +3520,11 @@ export function SettingsModal({
                               void updateServerConfig(next);
                               onSavedPulse();
                             }}
-                            ariaLabel="ルーターをCPU専用で実行"
+                            ariaLabel={tr(
+                              lang,
+                              "ルーターをCPU専用で実行",
+                              "Run Router on CPU only",
+                            )}
                           />
                         </div>
                       </div>
@@ -3199,12 +3542,22 @@ export function SettingsModal({
                   className="flex items-center justify-between gap-4 px-4 py-2.5"
                   style={hairline}
                 >
-                  <span className="text-xs">ログ内のリクエスト内容をマスク</span>
+                  <span className="text-xs">
+                    {tr(
+                      lang,
+                      "ログ内のリクエスト内容をマスク",
+                      "Mask request contents in server logs",
+                    )}
+                  </span>
                   <div className="flex items-center gap-2.5">
                     <ToggleSwitch
                       checked={maskServerLogs}
                       onChange={(v) => void patchUi({ maskServerLogs: v })}
-                      ariaLabel="ログ内のリクエスト内容をマスク"
+                      ariaLabel={tr(
+                        lang,
+                        "ログ内のリクエスト内容をマスク",
+                        "Mask request contents in server logs",
+                      )}
                     />
                     <button
                       type="button"
@@ -3212,7 +3565,7 @@ export function SettingsModal({
                       className={secondaryBtnCls}
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      クリア
+                      {tr(lang, "クリア", "Clear")}
                     </button>
                   </div>
                 </div>
@@ -3221,7 +3574,9 @@ export function SettingsModal({
                     {displayedLogs.length === 0 ? (
                       <div className="flex h-full items-center justify-center gap-1.5 text-zinc-500">
                         <Terminal className="h-3.5 w-3.5" />
-                        <span>ログ出力はありません</span>
+                        <span>
+                          {tr(lang, "ログ出力はありません", "No server logs yet")}
+                        </span>
                       </div>
                     ) : (
                       displayedLogs.map((line, idx) => (
@@ -3233,13 +3588,142 @@ export function SettingsModal({
                   </div>
                 </div>
               </GroupSheet>
+
+              {/* Claude Code / External Agent Bridge (llama-server native Anthropic /v1/messages) */}
+              {(() => {
+                const bridgeBaseUrl = (
+                  serverStatus.url ??
+                  `http://${serverDraft.host || "127.0.0.1"}:${serverDraft.port}`
+                ).replace(/\/+$/, "");
+                const bridgeModel =
+                  (serverDraft.modelAlias ?? "").trim() ||
+                  config.defaultModel ||
+                  "noahs-ark-9b";
+                const psSnippet = `$env:ANTHROPIC_BASE_URL="${bridgeBaseUrl}"\n$env:ANTHROPIC_AUTH_TOKEN="local"\n$env:ANTHROPIC_MODEL="${bridgeModel}"\nclaude`;
+                const shSnippet = `export ANTHROPIC_BASE_URL="${bridgeBaseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="local"\nexport ANTHROPIC_MODEL="${bridgeModel}"\nclaude`;
+                const copySnippet = (kind: "ps" | "sh", textToCopy: string) => {
+                  void navigator.clipboard
+                    ?.writeText(textToCopy)
+                    .then(() => {
+                      setBridgeCopied(kind);
+                      showToast(
+                        tr(
+                          lang,
+                          "Claude Code 接続コマンドをコピーしました",
+                          "Copied Claude Code connection snippet",
+                        ),
+                      );
+                      setTimeout(() => setBridgeCopied(null), 1800);
+                    })
+                    .catch(() => {});
+                };
+                return (
+                  <GroupSheet
+                    label={tr(
+                      lang,
+                      "外部エージェント接続（Claude Code / Anthropic /v1/messages）",
+                      "External Agent Bridge (Claude Code / Anthropic /v1/messages)",
+                    )}
+                  >
+                    <div className="space-y-3 p-4 text-xs">
+                      <p
+                        className="text-[11px] leading-relaxed"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {tr(
+                          lang,
+                          "最新の llama-server は Anthropic Messages API (/v1/messages) にネイティブ対応しています。管理起動中のローカル 9B サーバーへ Claude Code や Aider をそのまま接続できます。",
+                          "Modern llama-server builds natively expose Anthropic's Messages API (/v1/messages), letting Claude Code or Aider connect directly to your managed local 9B server.",
+                        )}
+                      </p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div
+                          className="rounded-md border p-2.5"
+                          style={{
+                            backgroundColor: "var(--bg-input)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between">
+                            <span className="font-mono text-[10.5px] font-medium">
+                              PowerShell (Windows)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copySnippet("ps", psSnippet)}
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] transition hover:bg-black/10 dark:hover:bg-white/10"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              {bridgeCopied === "ps" ? (
+                                <Check className="h-3 w-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              {bridgeCopied === "ps"
+                                ? tr(lang, "コピー済", "Copied")
+                                : tr(lang, "コピー", "Copy")}
+                            </button>
+                          </div>
+                          <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
+                            {psSnippet}
+                          </pre>
+                        </div>
+                        <div
+                          className="rounded-md border p-2.5"
+                          style={{
+                            backgroundColor: "var(--bg-input)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between">
+                            <span className="font-mono text-[10.5px] font-medium">
+                              Bash / Zsh
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copySnippet("sh", shSnippet)}
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] transition hover:bg-black/10 dark:hover:bg-white/10"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              {bridgeCopied === "sh" ? (
+                                <Check className="h-3 w-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              {bridgeCopied === "sh"
+                                ? tr(lang, "コピー済", "Copied")
+                                : tr(lang, "コピー", "Copy")}
+                            </button>
+                          </div>
+                          <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
+                            {shSnippet}
+                          </pre>
+                        </div>
+                      </div>
+                      <p
+                        className="text-[10.5px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        {tr(
+                          lang,
+                          "OpenAI 互換ツール向けベース URL: " +
+                            `${bridgeBaseUrl}/v1（アプリ終了後も常駐させたい場合は上の「アプリ終了時に VRAM を自動解放」を OFF にしてください）`,
+                          `OpenAI-compatible base URL: ${bridgeBaseUrl}/v1 (turn OFF "Release VRAM on exit" above to keep llama-server running after closing this window).`,
+                        )}
+                      </p>
+                    </div>
+                  </GroupSheet>
+                );
+              })()}
             </>
           )}
 
           {/* 8. ランタイム（VRAM 保護・GPU テレメトリ・GGUF スキャン） */}
           {tab === "runtime" && (
             <>
-              <GroupSheet label="VRAM 保護プリセット">
+              <GroupSheet
+                label={tr(lang, "VRAM 保護プリセット", "VRAM Protection Presets")}
+              >
                 {VRAM_PRESETS.map((preset) => {
                   const selected = activeVram === preset.level;
                   return (
@@ -3256,20 +3740,20 @@ export function SettingsModal({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-medium">
-                            {preset.label}
+                            {lang === "en" ? preset.labelEn : preset.label}
                           </span>
                           <span
                             className="font-mono text-[10.5px]"
                             style={{ color: "var(--text-secondary)" }}
                           >
-                            {preset.ctxLabel}
+                            {lang === "en" ? preset.ctxLabelEn : preset.ctxLabel}
                           </span>
                         </div>
                         <p
                           className="mt-0.5 text-[11px]"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          {preset.desc}
+                          {lang === "en" ? preset.descEn : preset.desc}
                         </p>
                       </div>
                       <span
@@ -3292,7 +3776,7 @@ export function SettingsModal({
               </GroupSheet>
 
               <GroupSheet
-                label="GPU 状態"
+                label={tr(lang, "GPU 状態", "GPU Telemetry")}
                 action={
                   <button
                     type="button"
@@ -3301,7 +3785,7 @@ export function SettingsModal({
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <RefreshCw className="h-3 w-3" />
-                    更新
+                    {tr(lang, "更新", "Refresh")}
                   </button>
                 }
               >
@@ -3345,20 +3829,30 @@ export function SettingsModal({
                       className="text-xs"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      GPU 情報を取得できませんでした
+                      {tr(
+                        lang,
+                        "GPU 情報を取得できませんでした",
+                        "Unable to retrieve GPU telemetry",
+                      )}
                     </p>
                   )}
                 </div>
               </GroupSheet>
 
-              <GroupSheet label="ローカル GGUF モデル探索">
+              <GroupSheet
+                label={tr(lang, "ローカル GGUF モデル探索", "Local GGUF Model Scanner")}
+              >
                 <div className="space-y-3 p-4">
                   <div className="flex gap-2">
                     <input
                       type="text"
                       value={ggufScanDir}
                       onChange={(e) => setGgufScanDir(e.target.value)}
-                      placeholder="探索フォルダ（空欄で既定パス）"
+                      placeholder={tr(
+                        lang,
+                        "探索フォルダ（空欄で既定パス）",
+                        "Scan folder (leave empty for defaults)",
+                      )}
                       className={`${inputCls} flex-1 font-mono`}
                       style={inputStyle}
                     />
@@ -3369,7 +3863,9 @@ export function SettingsModal({
                       className={secondaryBtnCls}
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      {scanningGguf ? "探索中..." : "スキャン"}
+                      {scanningGguf
+                        ? tr(lang, "探索中...", "Scanning...")
+                        : tr(lang, "スキャン", "Scan")}
                     </button>
                   </div>
                   {ggufModels.length > 0 && (

@@ -187,6 +187,10 @@ export const tauriApi = {
     invoke<string>("regenerate_last_response", { sessionId }),
   abortSession: (sessionId: string) =>
     invoke<void>("abort_session", { sessionId }),
+  revertFileCheckpoint: (checkpointId: string) =>
+    invoke<string>("revert_file_checkpoint", { checkpointId }),
+  compactSession: (sessionId: string, keepRecent?: number) =>
+    invoke<Session>("compact_session", { sessionId, keepRecent }),
 
   onStreamEvent: (handler: (event: StreamEvent) => void): Promise<UnlistenFn> =>
     listen<StreamEvent>(STREAM_EVENT_NAME, (ev) => {

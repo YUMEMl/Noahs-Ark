@@ -1,10 +1,10 @@
 {
   "name": "llm-desktop",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Native Local LLM Desktop GUI — Tauri 2 + Rust + React/TS",
+  "description": "Noah's Ark — Native Local LLM Desktop GUI (Tauri 2 + Rust + React/TS)",
   "scripts": {
     "dev": "bun --bun ./node_modules/vite/bin/vite.js",
     "test": "bun test",

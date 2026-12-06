@@ -15,6 +15,97 @@ pub struct PersistedData {
 
 pub const STORAGE_SCHEMA_VERSION: u32 = 2;
 
+/// 旧バージョン（v2.10.x 以前）の Tauri Bundle Identifier 一覧
+pub const LEGACY_APP_IDENTIFIERS: &[&str] = &["com.llmdesktop.app"];
+
+const MIGRATABLE_DATA_FILES: &[&str] = &[
+    "llm_desktop.db",
+    "llm_desktop.db-wal",
+    "llm_desktop.db-shm",
+    "state.json",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LegacyMigrationOutcome {
+    AlreadyInitialized,
+    NotFound,
+    Migrated {
+        source_identifier: String,
+        copied_files: Vec<String>,
+    },
+}
+
+/// Bundle Identifier 変更時（`com.llmdesktop.app` -> `io.github.yumeml.noahs-ark`）に、
+/// 旧 AppData 内の SQLite DB（WAL/SHM 含む）・設定・履歴を非破壊かつ冪等に自動移行する。
+/// Windows DPAPI 暗号化済み API キーは OS ユーザー鍵に紐づくため、移行先でもそのまま復号可能。
+pub fn migrate_legacy_app_data_dir(
+    new_dir: &Path,
+    legacy_identifiers: &[&str],
+) -> Result<LegacyMigrationOutcome, String> {
+    if new_dir.join("llm_desktop.db").exists() || new_dir.join("state.json").exists() {
+        return Ok(LegacyMigrationOutcome::AlreadyInitialized);
+    }
+
+    let Some(parent_dir) = new_dir.parent() else {
+        return Ok(LegacyMigrationOutcome::NotFound);
+    };
+
+    for &legacy_id in legacy_identifiers {
+        let trimmed = legacy_id.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let legacy_dir = parent_dir.join(trimmed);
+        if legacy_dir == new_dir || !legacy_dir.is_dir() {
+            continue;
+        }
+        let has_legacy_data = legacy_dir.join("llm_desktop.db").is_file()
+            || legacy_dir.join("state.json").is_file();
+        if !has_legacy_data {
+            continue;
+        }
+
+        fs::create_dir_all(new_dir)
+            .map_err(|e| format!("Failed to create new app data dir: {}", e))?;
+
+        let mut copied_files = Vec::new();
+        for &filename in MIGRATABLE_DATA_FILES {
+            let src = legacy_dir.join(filename);
+            if !src.is_file() {
+                continue;
+            }
+            let dst = new_dir.join(filename);
+            let tmp = new_dir.join(format!("{}.migrating.tmp", filename));
+            fs::copy(&src, &tmp).map_err(|e| {
+                format!("Failed to copy legacy data file '{}': {}", filename, e)
+            })?;
+            if fs::rename(&tmp, &dst).is_err() {
+                let _ = fs::remove_file(&dst);
+                fs::rename(&tmp, &dst).map_err(|e| {
+                    let _ = fs::remove_file(&tmp);
+                    format!("Failed to finalize migrated file '{}': {}", filename, e)
+                })?;
+            }
+            copied_files.push(filename.to_string());
+        }
+
+        let marker = format!(
+            "migrated_from={}\ntimestamp={}\nfiles={}\n",
+            trimmed,
+            chrono::Utc::now().to_rfc3339(),
+            copied_files.join(",")
+        );
+        let _ = fs::write(new_dir.join(".migrated_from_legacy"), marker);
+
+        return Ok(LegacyMigrationOutcome::Migrated {
+            source_identifier: trimmed.to_string(),
+            copied_files,
+        });
+    }
+
+    Ok(LegacyMigrationOutcome::NotFound)
+}
+
 /// `state.json` を安全に読み込む。v1 スキーマからの後方互換ロードにも対応し、破損時は `None` を返す
 pub fn load_persisted(path: &Path) -> Option<PersistedData> {
     let raw = fs::read_to_string(path).ok()?;
@@ -140,5 +231,89 @@ mod tests {
 
         assert!(load_persisted(&file).is_none());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_appdata_migrates_db_wal_shm_and_state_non_destructively() {
+        let root = std::env::temp_dir().join(format!(
+            "noahs_ark_migrate_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let legacy_dir = root.join("com.llmdesktop.app");
+        let new_dir = root.join("io.github.yumeml.noahs-ark");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        fs::write(legacy_dir.join("llm_desktop.db"), b"sqlite-main-bytes").unwrap();
+        fs::write(legacy_dir.join("llm_desktop.db-wal"), b"sqlite-wal-bytes").unwrap();
+        fs::write(legacy_dir.join("llm_desktop.db-shm"), b"sqlite-shm-bytes").unwrap();
+        fs::write(legacy_dir.join("state.json"), b"{\"version\":2}").unwrap();
+
+        let outcome =
+            migrate_legacy_app_data_dir(&new_dir, LEGACY_APP_IDENTIFIERS).unwrap();
+        match outcome {
+            LegacyMigrationOutcome::Migrated {
+                source_identifier,
+                copied_files,
+            } => {
+                assert_eq!(source_identifier, "com.llmdesktop.app");
+                assert_eq!(copied_files.len(), 4);
+            }
+            other => panic!("Expected Migrated, got {:?}", other),
+        }
+
+        assert_eq!(
+            fs::read(new_dir.join("llm_desktop.db")).unwrap(),
+            b"sqlite-main-bytes"
+        );
+        assert_eq!(
+            fs::read(new_dir.join("llm_desktop.db-wal")).unwrap(),
+            b"sqlite-wal-bytes"
+        );
+        assert!(legacy_dir.join("llm_desktop.db").is_file());
+        assert!(new_dir.join(".migrated_from_legacy").is_file());
+
+        // Second run must be idempotent and skip overwriting
+        let second =
+            migrate_legacy_app_data_dir(&new_dir, LEGACY_APP_IDENTIFIERS).unwrap();
+        assert_eq!(second, LegacyMigrationOutcome::AlreadyInitialized);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_appdata_migration_skips_when_new_dir_already_initialized() {
+        let root = std::env::temp_dir().join(format!(
+            "noahs_ark_migrate_skip_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let legacy_dir = root.join("com.llmdesktop.app");
+        let new_dir = root.join("io.github.yumeml.noahs-ark");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        fs::create_dir_all(&new_dir).unwrap();
+        fs::write(legacy_dir.join("llm_desktop.db"), b"old-db").unwrap();
+        fs::write(new_dir.join("llm_desktop.db"), b"new-db").unwrap();
+
+        let outcome =
+            migrate_legacy_app_data_dir(&new_dir, LEGACY_APP_IDENTIFIERS).unwrap();
+        assert_eq!(outcome, LegacyMigrationOutcome::AlreadyInitialized);
+        assert_eq!(fs::read(new_dir.join("llm_desktop.db")).unwrap(), b"new-db");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_appdata_migration_is_noop_when_no_legacy_exists() {
+        let root = std::env::temp_dir().join(format!(
+            "noahs_ark_migrate_noop_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let new_dir = root.join("io.github.yumeml.noahs-ark");
+        fs::create_dir_all(&root).unwrap();
+
+        let outcome =
+            migrate_legacy_app_data_dir(&new_dir, LEGACY_APP_IDENTIFIERS).unwrap();
+        assert_eq!(outcome, LegacyMigrationOutcome::NotFound);
+        assert!(!new_dir.exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -65,8 +65,8 @@ jobs:
           $portStage = Join-Path $outDir "portable-stage"
           New-Item -ItemType Directory -Force -Path $portStage | Out-Null
           Copy-Item "src-tauri/target/release/llm-desktop.exe" -Destination $portStage
-          Copy-Item "README.md", "LICENSE", "SECURITY.md", "start-3tier.ps1", "create-desktop-shortcut.ps1" -Destination $portStage
-          $zipPath = Join-Path $outDir "llm-desktop-$tag-windows-x64-portable.zip"
+          Copy-Item "README.md", "README.ja.md", "LICENSE", "SECURITY.md", "start-3tier.ps1", "create-desktop-shortcut.ps1" -Destination $portStage
+          $zipPath = Join-Path $outDir "Noahs-Ark-$tag-windows-x64-portable.zip"
           Compress-Archive -Path "$portStage\*" -DestinationPath $zipPath -Force
           Remove-Item $portStage -Recurse -Force
 
@@ -80,7 +80,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: llm-desktop-windows-x64
+          name: noahs-ark-windows-x64
           path: release-artifacts/*
 
       - name: Publish GitHub Release

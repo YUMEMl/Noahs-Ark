@@ -33,10 +33,18 @@ fn main() {
         .manage(shared_server)
         .setup(move |app| {
             let app_state = match app.path().app_data_dir() {
-                Ok(dir) => AppState::with_sqlite(
-                    dir.join("llm_desktop.db"),
-                    Some(dir.join("state.json")),
-                ),
+                Ok(dir) => {
+                    if let Err(err) = storage::migrate_legacy_app_data_dir(
+                        &dir,
+                        storage::LEGACY_APP_IDENTIFIERS,
+                    ) {
+                        eprintln!("[noahs-ark] legacy app data migration warning: {}", err);
+                    }
+                    AppState::with_sqlite(
+                        dir.join("llm_desktop.db"),
+                        Some(dir.join("state.json")),
+                    )
+                }
                 Err(_) => AppState::new(),
             };
             let startup_server_cfg = app_state.config.server.clone();
@@ -140,6 +148,8 @@ fn main() {
             commands::edit_message_and_resend,
             commands::regenerate_last_response,
             commands::abort_session,
+            commands::revert_file_checkpoint,
+            commands::compact_session,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -1,4 +1,4 @@
-use crate::config::PermissionLevel;
+use crate::config::{FileCheckpoint, PermissionLevel};
 use crate::shell::{
     classify_command_risk_with_extra, execute_command_with_policy_and_extra, CommandRisk,
 };
@@ -439,13 +439,151 @@ pub fn read_workspace_file(workspace_dir: &str, path: &str) -> Result<String, St
     }
 }
 
-/// Safely write a workspace file enforcing permission policy, sandbox boundary, and protected targets.
-pub fn write_workspace_file(
+/// Unified Diff を純粋 Rust で生成する（巨大ファイル時の二次計算 DoS を防止するため O(N) 前後一致トリム＋LCS 上限付き）
+pub fn build_unified_diff(
+    rel_path: &str,
+    old_text: &str,
+    new_text: &str,
+    max_diff_lines: usize,
+) -> String {
+    let old_norm = old_text.replace("\r\n", "\n");
+    let new_norm = new_text.replace("\r\n", "\n");
+    let old_lines: Vec<&str> = if old_norm.is_empty() {
+        Vec::new()
+    } else {
+        old_norm.split('\n').collect()
+    };
+    let new_lines: Vec<&str> = if new_norm.is_empty() {
+        Vec::new()
+    } else {
+        new_norm.split('\n').collect()
+    };
+
+    let mut prefix = 0usize;
+    let min_len = old_lines.len().min(new_lines.len());
+    while prefix < min_len && old_lines[prefix] == new_lines[prefix] {
+        prefix += 1;
+    }
+
+    let mut suffix = 0usize;
+    while suffix < (old_lines.len() - prefix)
+        && suffix < (new_lines.len() - prefix)
+        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+
+    let old_mid_end = old_lines.len() - suffix;
+    let new_mid_end = new_lines.len() - suffix;
+
+    let mut out = Vec::new();
+    out.push(format!("--- a/{}", rel_path));
+    out.push(format!("+++ b/{}", rel_path));
+
+    if prefix == old_lines.len() && prefix == new_lines.len() {
+        out.push("(no changes)".to_string());
+        return out.join("\n");
+    }
+
+    let ctx_before_start = prefix.saturating_sub(3);
+    let ctx_after_end_old = (old_mid_end + 3).min(old_lines.len());
+    let ctx_after_end_new = (new_mid_end + 3).min(new_lines.len());
+
+    let hunk_old_len = ctx_after_end_old - ctx_before_start;
+    let hunk_new_len = ctx_after_end_new - ctx_before_start;
+    out.push(format!(
+        "@@ -{},{} +{},{} @@",
+        ctx_before_start + 1,
+        hunk_old_len,
+        ctx_before_start + 1,
+        hunk_new_len
+    ));
+
+    let mut body: Vec<String> = Vec::new();
+    for line in &old_lines[ctx_before_start..prefix] {
+        body.push(format!(" {}", line));
+    }
+
+    let old_mid = &old_lines[prefix..old_mid_end];
+    let new_mid = &new_lines[prefix..new_mid_end];
+    let cells = old_mid.len().saturating_mul(new_mid.len());
+
+    if cells <= 1_500_000 && !old_mid.is_empty() && !new_mid.is_empty() {
+        let m = old_mid.len();
+        let n = new_mid.len();
+        let mut dp = vec![vec![0u32; n + 1]; m + 1];
+        for i in (0..m).rev() {
+            for j in (0..n).rev() {
+                if old_mid[i] == new_mid[j] {
+                    dp[i][j] = dp[i + 1][j + 1] + 1;
+                } else {
+                    dp[i][j] = dp[i + 1][j].max(dp[i][j + 1]);
+                }
+            }
+        }
+        let mut i = 0usize;
+        let mut j = 0usize;
+        while i < m && j < n {
+            if old_mid[i] == new_mid[j] {
+                body.push(format!(" {}", old_mid[i]));
+                i += 1;
+                j += 1;
+            } else if dp[i + 1][j] >= dp[i][j + 1] {
+                body.push(format!("-{}", old_mid[i]));
+                i += 1;
+            } else {
+                body.push(format!("+{}", new_mid[j]));
+                j += 1;
+            }
+        }
+        while i < m {
+            body.push(format!("-{}", old_mid[i]));
+            i += 1;
+        }
+        while j < n {
+            body.push(format!("+{}", new_mid[j]));
+            j += 1;
+        }
+    } else {
+        for line in old_mid {
+            body.push(format!("-{}", line));
+        }
+        for line in new_mid {
+            body.push(format!("+{}", line));
+        }
+    }
+
+    for line in &old_lines[old_mid_end..ctx_after_end_old] {
+        body.push(format!(" {}", line));
+    }
+
+    let cap = max_diff_lines.max(10);
+    if body.len() > cap {
+        let omitted = body.len() - cap;
+        out.extend(body.into_iter().take(cap));
+        out.push(format!("... (+{} more diff lines omitted)", omitted));
+    } else {
+        out.extend(body);
+    }
+
+    out.join("\n")
+}
+
+/// `write_workspace_file_with_checkpoint` の実行結果
+#[derive(Debug, Clone)]
+pub struct WriteFileOutcome {
+    pub summary: String,
+    pub checkpoint: FileCheckpoint,
+}
+
+/// Safely write a workspace file enforcing permission policy, sandbox boundary, and protected targets,
+/// returning both a summary and a pre-write checkpoint + unified diff for 1-click revert.
+pub fn write_workspace_file_with_checkpoint(
     workspace_dir: &str,
     path: &str,
     content: &str,
     permission: PermissionLevel,
-) -> Result<String, String> {
+) -> Result<WriteFileOutcome, String> {
     if !matches!(
         permission,
         PermissionLevel::AutoReview | PermissionLevel::AllowAll
@@ -486,9 +624,115 @@ pub fn write_workspace_file(
                 .to_string(),
         );
     }
+
+    let existed_before = safe_path.is_file();
+    let previous_content = if existed_before {
+        match read_bounded_bytes(&safe_path, MAX_WRITE_BYTES) {
+            Ok((bytes, _, truncated)) if !truncated => String::from_utf8(bytes).ok(),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let rel_path = safe_path
+        .strip_prefix(&canon_root)
+        .unwrap_or(&safe_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    let diff = build_unified_diff(
+        &rel_path,
+        previous_content.as_deref().unwrap_or(""),
+        content,
+        180,
+    );
+
     fs::write(&safe_path, content)
         .map_err(|e| format!("[IO_ERROR] Failed to write file: {}", e))?;
-    Ok(format!("Wrote {} bytes to {}", content.len(), path))
+
+    let checkpoint = FileCheckpoint {
+        id: uuid::Uuid::new_v4().to_string(),
+        workspace_dir: canon_root.to_string_lossy().to_string(),
+        relative_path: rel_path.clone(),
+        existed_before,
+        previous_content,
+        diff,
+        reverted: false,
+        created_at: chrono::Utc::now().to_rfc3339(),
+    };
+
+    Ok(WriteFileOutcome {
+        summary: format!("Wrote {} bytes to {}", content.len(), path),
+        checkpoint,
+    })
+}
+
+/// Safely write a workspace file enforcing permission policy, sandbox boundary, and protected targets.
+pub fn write_workspace_file(
+    workspace_dir: &str,
+    path: &str,
+    content: &str,
+    permission: PermissionLevel,
+) -> Result<String, String> {
+    write_workspace_file_with_checkpoint(workspace_dir, path, content, permission)
+        .map(|outcome| outcome.summary)
+}
+
+/// 保存済み `FileCheckpoint` から対象ファイルを安全に元へ復元（または新規作成ファイルを削除）する
+pub fn revert_workspace_checkpoint(
+    checkpoint: &FileCheckpoint,
+    active_workspace_dir: &str,
+) -> Result<String, String> {
+    if checkpoint.reverted {
+        return Err("This file checkpoint has already been reverted.".to_string());
+    }
+    let active_root = resolve_safe_workspace_path(active_workspace_dir, "", false)?;
+    let cp_root = resolve_safe_workspace_path(&checkpoint.workspace_dir, "", false)?;
+    if active_root != cp_root {
+        return Err(
+            "[SECURITY_BLOCKED] Checkpoint belongs to a different workspace directory."
+                .to_string(),
+        );
+    }
+
+    let safe_path =
+        resolve_safe_workspace_path(&checkpoint.workspace_dir, &checkpoint.relative_path, true)?;
+    if safe_path == cp_root || safe_path.is_dir() {
+        return Err("[INVALID_PATH] Invalid checkpoint target path.".to_string());
+    }
+    check_protected_write_target(&safe_path, &cp_root, PermissionLevel::AutoReview)?;
+    if is_symlink_or_junction(&safe_path) {
+        return Err(
+            "[SECURITY_BLOCKED] Reverting through a symlink or junction is prohibited.".to_string(),
+        );
+    }
+
+    if checkpoint.existed_before {
+        let Some(ref prev) = checkpoint.previous_content else {
+            return Err(
+                "Previous file content was not captured (file exceeded 512KB or was binary)."
+                    .to_string(),
+            );
+        };
+        if let Some(parent) = safe_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("[IO_ERROR] Failed to recreate parent directory: {}", e))?;
+        }
+        fs::write(&safe_path, prev)
+            .map_err(|e| format!("[IO_ERROR] Failed to restore previous file content: {}", e))?;
+        Ok(format!(
+            "Restored {} ({} bytes)",
+            checkpoint.relative_path,
+            prev.len()
+        ))
+    } else {
+        if safe_path.is_file() {
+            fs::remove_file(&safe_path)
+                .map_err(|e| format!("[IO_ERROR] Failed to remove created file: {}", e))?;
+        }
+        Ok(format!("Removed created file {}", checkpoint.relative_path))
+    }
 }
 
 /// Fast case-insensitive text search across non-sensitive workspace files.
@@ -798,6 +1042,13 @@ pub async fn dispatch_agent_tool(
     .await
 }
 
+/// ツール実行結果（`write_file` 時はチェックポイント＋Diff を付随）
+#[derive(Debug, Clone)]
+pub struct ToolDispatchOutput {
+    pub result: String,
+    pub checkpoint: Option<FileCheckpoint>,
+}
+
 /// AutoReview の追加読み取り専用プレフィックスを考慮してエージェントツール呼び出しを実行する
 pub async fn dispatch_agent_tool_with_extra(
     client: &reqwest::Client,
@@ -808,7 +1059,53 @@ pub async fn dispatch_agent_tool_with_extra(
     tool_name: &str,
     args: &serde_json::Value,
 ) -> Result<String, String> {
-    match tool_name {
+    dispatch_agent_tool_detailed(
+        client,
+        workspace_dir,
+        permission,
+        web_search_enabled,
+        extra_readonly_prefixes,
+        tool_name,
+        args,
+    )
+    .await
+    .map(|out| out.result)
+}
+
+/// チェックポイント・Diff 情報付きでエージェントツール呼び出しを実行する
+pub async fn dispatch_agent_tool_detailed(
+    client: &reqwest::Client,
+    workspace_dir: &str,
+    permission: PermissionLevel,
+    web_search_enabled: bool,
+    extra_readonly_prefixes: &[String],
+    tool_name: &str,
+    args: &serde_json::Value,
+) -> Result<ToolDispatchOutput, String> {
+    if tool_name == "write_file" {
+        let path = args
+            .get("path")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "Missing 'path' argument".to_string())?
+            .to_string();
+        let content = args
+            .get("content")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "Missing 'content' argument".to_string())?
+            .to_string();
+        let ws = workspace_dir.to_string();
+        let outcome = tokio::task::spawn_blocking(move || {
+            write_workspace_file_with_checkpoint(&ws, &path, &content, permission)
+        })
+        .await
+        .map_err(|e| format!("Task join error: {}", e))??;
+        return Ok(ToolDispatchOutput {
+            result: outcome.summary,
+            checkpoint: Some(outcome.checkpoint),
+        });
+    }
+
+    let text = match tool_name {
         "list_files" => {
             let subdir = args
                 .get("subdir")
@@ -932,7 +1229,11 @@ pub async fn dispatch_agent_tool_with_extra(
             }
         }
         other => Err(format!("[UNKNOWN_TOOL] Unknown tool '{}'.", other)),
-    }
+    }?;
+    Ok(ToolDispatchOutput {
+        result: text,
+        checkpoint: None,
+    })
 }
 
 /// `update_plan` ツール引数を安全な `TaskProgress` へ検証・変換する（最大 12 ステップ）
@@ -1270,5 +1571,60 @@ mod tests {
         let intact_large = cap_tool_output_for_context(&large_jp, 32768, 1000);
         assert_eq!(intact_large, large_jp);
         assert!(!intact_large.contains("[TRUNCATED_TO_FIT_CONTEXT:"));
+    }
+
+    #[test]
+    fn write_checkpoint_builds_unified_diff_and_reverts_modified_and_new_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "noahs_ark_cp_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let other_dir = std::env::temp_dir().join(format!(
+            "noahs_ark_cp_other_{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&other_dir).unwrap();
+
+        let ws = dir.to_str().unwrap();
+        let other_ws = other_dir.to_str().unwrap();
+        fs::write(dir.join("app.ts"), "line1\noldValue\nline3\n").unwrap();
+
+        // 1. Modify existing file and verify unified diff + cross-workspace guard + restore
+        let mod_out = write_workspace_file_with_checkpoint(
+            ws,
+            "app.ts",
+            "line1\nnewValue\nline3\n",
+            PermissionLevel::AutoReview,
+        )
+        .unwrap();
+        assert!(mod_out.checkpoint.existed_before);
+        assert!(mod_out.checkpoint.diff.contains("--- a/app.ts"));
+        assert!(mod_out.checkpoint.diff.contains("-oldValue"));
+        assert!(mod_out.checkpoint.diff.contains("+newValue"));
+        assert_eq!(fs::read_to_string(dir.join("app.ts")).unwrap(), "line1\nnewValue\nline3\n");
+
+        // Cross-workspace revert must fail
+        assert!(revert_workspace_checkpoint(&mod_out.checkpoint, other_ws).is_err());
+
+        // Legitimate revert restores exact original content
+        revert_workspace_checkpoint(&mod_out.checkpoint, ws).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("app.ts")).unwrap(), "line1\noldValue\nline3\n");
+
+        // 2. Create brand new file and verify revert deletes it cleanly
+        let new_out = write_workspace_file_with_checkpoint(
+            ws,
+            "created.txt",
+            "brand new\n",
+            PermissionLevel::AutoReview,
+        )
+        .unwrap();
+        assert!(!new_out.checkpoint.existed_before);
+        assert!(dir.join("created.txt").is_file());
+        revert_workspace_checkpoint(&new_out.checkpoint, ws).unwrap();
+        assert!(!dir.join("created.txt").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&other_dir);
     }
 }
