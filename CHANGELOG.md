@@ -2,6 +2,15 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.0.1] - 2026-12-07
+
+### Security
+- **`noahs-ark-gateway` hardening**: Replaced `.starts_with(...)` routing with exact route matching (`/v1/chat/completions`, `/v1/messages`) to eliminate path smuggling; replaced wildcard CORS (`*`) with strict `Origin` allowlist validation (browser extensions, loopback, explicit `--allow-origin`, returning `403` for untrusted web origins); required `--auth-token` (constant-time verified) whenever `--cloud-key` or non-loopback `--bind` is configured; added 64-connection semaphore, 16 MB bounded upstream response reading, and CRLF header sanitization.
+- **Native MCP client hardening (`mcp.rs`, `config.rs`, `state.rs`, `commands.rs`)**: Enforced `PermissionLevel::Off` denial on `mcp_list_tools` before spawning child processes; encrypted `mcp_servers[].env` values at rest with Windows DPAPI and redacted them over IPC with sentinel round-trip preservation; blocked dangerous dynamic-loader/shell override env vars (`LD_PRELOAD`, `NODE_OPTIONS`, `PATH`, `COMSPEC`, `PYTHONSTARTUP`, etc.).
+- **`noahs-ark-voice` sidecar hardening**: Restricted `/stt` `wavPath` to regular `.wav` files strictly inside canonicalized `--audio-dir` (default temp dir) with symlink/junction/UNC/leading-`-` rejection; added 1 MB request body cap, 10s socket read timeout, 2,000-character `/tts` limit, 16-connection semaphore, and optional Bearer token enforcement (mandatory for non-loopback `--bind`).
+- **Model Hub & GGUF inspection hardening (`hub.rs`, `gguf.rs`, `noahs-ark-fit`)**: Enforced `.gguf`-only download filenames and local inspection paths; rejected UNC paths, `..` traversal, and symlinks/junctions on download targets and Router Mode `modelsDir` / `modelsPresetPath`; added per-hop allowlist-validated HTTPS redirect policy (`build_hub_http_client` / `build_safe_fit_http_client`) permitting Hugging Face / GitHub CDN redirects while blocking SSRF redirects to internal/metadata hosts.
+- **Companion CLI & Web Clipper hardening**: Opened SQLite DBs with `SQLITE_OPEN_READ_ONLY` in `noahs-ark-cli` to avoid write locks or accidental empty DB creation; isolated clipped webpage text inside `<webpage_content>` boundaries with tag neutralization and an explicit system prompt in `web-clipper/popup.js` to mitigate indirect prompt injection; tightened `vite` devDependency range to `^6.4.6` and renamed test fixture loop variable in `stress_tests.rs` to clear CodeQL `rust/cleartext-logging` false positives (`#2`, `#3`).
+
 ## [3.0.0] - 2026-12-07
 
 ### Added

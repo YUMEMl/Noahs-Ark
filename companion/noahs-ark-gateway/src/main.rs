@@ -17,6 +17,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 const MAX_HTTP_BODY_BYTES: usize = 8 * 1024 * 1024; // 8 MB
+const MAX_UPSTREAM_RESPONSE_BYTES: usize = 16 * 1024 * 1024; // 16 MB
+const MAX_CONCURRENT_CONNECTIONS: usize = 64;
 
 #[derive(Debug, Clone)]
 pub struct GatewayConfig {
@@ -29,6 +31,7 @@ pub struct GatewayConfig {
     pub cloud_model: Option<String>,
     pub cloud_routes: HashSet<String>,
     pub auth_token: Option<String>,
+    pub allowed_origins: Vec<String>,
 }
 
 impl Default for GatewayConfig {
@@ -43,8 +46,111 @@ impl Default for GatewayConfig {
             cloud_model: None,
             cloud_routes: HashSet::new(),
             auth_token: None,
+            allowed_origins: Vec::new(),
         }
     }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= usize::from(x ^ y);
+    }
+    diff == 0
+}
+
+fn sanitize_header_value(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '\0') && !c.is_control())
+        .collect()
+}
+
+pub fn is_loopback_bind(bind_addr: &str) -> bool {
+    let trimmed = bind_addr.trim();
+    if let Ok(sock) = trimmed.parse::<std::net::SocketAddr>() {
+        return sock.ip().is_loopback();
+    }
+    let host = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        trimmed.rsplit_once(':').map(|(h, _)| h).unwrap_or(trimmed)
+    };
+    let lower = host.trim().to_ascii_lowercase();
+    lower == "localhost" || lower == "127.0.0.1" || lower == "::1"
+}
+
+pub fn validate_gateway_config(cfg: &GatewayConfig) -> Result<(), String> {
+    let has_token = cfg
+        .auth_token
+        .as_deref()
+        .map(str::trim)
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    if !is_loopback_bind(&cfg.bind_addr) && !has_token {
+        return Err(
+            "[SECURITY_BLOCKED] Non-loopback --bind address requires --auth-token.".to_string(),
+        );
+    }
+    let has_cloud_key = cfg
+        .cloud_key
+        .as_deref()
+        .map(str::trim)
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    if has_cloud_key && !has_token {
+        return Err(
+            "[SECURITY_BLOCKED] --cloud-key requires --auth-token to prevent unauthorized local/browser cloud API billing."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// ブラウザ拡張機能・ループバック・明示許可リスト以外の Origin を拒否する
+pub fn is_allowed_origin(origin: &str, extra_allowed: &[String]) -> bool {
+    let trimmed = origin.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    if extra_allowed.iter().any(|o| o.trim() == trimmed) {
+        return true;
+    }
+    if let Some(ext_id) = trimmed
+        .strip_prefix("chrome-extension://")
+        .or_else(|| trimmed.strip_prefix("moz-extension://"))
+    {
+        return !ext_id.is_empty()
+            && ext_id.len() <= 64
+            && ext_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    }
+    let Ok(parsed) = reqwest::Url::parse(trimmed) else {
+        return false;
+    };
+    if parsed.scheme() != "http" || parsed.path() != "/" || parsed.query().is_some() {
+        return false;
+    }
+    matches!(
+        parsed.host_str().map(str::to_ascii_lowercase).as_deref(),
+        Some("127.0.0.1") | Some("localhost") | Some("[::1]") | Some("::1")
+    )
+}
+
+async fn read_bounded_upstream_text(
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<String, String> {
+    let mut stream = resp.bytes_stream();
+    let mut out = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| format!("Upstream stream error: {}", e))?;
+        if out.len().saturating_add(bytes.len()) > max_bytes {
+            return Err("Upstream response exceeded 16 MB safety limit".to_string());
+        }
+        out.extend_from_slice(&bytes);
+    }
+    Ok(String::from_utf8_lossy(&out).to_string())
 }
 
 /// 126M ルーターへ軽量 JSON 分類を問い合わせる（異常時は安全に "chat" へフォールバック）
@@ -194,17 +300,24 @@ async fn write_json_response(
     stream: &mut TcpStream,
     status: u16,
     reason: &str,
+    cors_origin: Option<&str>,
     extra_headers: &[(&str, &str)],
     body: &str,
 ) {
     let mut resp = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: http://127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         status,
         reason,
         body.len()
     );
+    if let Some(origin) = cors_origin {
+        resp.push_str(&format!(
+            "Access-Control-Allow-Origin: {}\r\nVary: Origin\r\n",
+            sanitize_header_value(origin)
+        ));
+    }
     for (k, v) in extra_headers {
-        resp.push_str(&format!("{}: {}\r\n", k, v));
+        resp.push_str(&format!("{}: {}\r\n", k, sanitize_header_value(v)));
     }
     resp.push_str("\r\n");
     let _ = stream.write_all(resp.as_bytes()).await;
@@ -221,13 +334,48 @@ pub async fn handle_connection(
         return;
     };
 
+    // Origin 厳格検証（悪性サイトからのブラウザ横断 CSRF/プリフライト悪用を遮断）
+    let origin_header = req
+        .headers
+        .iter()
+        .find(|(k, _)| k == "origin")
+        .map(|(_, v)| v.trim().to_string());
+    let validated_origin = match origin_header {
+        Some(ref orig) => {
+            if !is_allowed_origin(orig, &cfg.allowed_origins) {
+                write_json_response(
+                    &mut stream,
+                    403,
+                    "Forbidden",
+                    None,
+                    &[],
+                    r#"{"error":"Origin not allowed by gateway CORS policy"}"#,
+                )
+                .await;
+                return;
+            }
+            Some(orig.as_str())
+        }
+        None => None,
+    };
+
     if req.method == "OPTIONS" {
-        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, x-api-key, anthropic-version\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nConnection: close\r\n\r\n";
+        let mut resp = String::from(
+            "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, x-api-key, anthropic-version\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nConnection: close\r\n",
+        );
+        if let Some(orig) = validated_origin {
+            resp.push_str(&format!(
+                "Access-Control-Allow-Origin: {}\r\nVary: Origin\r\n",
+                sanitize_header_value(orig)
+            ));
+        }
+        resp.push_str("\r\n");
         let _ = stream.write_all(resp.as_bytes()).await;
+        let _ = stream.shutdown().await;
         return;
     }
 
-    // 任意トークン認証（設定時）
+    // 定数時間トークン認証（設定時）
     if let Some(ref expected) = cfg.auth_token {
         let provided = req
             .headers
@@ -235,11 +383,12 @@ pub async fn handle_connection(
             .find(|(k, _)| k == "authorization" || k == "x-api-key")
             .map(|(_, v)| v.trim_start_matches("Bearer ").trim())
             .unwrap_or("");
-        if provided != expected {
+        if !constant_time_eq(provided.as_bytes(), expected.trim().as_bytes()) {
             write_json_response(
                 &mut stream,
                 401,
                 "Unauthorized",
+                validated_origin,
                 &[],
                 r#"{"error":"Unauthorized gateway token"}"#,
             )
@@ -258,7 +407,7 @@ pub async fn handle_connection(
             "cloudFallbackEnabled": cfg.cloud_url.is_some(),
         })
         .to_string();
-        write_json_response(&mut stream, 200, "OK", &[], &payload).await;
+        write_json_response(&mut stream, 200, "OK", validated_origin, &[], &payload).await;
         return;
     }
 
@@ -266,24 +415,28 @@ pub async fn handle_connection(
         let url = format!("{}/v1/models", cfg.local_url.trim_end_matches('/'));
         match client.get(&url).timeout(std::time::Duration::from_secs(10)).send().await {
             Ok(resp) => {
-                let text = resp.text().await.unwrap_or_else(|_| r#"{"data":[]}"#.to_string());
-                write_json_response(&mut stream, 200, "OK", &[], &text).await;
+                let text = read_bounded_upstream_text(resp, MAX_UPSTREAM_RESPONSE_BYTES)
+                    .await
+                    .unwrap_or_else(|_| r#"{"data":[]}"#.to_string());
+                write_json_response(&mut stream, 200, "OK", validated_origin, &[], &text).await;
             }
             Err(e) => {
                 let err = json!({ "error": format!("Local backend unreachable: {}", e) }).to_string();
-                write_json_response(&mut stream, 502, "Bad Gateway", &[], &err).await;
+                write_json_response(&mut stream, 502, "Bad Gateway", validated_origin, &[], &err).await;
             }
         }
         return;
     }
 
+    // 厳格完全一致のみ許可（`/v1/messages/../admin` 等のパス・スマグリングを遮断）
     if req.method != "POST"
-        || !(req.path.starts_with("/v1/chat/completions") || req.path.starts_with("/v1/messages"))
+        || !(req.path == "/v1/chat/completions" || req.path == "/v1/messages")
     {
         write_json_response(
             &mut stream,
             404,
             "Not Found",
+            validated_origin,
             &[],
             r#"{"error":"Supported routes: GET /health, GET /v1/models, POST /v1/chat/completions, POST /v1/messages"}"#,
         )
@@ -295,7 +448,7 @@ pub async fn handle_connection(
         Ok(v) => v,
         Err(e) => {
             let err = json!({ "error": format!("Invalid JSON body: {}", e) }).to_string();
-            write_json_response(&mut stream, 400, "Bad Request", &[], &err).await;
+            write_json_response(&mut stream, 400, "Bad Request", validated_origin, &[], &err).await;
             return;
         }
     };
@@ -335,7 +488,10 @@ pub async fn handle_connection(
             }
         }
         if let Some((_, av)) = req.headers.iter().find(|(k, _)| k == "anthropic-version") {
-            r = r.header("anthropic-version", av);
+            let safe_av = sanitize_header_value(av);
+            if !safe_av.is_empty() {
+                r = r.header("anthropic-version", safe_av);
+            }
         }
         r.send()
     };
@@ -360,18 +516,18 @@ pub async fn handle_connection(
                                 "error": format!("Both local ({}) and cloud ({}) failed", local_err, cloud_err)
                             })
                             .to_string();
-                            write_json_response(&mut stream, 502, "Bad Gateway", &[], &err).await;
+                            write_json_response(&mut stream, 502, "Bad Gateway", validated_origin, &[], &err).await;
                             return;
                         }
                     }
                 } else {
                     let err = json!({ "error": format!("Local upstream failed: {}", local_err) }).to_string();
-                    write_json_response(&mut stream, 502, "Bad Gateway", &[], &err).await;
+                    write_json_response(&mut stream, 502, "Bad Gateway", validated_origin, &[], &err).await;
                     return;
                 }
             } else {
                 let err = json!({ "error": format!("Cloud upstream failed: {}", local_err) }).to_string();
-                write_json_response(&mut stream, 502, "Bad Gateway", &[], &err).await;
+                write_json_response(&mut stream, 502, "Bad Gateway", validated_origin, &[], &err).await;
                 return;
             }
         }
@@ -382,19 +538,27 @@ pub async fn handle_connection(
         .status()
         .canonical_reason()
         .unwrap_or("OK");
-    let content_type = upstream_resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("application/json")
-        .to_string();
+    let content_type = sanitize_header_value(
+        upstream_resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/json"),
+    );
 
     let is_sse = content_type.contains("text/event-stream");
     if is_sse {
-        let head = format!(
-            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nCache-Control: no-cache\r\nX-Noahs-Ark-Route: {}\r\nX-Noahs-Ark-Target: {}\r\nConnection: close\r\n\r\n",
+        let mut head = format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nCache-Control: no-cache\r\nX-Noahs-Ark-Route: {}\r\nX-Noahs-Ark-Target: {}\r\nConnection: close\r\n",
             status_code, reason, content_type, route, target_label
         );
+        if let Some(orig) = validated_origin {
+            head.push_str(&format!(
+                "Access-Control-Allow-Origin: {}\r\nVary: Origin\r\n",
+                sanitize_header_value(orig)
+            ));
+        }
+        head.push_str("\r\n");
         if stream.write_all(head.as_bytes()).await.is_err() {
             return;
         }
@@ -407,22 +571,32 @@ pub async fn handle_connection(
         }
         let _ = stream.shutdown().await;
     } else {
-        let body_text = upstream_resp.text().await.unwrap_or_default();
-        write_json_response(
-            &mut stream,
-            status_code,
-            reason,
-            &[
-                ("X-Noahs-Ark-Route", &route),
-                ("X-Noahs-Ark-Target", target_label),
-            ],
-            &body_text,
-        )
-        .await;
+        match read_bounded_upstream_text(upstream_resp, MAX_UPSTREAM_RESPONSE_BYTES).await {
+            Ok(body_text) => {
+                write_json_response(
+                    &mut stream,
+                    status_code,
+                    reason,
+                    validated_origin,
+                    &[
+                        ("X-Noahs-Ark-Route", &route),
+                        ("X-Noahs-Ark-Target", target_label),
+                    ],
+                    &body_text,
+                )
+                .await;
+            }
+            Err(err) => {
+                let msg = json!({ "error": err }).to_string();
+                write_json_response(&mut stream, 502, "Bad Gateway", validated_origin, &[], &msg)
+                    .await;
+            }
+        }
     }
 }
 
 pub async fn run_gateway(cfg: GatewayConfig) -> Result<(), String> {
+    validate_gateway_config(&cfg)?;
     let listener = TcpListener::bind(&cfg.bind_addr)
         .await
         .map_err(|e| format!("Failed to bind {}: {}", cfg.bind_addr, e))?;
@@ -431,6 +605,7 @@ pub async fn run_gateway(cfg: GatewayConfig) -> Result<(), String> {
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
     let shared_cfg = Arc::new(cfg);
+    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
     println!(
         "[noahs-ark-gateway] listening on http://{} -> local={} router={:?} cloud={:?}",
         shared_cfg.bind_addr,
@@ -443,12 +618,17 @@ pub async fn run_gateway(cfg: GatewayConfig) -> Result<(), String> {
             .accept()
             .await
             .map_err(|e| format!("Accept error: {}", e))?;
+        let Ok(permit) = Arc::clone(&sem).acquire_owned().await else {
+            break;
+        };
         let c = client.clone();
         let g = Arc::clone(&shared_cfg);
         tokio::spawn(async move {
+            let _permit = permit;
             handle_connection(stream, c, g).await;
         });
     }
+    Ok(())
 }
 
 fn parse_cli_args() -> GatewayConfig {
@@ -501,9 +681,13 @@ fn parse_cli_args() -> GatewayConfig {
                 cfg.auth_token = Some(args[i + 1].clone());
                 i += 2;
             }
+            "--allow-origin" if i + 1 < args.len() => {
+                cfg.allowed_origins.push(args[i + 1].clone());
+                i += 2;
+            }
             "-h" | "--help" => {
                 println!(
-                    "noahs-ark-gateway v{}\nUsage: noahs-ark-gateway [--bind 127.0.0.1:1240] [--local-url http://127.0.0.1:1235] [--router-url http://127.0.0.1:1236 | --no-router] [--cloud-url URL --cloud-key KEY --cloud-routes agent,rag] [--auth-token TOKEN]",
+                    "noahs-ark-gateway v{}\nUsage: noahs-ark-gateway [--bind 127.0.0.1:1240] [--local-url http://127.0.0.1:1235] [--router-url http://127.0.0.1:1236 | --no-router] [--cloud-url URL --cloud-key KEY --cloud-routes agent,rag] [--auth-token TOKEN] [--allow-origin ORIGIN]",
                     env!("CARGO_PKG_VERSION")
                 );
                 std::process::exit(0);
@@ -577,7 +761,8 @@ mod tests {
             cloud_key: Some("sk-test".to_string()),
             cloud_model: Some("cloud-pro".to_string()),
             cloud_routes,
-            auth_token: None,
+            auth_token: Some("gw-test-token".to_string()),
+            allowed_origins: Vec::new(),
         });
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let client_srv = client.clone();
@@ -590,9 +775,10 @@ mod tests {
             }
         });
 
-        // 1) /health check
+        // 1) /health check with Bearer token
         let health: Value = client
             .get(format!("http://127.0.0.1:{}/health", gw_port))
+            .bearer_auth("gw-test-token")
             .send()
             .await
             .unwrap()
@@ -604,6 +790,7 @@ mod tests {
         // 2) Router classifies as "agent" -> routed to cloud backend with X-Noahs-Ark headers
         let resp = client
             .post(format!("http://127.0.0.1:{}/v1/chat/completions", gw_port))
+            .bearer_auth("gw-test-token")
             .json(&json!({
                 "model": "noahs-ark-9b",
                 "messages": [{"role": "user", "content": "Deploy the project"}]
@@ -615,5 +802,110 @@ mod tests {
         assert_eq!(resp.headers().get("x-noahs-ark-target").unwrap(), "cloud");
         let body: Value = resp.json().await.unwrap();
         assert_eq!(body["choices"][0]["message"]["content"], "FROM_CLOUD_FALLBACK");
+    }
+
+    #[tokio::test]
+    async fn v301_security_gateway_blocks_path_smuggling_evil_cors_and_unauth_cloud() {
+        // 1) Config validation: non-loopback or cloud-key without auth-token MUST fail
+        let bad_bind = GatewayConfig {
+            bind_addr: "0.0.0.0:1240".to_string(),
+            ..GatewayConfig::default()
+        };
+        assert!(validate_gateway_config(&bad_bind).is_err());
+
+        let mut bad_cloud = GatewayConfig {
+            cloud_key: Some("sk-live-123".to_string()),
+            ..GatewayConfig::default()
+        };
+        assert!(validate_gateway_config(&bad_cloud).is_err());
+
+        bad_cloud.auth_token = Some("strong-local-token".to_string());
+        assert!(validate_gateway_config(&bad_cloud).is_ok());
+
+        // 2) Origin policy checks
+        assert!(is_allowed_origin("chrome-extension://abcdefghijklmnop", &[]));
+        assert!(is_allowed_origin("http://127.0.0.1:1240", &[]));
+        assert!(is_allowed_origin("http://localhost:5173", &[]));
+        assert!(!is_allowed_origin("https://evil.example.com", &[]));
+        assert!(!is_allowed_origin("http://127.0.0.1.evil.example.com", &[]));
+        assert!(!is_allowed_origin("null", &[]));
+
+        // 3) Live TCP regression: evil Origin -> 403, allowed extension Origin -> 204 (not *),
+        //    unauth -> 401, path smuggling /v1/messages/../admin -> 404
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let cfg = Arc::new(GatewayConfig {
+            bind_addr: format!("127.0.0.1:{}", port),
+            auth_token: Some("secret-gw-token".to_string()),
+            ..GatewayConfig::default()
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client_srv = client.clone();
+        let cfg_srv = Arc::clone(&cfg);
+
+        tokio::spawn(async move {
+            for _ in 0..4 {
+                let (sock, _) = listener.accept().await.unwrap();
+                handle_connection(sock, client_srv.clone(), Arc::clone(&cfg_srv)).await;
+            }
+        });
+
+        // A) Evil Origin OPTIONS -> 403 Forbidden
+        let evil_opt = client
+            .request(
+                reqwest::Method::OPTIONS,
+                format!("http://127.0.0.1:{}/v1/chat/completions", port),
+            )
+            .header("Origin", "https://evil.example.com")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(evil_opt.status(), reqwest::StatusCode::FORBIDDEN);
+        assert!(evil_opt.headers().get("access-control-allow-origin").is_none());
+
+        // B) Allowed extension Origin OPTIONS -> 204 echoing exact origin (never '*')
+        let ext_opt = client
+            .request(
+                reqwest::Method::OPTIONS,
+                format!("http://127.0.0.1:{}/v1/chat/completions", port),
+            )
+            .header("Origin", "chrome-extension://abcdefghijklmnop")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ext_opt.status(), reqwest::StatusCode::NO_CONTENT);
+        assert_eq!(
+            ext_opt
+                .headers()
+                .get("access-control-allow-origin")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "chrome-extension://abcdefghijklmnop"
+        );
+
+        // C) Missing/wrong auth token -> 401
+        let unauth = client
+            .get(format!("http://127.0.0.1:{}/health", port))
+            .bearer_auth("wrong-token")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // D) Path smuggling /v1/messages/../admin -> 404 (send raw HTTP so reqwest does not normalize ..)
+        let mut raw_sock = TcpStream::connect(format!("127.0.0.1:{}", port))
+            .await
+            .unwrap();
+        let smuggle_req = "POST /v1/messages/../admin HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret-gw-token\r\nContent-Length: 2\r\n\r\n{}";
+        raw_sock.write_all(smuggle_req.as_bytes()).await.unwrap();
+        let mut resp_buf = Vec::new();
+        raw_sock.read_to_end(&mut resp_buf).await.unwrap();
+        let resp_str = String::from_utf8_lossy(&resp_buf);
+        assert!(
+            resp_str.starts_with("HTTP/1.1 404 Not Found"),
+            "Expected 404 for path smuggling, got: {}",
+            resp_str
+        );
     }
 }

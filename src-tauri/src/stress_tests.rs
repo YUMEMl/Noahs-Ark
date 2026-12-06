@@ -1566,17 +1566,17 @@ async fn v250_optimization_and_case_by_case_redteam() {
     // Case B: Secret/credential files MUST NOT leak via list_files, search_files, or read_file
     let listed = list_workspace_files(ws).unwrap();
     assert!(listed.iter().any(|f| f == "src/app.rs"));
-    for secret_name in [".env", ".env.local", "id_rsa", "cert.pem", "secrets.json", ".git/config"] {
+    for blocked_path in [".env", ".env.local", "id_rsa", "cert.pem", "secrets.json", ".git/config"] {
         assert!(
-            !listed.iter().any(|f| f == secret_name),
-            "Secret file leaked in list_workspace_files: {}",
-            secret_name
+            !listed.iter().any(|f| f == blocked_path),
+            "Protected fixture file appeared in list_workspace_files: {}",
+            blocked_path
         );
-        let read_err = read_workspace_file(ws, secret_name).unwrap_err();
+        let read_err = read_workspace_file(ws, blocked_path).unwrap_err();
         assert!(
             read_err.contains("[SECURITY_BLOCKED]"),
-            "Secret file readable via read_workspace_file ({}): {}",
-            secret_name,
+            "Protected fixture file readable via read_workspace_file ({}): {}",
+            blocked_path,
             read_err
         );
     }
@@ -2798,4 +2798,162 @@ async fn v300_exp_remote_gguf_http_range_inspect() {
     let report = estimate_vram_fit(meta, 16384, "q8_0", 12.0);
     assert_eq!(report.fit_status, "fits_comfortably");
     assert_eq!(report.weights_gb, 7.0);
+}
+
+#[tokio::test]
+async fn v301_security_hardening_regression_suite() {
+    use crate::config::{AppConfig, McpServerConfig, PermissionLevel, ServerLaunchConfig};
+    use crate::gguf::inspect_local_gguf;
+    use crate::hub::{
+        build_hub_http_client, sanitize_hub_filename, validate_hub_dest_dir,
+    };
+    use crate::mcp::{list_mcp_server_tools, validate_mcp_env};
+    use crate::state::AppState;
+    use std::collections::HashMap;
+    use std::path::Path;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    // 1) Model Hub: non-.gguf filenames, leading dot/dash, UNC & traversal dest dirs MUST be blocked
+    assert!(sanitize_hub_filename("Noahs-Ark-9B-Q6_K.gguf").is_ok());
+    for bad_name in [
+        "payload.exe",
+        "install.bat",
+        "evil.ps1",
+        ".hidden.gguf",
+        "-flag.gguf",
+        "../escape.gguf",
+    ] {
+        assert!(
+            sanitize_hub_filename(bad_name).is_err(),
+            "Expected sanitize_hub_filename to block '{}'",
+            bad_name
+        );
+    }
+    assert!(validate_hub_dest_dir(Path::new(r"\\attacker.example\share\models")).is_err());
+    assert!(validate_hub_dest_dir(Path::new("//attacker.example/share")).is_err());
+    assert!(validate_hub_dest_dir(Path::new("C:\\models\\..\\Windows")).is_err());
+
+    // 2) Model Hub HTTP client: 302 redirect to evil host or cloud metadata IP MUST be blocked
+    for redirect_target in [
+        "https://evil.example.com/malicious.gguf",
+        "http://169.254.169.254/latest/meta-data/",
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let loc = redirect_target.to_string();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                loc
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        });
+        let client = build_hub_http_client();
+        let res = client
+            .get(format!("http://127.0.0.1:{}/redirect.gguf", port))
+            .send()
+            .await;
+        srv.await.unwrap();
+        assert!(
+            res.is_err(),
+            "SSRF redirect to '{}' MUST be blocked by hub HTTP client",
+            redirect_target
+        );
+    }
+
+    // 3) Local GGUF inspection blocks non-.gguf and UNC paths
+    assert!(inspect_local_gguf(Path::new("C:\\Windows\\win.ini")).is_err());
+    assert!(inspect_local_gguf(Path::new(r"\\attacker\share\model.gguf")).is_err());
+
+    // 4) MCP: PermissionLevel::Off blocks list_mcp_server_tools before spawning
+    let mcp_cfg = McpServerConfig {
+        id: "mcp-1".to_string(),
+        name: "Test MCP".to_string(),
+        command: "nonexistent-binary-must-not-spawn".to_string(),
+        args: vec![],
+        env: HashMap::new(),
+        enabled: true,
+    };
+    let list_err = list_mcp_server_tools(&mcp_cfg, PermissionLevel::Off)
+        .await
+        .unwrap_err();
+    assert!(list_err.contains("[PERMISSION_DENIED]"));
+
+    // 5) MCP: dangerous loader/shell env vars blocked
+    for evil_key in ["LD_PRELOAD", "NODE_OPTIONS", "PATH", "COMSPEC", "pythonstartup"] {
+        let mut bad_env = HashMap::new();
+        bad_env.insert(evil_key.to_string(), "/tmp/pwn.so".to_string());
+        assert!(
+            validate_mcp_env(&bad_env).is_err(),
+            "Expected dangerous MCP env key '{}' to be blocked",
+            evil_key
+        );
+    }
+
+    // 6) MCP env secrets: DPAPI encrypted in storage, redacted over IPC, preserved on sentinel round-trip
+    let mut safe_env = HashMap::new();
+    safe_env.insert("GITHUB_TOKEN".to_string(), "ghp_super_secret_token_999".to_string());
+    let mut cfg = AppConfig::default();
+    cfg.mcp_servers.push(McpServerConfig {
+        id: "gh-mcp".to_string(),
+        name: "GitHub MCP".to_string(),
+        command: "npx".to_string(),
+        args: vec!["-y".to_string(), "@modelcontextprotocol/server-github".to_string()],
+        env: safe_env.clone(),
+        enabled: true,
+    });
+    let stored = cfg.protected_for_storage();
+    let stored_val = stored.mcp_servers[0].env.get("GITHUB_TOKEN").unwrap();
+    #[cfg(windows)]
+    {
+        assert!(stored_val.starts_with("dpapi:v1:"));
+        assert!(!stored_val.contains("ghp_super_secret_token_999"));
+    }
+    let restored = stored.unprotected_from_storage();
+    assert_eq!(
+        restored.mcp_servers[0].env.get("GITHUB_TOKEN").unwrap(),
+        "ghp_super_secret_token_999"
+    );
+
+    let redacted = cfg.redacted_for_ipc();
+    let ipc_val = redacted.mcp_servers[0].env.get("GITHUB_TOKEN").unwrap();
+    assert!(ipc_val.starts_with("__REDACTED_MCP_ENV__:"));
+    assert!(!ipc_val.contains("ghp_super_secret_token_999"));
+
+    let mut state = AppState::new();
+    let _ = state.set_mcp_servers(cfg.mcp_servers.clone()).unwrap();
+    // Re-submit the IPC-redacted config: real secret MUST be preserved in state
+    let after_roundtrip = state.set_mcp_servers(redacted.mcp_servers).unwrap();
+    assert!(after_roundtrip.mcp_servers[0]
+        .env
+        .get("GITHUB_TOKEN")
+        .unwrap()
+        .starts_with("__REDACTED_MCP_ENV__:"));
+    assert_eq!(
+        state.config.mcp_servers[0].env.get("GITHUB_TOKEN").unwrap(),
+        "ghp_super_secret_token_999"
+    );
+
+    // 7) ServerLaunchConfig Router Mode rejects UNC paths
+    let unc_router = ServerLaunchConfig {
+        binary_path: "C:\\bin\\llama-server.exe".to_string(),
+        router_mode: true,
+        models_dir: r"\\evil.example\models".to_string(),
+        models_max: 1,
+        ..ServerLaunchConfig::default()
+    };
+    assert!(unc_router.validate().is_err());
+    let unc_preset = ServerLaunchConfig {
+        binary_path: "C:\\bin\\llama-server.exe".to_string(),
+        router_mode: true,
+        models_dir: "C:\\models".to_string(),
+        models_preset_path: "//evil.example/share/preset.ini".to_string(),
+        models_max: 1,
+        ..ServerLaunchConfig::default()
+    };
+    assert!(unc_preset.validate().is_err());
 }

@@ -7,6 +7,8 @@ const DPAPI_PREFIX: &str = "dpapi:v1:";
 pub const REDACTED_API_KEY_SENTINEL: &str = "__REDACTED_KEEP_EXISTING__";
 /// プロファイル個別の保存済みシークレットを指すマスクセンチネル接頭辞
 pub const REDACTED_PROFILE_KEY_PREFIX: &str = "__REDACTED_PROFILE__:";
+/// MCP サーバー個別の保存済み環境変数を指すマスクセンチネル接頭辞
+pub const REDACTED_MCP_ENV_PREFIX: &str = "__REDACTED_MCP_ENV__:";
 
 pub fn is_redacted_sentinel(value: &str) -> bool {
     value.trim() == REDACTED_API_KEY_SENTINEL
@@ -18,6 +20,15 @@ pub fn redacted_profile_sentinel(profile_id: &str) -> String {
 
 pub fn parse_redacted_profile_id(value: &str) -> Option<&str> {
     value.trim().strip_prefix(REDACTED_PROFILE_KEY_PREFIX)
+}
+
+pub fn redacted_mcp_env_sentinel(server_id: &str, env_key: &str) -> String {
+    format!("{}{}:{}", REDACTED_MCP_ENV_PREFIX, server_id, env_key)
+}
+
+pub fn parse_redacted_mcp_env_sentinel(value: &str) -> Option<(&str, &str)> {
+    let rest = value.trim().strip_prefix(REDACTED_MCP_ENV_PREFIX)?;
+    rest.split_once(':')
 }
 
 fn hex_encode(bytes: &[u8]) -> String {

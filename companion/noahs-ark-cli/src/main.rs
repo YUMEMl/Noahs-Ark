@@ -32,8 +32,16 @@ pub fn default_noahs_ark_db_path() -> PathBuf {
     PathBuf::from("llm_desktop.db")
 }
 
+fn open_readonly_db(db_path: &Path) -> Result<Connection, String> {
+    Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("Failed opening DB (read-only): {}", e))
+}
+
 pub fn query_rag_sqlite(db_path: &Path, query: &str, limit: usize) -> Result<Vec<(String, String)>, String> {
-    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening DB: {}", e))?;
+    let conn = open_readonly_db(db_path)?;
     let terms: Vec<String> = query
         .split_whitespace()
         .map(|s| s.to_lowercase())
@@ -65,7 +73,7 @@ pub fn query_rag_sqlite(db_path: &Path, query: &str, limit: usize) -> Result<Vec
 }
 
 pub fn list_memories_sqlite(db_path: &Path) -> Result<Vec<(String, String)>, String> {
-    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening DB: {}", e))?;
+    let conn = open_readonly_db(db_path)?;
     let mut stmt = conn
         .prepare("SELECT created_at, content FROM memories ORDER BY created_at DESC LIMIT 50")
         .map_err(|e| format!("Failed querying memories: {}", e))?;
@@ -76,7 +84,7 @@ pub fn list_memories_sqlite(db_path: &Path) -> Result<Vec<(String, String)>, Str
 }
 
 pub fn list_sessions_sqlite(db_path: &Path) -> Result<Vec<(String, String, String)>, String> {
-    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening DB: {}", e))?;
+    let conn = open_readonly_db(db_path)?;
     let mut stmt = conn
         .prepare("SELECT id, title, updated_at FROM sessions WHERE archived = 0 ORDER BY updated_at DESC LIMIT 20")
         .map_err(|e| format!("Failed querying sessions: {}", e))?;
@@ -285,5 +293,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ans, "CLI_REPLY_OK");
+    }
+
+    #[test]
+    fn v301_readonly_sqlite_never_creates_missing_db_file() {
+        let missing = std::env::temp_dir().join(format!(
+            "noahs_ark_cli_missing_{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&missing);
+        assert!(query_rag_sqlite(&missing, "test", 3).is_err());
+        assert!(list_memories_sqlite(&missing).is_err());
+        assert!(list_sessions_sqlite(&missing).is_err());
+        assert!(
+            !missing.exists(),
+            "Read-only CLI must never create an empty SQLite DB file at a missing path"
+        );
     }
 }

@@ -272,6 +272,68 @@ pub async fn run_bench(url: &str, model: &str) -> Result<(u128, usize, f64), Str
     Ok((ttft_ms.unwrap_or(0), chunks, chunks as f64 / total_secs))
 }
 
+const ALLOWED_REMOTE_HOSTS: &[&str] = &[
+    "huggingface.co",
+    "hf.co",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+
+pub fn validate_remote_gguf_url(raw: &str) -> Result<reqwest::Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("[SECURITY_BLOCKED] Remote GGUF URL is empty or invalid.".to_string());
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|e| format!("Invalid URL: {}", e))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL missing host".to_string())?
+        .to_ascii_lowercase();
+
+    #[cfg(test)]
+    if parsed.scheme() == "http" && matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        return Ok(parsed);
+    }
+
+    if parsed.scheme() != "https" {
+        return Err("[SECURITY_BLOCKED] Only HTTPS URLs are permitted for remote GGUF inspection.".to_string());
+    }
+    let allowed = ALLOWED_REMOTE_HOSTS
+        .iter()
+        .any(|h| host == *h || host.ends_with(&format!(".{}", h)))
+        || host.ends_with(".hf.co")
+        || host.ends_with(".huggingface.co")
+        || host.ends_with(".githubusercontent.com");
+    if !allowed {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Host '{}' is not in the GGUF inspection allowlist (huggingface.co / github.com).",
+            host
+        ));
+    }
+    Ok(parsed)
+}
+
+pub fn build_safe_fit_http_client() -> reqwest::Client {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error(std::io::Error::other(
+                "[SECURITY_BLOCKED] Too many redirects.",
+            ));
+        }
+        match validate_remote_gguf_url(attempt.url().as_str()) {
+            Ok(_) => attempt.follow(),
+            Err(reason) => attempt.error(std::io::Error::other(reason)),
+        }
+    });
+    reqwest::Client::builder()
+        .redirect(policy)
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
 fn collect_ggufs(dir: &Path, out: &mut Vec<PathBuf>) {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -326,20 +388,33 @@ async fn main() {
                 std::process::exit(1);
             };
             let res = if target.starts_with("http://") || target.starts_with("https://") {
-                let client = reqwest::Client::builder().build().unwrap();
-                match client.get(target).header("Range", "bytes=0-262143").send().await {
-                    Ok(resp) => {
-                        let total = resp
-                            .headers()
-                            .get("content-range")
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|s| s.rsplit('/').next())
-                            .and_then(|n| n.parse::<u64>().ok())
-                            .unwrap_or(0);
-                        let bytes = resp.bytes().await.unwrap_or_default();
-                        parse_and_fit(&bytes, total.max(bytes.len() as u64), ctx, &kv, vram_gb)
+                match validate_remote_gguf_url(target) {
+                    Err(e) => Err(e),
+                    Ok(_) => {
+                        let client = build_safe_fit_http_client();
+                        match client
+                            .get(target)
+                            .header("Range", "bytes=0-262143")
+                            .timeout(std::time::Duration::from_secs(20))
+                            .send()
+                            .await
+                        {
+                            Ok(resp) if resp.status().is_success() || resp.status() == reqwest::StatusCode::PARTIAL_CONTENT => {
+                                let total = resp
+                                    .headers()
+                                    .get("content-range")
+                                    .and_then(|v| v.to_str().ok())
+                                    .and_then(|s| s.rsplit('/').next())
+                                    .and_then(|n| n.parse::<u64>().ok())
+                                    .unwrap_or(0);
+                                let bytes = resp.bytes().await.unwrap_or_default();
+                                let capped = &bytes[..bytes.len().min(512 * 1024)];
+                                parse_and_fit(capped, total.max(capped.len() as u64), ctx, &kv, vram_gb)
+                            }
+                            Ok(resp) => Err(format!("Remote GGUF HTTP {}", resp.status())),
+                            Err(e) => Err(e.to_string()),
+                        }
                     }
-                    Err(e) => Err(e.to_string()),
                 }
             } else {
                 let p = Path::new(target);
@@ -456,5 +531,21 @@ mod tests {
             .unwrap();
         assert_eq!(chunks, 2);
         assert!(tps > 0.0);
+    }
+
+    #[test]
+    fn v301_security_fit_url_allowlist_blocks_ssrf_and_plaintext_http() {
+        assert!(validate_remote_gguf_url(
+            "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-Q6_K.gguf"
+        )
+        .is_ok());
+        assert!(validate_remote_gguf_url(
+            "https://cas-bridge.xethub.hf.co/model/blob.gguf"
+        )
+        .is_ok());
+        assert!(validate_remote_gguf_url("http://169.254.169.254/latest/meta-data").is_err());
+        assert!(validate_remote_gguf_url("http://huggingface.co/a.gguf").is_err());
+        assert!(validate_remote_gguf_url("https://evil.example.com/model.gguf").is_err());
+        assert!(validate_remote_gguf_url("file:///C:/Windows/win.ini").is_err());
     }
 }

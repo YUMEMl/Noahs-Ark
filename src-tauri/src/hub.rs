@@ -184,7 +184,8 @@ pub fn validate_hub_download_url(raw: &str) -> Result<reqwest::Url, String> {
         .iter()
         .any(|h| host == *h || host.ends_with(&format!(".{}", h)))
         || host.ends_with(".hf.co")
-        || host.ends_with(".huggingface.co");
+        || host.ends_with(".huggingface.co")
+        || host.ends_with(".githubusercontent.com");
     if !allowed {
         return Err(format!(
             "[SECURITY_BLOCKED] Host '{}' is not in the Model Hub allowlist (huggingface.co / github.com).",
@@ -194,18 +195,86 @@ pub fn validate_hub_download_url(raw: &str) -> Result<reqwest::Url, String> {
     Ok(parsed)
 }
 
-/// 安全なファイル名検証（パストラバーサル・区切り文字・制御文字を拒否）
+/// ホワイトリストを再検証するリダイレクトポリシー付き Model Hub 専用 HTTP クライアントを構築する
+/// （Hugging Face / GitHub Releases の 302 CDN リダイレクトを通しつつ、内部 IP/悪性ホストへの SSRF リダイレクトを遮断）
+pub fn build_hub_http_client() -> reqwest::Client {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error(std::io::Error::other(
+                "[SECURITY_BLOCKED] Too many redirects during Model Hub request.",
+            ));
+        }
+        match validate_hub_download_url(attempt.url().as_str()) {
+            Ok(_) => attempt.follow(),
+            Err(reason) => attempt.error(std::io::Error::other(reason)),
+        }
+    });
+    reqwest::Client::builder()
+        .redirect(policy)
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+/// ダウンロード先ディレクトリの安全性を検証（UNC・親トラバーサル・シンボリックリンク/ジャンクションを拒否）
+pub fn validate_hub_dest_dir(dest_dir: &Path) -> Result<(), String> {
+    let raw = dest_dir.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("[SECURITY_BLOCKED] Destination directory is empty or invalid.".to_string());
+    }
+    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+        return Err(
+            "[SECURITY_BLOCKED] UNC network paths are prohibited for Model Hub downloads."
+                .to_string(),
+        );
+    }
+    for comp in dest_dir.components() {
+        if matches!(comp, std::path::Component::ParentDir) {
+            return Err(
+                "[SECURITY_BLOCKED] Destination directory must not contain '..' path segments."
+                    .to_string(),
+            );
+        }
+    }
+    // 既存ディレクトリまたは既存の直近親ディレクトリがシンボリックリンク/ジャンクションでないことを検証
+    let mut cur: Option<&Path> = Some(dest_dir);
+    while let Some(p) = cur {
+        if p.exists() {
+            if crate::tools::is_symlink_or_junction(p) {
+                return Err(format!(
+                    "[SECURITY_BLOCKED] Symlink or junction destination is prohibited: {}",
+                    p.display()
+                ));
+            }
+            break;
+        }
+        cur = p.parent();
+    }
+    Ok(())
+}
+
+/// 安全なファイル名検証（パストラバーサル・区切り文字・制御文字・非 .gguf 拡張子を拒否）
 pub fn sanitize_hub_filename(raw: &str) -> Result<String, String> {
     let name = raw.trim();
     if name.is_empty()
         || name.len() > 180
+        || name.starts_with('.')
+        || name.starts_with('-')
         || name.contains('/')
         || name.contains('\\')
         || name.contains("..")
         || name.contains(':')
         || name.chars().any(|c| c.is_control())
     {
-        return Err(format!("Unsafe download filename: '{}'", name));
+        return Err(format!("[SECURITY_BLOCKED] Unsafe download filename: '{}'", name));
+    }
+    if !name.to_ascii_lowercase().ends_with(".gguf") {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Model Hub only permits .gguf downloads (got '{}').",
+            name
+        ));
     }
     Ok(name.to_string())
 }
@@ -247,12 +316,26 @@ where
 {
     validate_hub_download_url(url)?;
     let safe_name = sanitize_hub_filename(filename)?;
+    validate_hub_dest_dir(dest_dir)?;
     tokio::fs::create_dir_all(dest_dir)
         .await
         .map_err(|e| format!("Failed to create destination directory: {}", e))?;
+    if crate::tools::is_symlink_or_junction(dest_dir) {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Symlink or junction destination is prohibited: {}",
+            dest_dir.display()
+        ));
+    }
 
     let final_path = dest_dir.join(&safe_name);
     let part_path = dest_dir.join(format!("{}.part", safe_name));
+    if crate::tools::is_symlink_or_junction(&final_path)
+        || crate::tools::is_symlink_or_junction(&part_path)
+    {
+        return Err(
+            "[SECURITY_BLOCKED] Refusing to overwrite a symlink or junction file.".to_string(),
+        );
+    }
 
     let mut existing_len = tokio::fs::metadata(&part_path)
         .await

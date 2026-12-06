@@ -26,6 +26,60 @@ pub struct McpToolInfo {
     pub input_schema: Value,
 }
 
+const BLOCKED_MCP_ENV_KEYS: &[&str] = &[
+    "PATH",
+    "PATHEXT",
+    "COMSPEC",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+    "NODE_OPTIONS",
+    "PYTHONSTARTUP",
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "RUBYOPT",
+    "PERL5OPT",
+    "BASH_ENV",
+    "ENV",
+    "PROMPT_COMMAND",
+    "IFS",
+    "ZDOTDIR",
+    "RUSTC_WRAPPER",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+];
+
+pub fn validate_mcp_env(env: &std::collections::HashMap<String, String>) -> Result<(), String> {
+    if env.len() > 64 {
+        return Err("[SECURITY_BLOCKED] MCP server env exceeds 64 entries.".to_string());
+    }
+    for (k, v) in env {
+        let key = k.trim();
+        if key.is_empty()
+            || key.contains('=')
+            || key.chars().any(|c| c.is_control() || c == '\0')
+        {
+            return Err(format!("[SECURITY_BLOCKED] Invalid MCP env key '{}'.", key));
+        }
+        let upper = key.to_ascii_uppercase();
+        if BLOCKED_MCP_ENV_KEYS.contains(&upper.as_str()) {
+            return Err(format!(
+                "[SECURITY_BLOCKED] Dangerous loader/shell env var '{}' is prohibited in MCP config.",
+                key
+            ));
+        }
+        if v.contains('\0') {
+            return Err(format!(
+                "[SECURITY_BLOCKED] MCP env value for '{}' contains NUL byte.",
+                key
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn validate_mcp_server_config(cfg: &McpServerConfig) -> Result<(), String> {
     if !cfg.enabled {
         return Err(format!("MCP server '{}' is disabled.", cfg.name));
@@ -39,6 +93,7 @@ fn validate_mcp_server_config(cfg: &McpServerConfig) -> Result<(), String> {
             return Err("MCP server args contain forbidden control characters.".to_string());
         }
     }
+    validate_mcp_env(&cfg.env)?;
     Ok(())
 }
 
@@ -165,8 +220,17 @@ where
     res
 }
 
-/// MCP サーバーから公開ツール一覧 (`tools/list`) を取得する
-pub async fn list_mcp_server_tools(cfg: &McpServerConfig) -> Result<Vec<McpToolInfo>, String> {
+/// MCP サーバーから公開ツール一覧 (`tools/list`) を取得する（PermissionLevel::Off ではプロセス起動自体を拒否）
+pub async fn list_mcp_server_tools(
+    cfg: &McpServerConfig,
+    permission: PermissionLevel,
+) -> Result<Vec<McpToolInfo>, String> {
+    if permission == PermissionLevel::Off {
+        return Err(
+            "[PERMISSION_DENIED] MCP server inspection is disabled while command permission is 'Off'."
+                .to_string(),
+        );
+    }
     let result = run_mcp_stdio_session(cfg, |mut stdin, mut reader| async move {
         let req = json!({
             "jsonrpc": "2.0",
@@ -316,7 +380,14 @@ mod tests {
             enabled: true,
         };
 
-        let tools = list_mcp_server_tools(&cfg).await.unwrap();
+        // PermissionLevel::Off は tools/list も tools/call も必ず拒否される
+        assert!(list_mcp_server_tools(&cfg, PermissionLevel::Off)
+            .await
+            .is_err());
+
+        let tools = list_mcp_server_tools(&cfg, PermissionLevel::AutoReview)
+            .await
+            .unwrap();
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].name, "echo_note");
 

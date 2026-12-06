@@ -1251,7 +1251,7 @@ pub async fn compact_session(
 
 #[tauri::command]
 pub async fn inspect_gguf(
-    state: tauri::State<'_, SharedState>,
+    _state: tauri::State<'_, SharedState>,
     target: String,
     requested_ctx: Option<u32>,
     kv_cache_type: Option<String>,
@@ -1261,12 +1261,9 @@ pub async fn inspect_gguf(
     if trimmed.is_empty() {
         return Err("Specify a local .gguf file path or Hugging Face GGUF URL.".to_string());
     }
-    let client = {
-        let guard = state.lock().await;
-        guard.http_client.clone()
-    };
 
     let metadata = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let client = crate::hub::build_hub_http_client();
         crate::gguf::inspect_remote_gguf(&client, &trimmed).await?
     } else {
         let path_buf = std::path::PathBuf::from(&trimmed);
@@ -1301,7 +1298,7 @@ pub async fn get_hub_catalog() -> Vec<crate::hub::HubCatalogItem> {
 #[allow(clippy::too_many_arguments)]
 pub async fn download_hub_model(
     app: tauri::AppHandle,
-    state: tauri::State<'_, SharedState>,
+    _state: tauri::State<'_, SharedState>,
     downloads: tauri::State<'_, crate::hub::SharedDownloads>,
     id: String,
     url: String,
@@ -1313,10 +1310,7 @@ pub async fn download_hub_model(
         let mut mgr = downloads.lock().await;
         mgr.register(&id)?
     };
-    let client = {
-        let guard = state.lock().await;
-        guard.http_client.clone()
-    };
+    let client = crate::hub::build_hub_http_client();
 
     let target_dir = if let Some(dir) = dest_dir.filter(|d| !d.trim().is_empty()) {
         std::path::PathBuf::from(dir.trim())
@@ -1390,17 +1384,18 @@ pub async fn mcp_list_tools(
     state: tauri::State<'_, SharedState>,
     server_id: String,
 ) -> Result<Vec<crate::mcp::McpToolInfo>, String> {
-    let srv = {
+    let (srv, permission) = {
         let guard = state.lock().await;
-        guard
+        let found = guard
             .config
             .mcp_servers
             .iter()
             .find(|s| s.id == server_id)
             .cloned()
-            .ok_or_else(|| format!("MCP server not found: {}", server_id))?
+            .ok_or_else(|| format!("MCP server not found: {}", server_id))?;
+        (found, guard.config.permission_level)
     };
-    crate::mcp::list_mcp_server_tools(&srv).await
+    crate::mcp::list_mcp_server_tools(&srv, permission).await
 }
 
 #[tauri::command]

@@ -689,19 +689,33 @@ impl ServerManager {
         }
         if !main_already_healthy {
             if cfg.router_mode {
-                if !Path::new(cfg.models_dir.trim()).is_dir() {
+                let models_dir = Path::new(cfg.models_dir.trim());
+                if crate::tools::is_symlink_or_junction(models_dir) {
+                    return Err(format!(
+                        "[SECURITY_BLOCKED] シンボリックリンク/ジャンクションのモデルフォルダは使用できません: {}",
+                        cfg.models_dir.trim()
+                    ));
+                }
+                if !models_dir.is_dir() {
                     return Err(format!(
                         "ルーターモードの GGUF モデルフォルダが見つかりません: {}",
                         cfg.models_dir.trim()
                     ));
                 }
-                if !cfg.models_preset_path.trim().is_empty()
-                    && !Path::new(cfg.models_preset_path.trim()).is_file()
-                {
-                    return Err(format!(
-                        "プリセット INI ファイルが見つかりません: {}",
-                        cfg.models_preset_path.trim()
-                    ));
+                if !cfg.models_preset_path.trim().is_empty() {
+                    let preset_path = Path::new(cfg.models_preset_path.trim());
+                    if crate::tools::is_symlink_or_junction(preset_path) {
+                        return Err(format!(
+                            "[SECURITY_BLOCKED] シンボリックリンク/ジャンクションのプリセットファイルは使用できません: {}",
+                            cfg.models_preset_path.trim()
+                        ));
+                    }
+                    if !preset_path.is_file() {
+                        return Err(format!(
+                            "プリセット INI ファイルが見つかりません: {}",
+                            cfg.models_preset_path.trim()
+                        ));
+                    }
                 }
             } else {
                 if !Path::new(cfg.model_path.trim()).is_file() {

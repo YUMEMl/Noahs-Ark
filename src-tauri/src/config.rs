@@ -683,8 +683,12 @@ impl ServerLaunchConfig {
             if dir_trimmed.is_empty() {
                 return Err("ルーターモード時は GGUF モデルフォルダ (--models-dir) を指定してください".to_string());
             }
-            if dir_trimmed.starts_with('-') || dir_trimmed.chars().any(|c| c.is_control()) {
-                return Err("modelsDir に不正な文字または先頭ハイフンは指定できません".to_string());
+            if dir_trimmed.starts_with('-')
+                || dir_trimmed.starts_with("\\\\")
+                || dir_trimmed.starts_with("//")
+                || dir_trimmed.chars().any(|c| c.is_control())
+            {
+                return Err("modelsDir に不正な文字・UNC パス・先頭ハイフンは指定できません".to_string());
             }
             if self.models_max == 0 || self.models_max > 16 {
                 return Err("modelsMax は 1〜16 の範囲で指定してください".to_string());
@@ -692,9 +696,11 @@ impl ServerLaunchConfig {
             let preset_trimmed = self.models_preset_path.trim();
             if !preset_trimmed.is_empty()
                 && (preset_trimmed.starts_with('-')
+                    || preset_trimmed.starts_with("\\\\")
+                    || preset_trimmed.starts_with("//")
                     || preset_trimmed.chars().any(|c| c.is_control()))
             {
-                return Err("modelsPresetPath に不正な文字は指定できません".to_string());
+                return Err("modelsPresetPath に不正な文字または UNC パスは指定できません".to_string());
             }
         } else {
             let model_trimmed = self.model_path.trim();
@@ -1143,6 +1149,14 @@ impl AppConfig {
                 prof.api_key = crate::secret::redacted_profile_sentinel(&prof.id);
             }
         }
+        for srv in &mut out.mcp_servers {
+            let sid = srv.id.clone();
+            for (k, v) in &mut srv.env {
+                if !v.trim().is_empty() {
+                    *v = crate::secret::redacted_mcp_env_sentinel(&sid, k);
+                }
+            }
+        }
         out
     }
 
@@ -1162,21 +1176,31 @@ impl AppConfig {
         input.trim().to_string()
     }
 
-    /// SQLite 保存用に API キーを OS DPAPI で保護したクローンを生成
+    /// SQLite 保存用に API キーおよび MCP 環境変数シークレットを OS DPAPI で保護したクローンを生成
     pub fn protected_for_storage(&self) -> Self {
         let mut out = self.clone();
         out.api_key = crate::secret::protect_secret_for_storage(&out.api_key);
         for prof in &mut out.profiles {
             prof.api_key = crate::secret::protect_secret_for_storage(&prof.api_key);
         }
+        for srv in &mut out.mcp_servers {
+            for v in srv.env.values_mut() {
+                *v = crate::secret::protect_secret_for_storage(v);
+            }
+        }
         out
     }
 
-    /// SQLite ロード後に DPAPI 暗号化済み API キーをメモリ内復号
+    /// SQLite ロード後に DPAPI 暗号化済み API キー・MCP 環境変数をメモリ内復号
     pub fn unprotected_from_storage(mut self) -> Self {
         self.api_key = crate::secret::unprotect_secret_from_storage(&self.api_key);
         for prof in &mut self.profiles {
             prof.api_key = crate::secret::unprotect_secret_from_storage(&prof.api_key);
+        }
+        for srv in &mut self.mcp_servers {
+            for v in srv.env.values_mut() {
+                *v = crate::secret::unprotect_secret_from_storage(v);
+            }
         }
         self
     }

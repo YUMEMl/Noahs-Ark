@@ -6,11 +6,15 @@
 //! - `POST /stt`    : `{"wavPath":"..."}` → ローカル `whisper-cli` を安全呼び出しして日本語/英語文字起こし JSON を返却
 
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
+
+const MAX_VOICE_BODY_BYTES: usize = 1024 * 1024; // 1 MB
+const MAX_TTS_CHARS: usize = 2000;
+const MAX_VOICE_CONNS: usize = 16;
 
 #[derive(Debug, Clone)]
 pub struct VoiceConfig {
@@ -18,6 +22,8 @@ pub struct VoiceConfig {
     pub voicevox_url: String,
     pub whisper_bin: Option<String>,
     pub whisper_model: Option<String>,
+    pub allowed_audio_dir: PathBuf,
+    pub auth_token: Option<String>,
 }
 
 impl Default for VoiceConfig {
@@ -27,8 +33,103 @@ impl Default for VoiceConfig {
             voicevox_url: "http://127.0.0.1:50021".to_string(),
             whisper_bin: std::env::var("NOAHS_ARK_WHISPER_BIN").ok(),
             whisper_model: std::env::var("NOAHS_ARK_WHISPER_MODEL").ok(),
+            allowed_audio_dir: std::env::var("NOAHS_ARK_AUDIO_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| std::env::temp_dir()),
+            auth_token: std::env::var("NOAHS_ARK_VOICE_TOKEN").ok(),
         }
     }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= usize::from(x ^ y);
+    }
+    diff == 0
+}
+
+pub fn is_loopback_bind(bind_addr: &str) -> bool {
+    let trimmed = bind_addr.trim();
+    if let Ok(sock) = trimmed.parse::<std::net::SocketAddr>() {
+        return sock.ip().is_loopback();
+    }
+    let host = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        trimmed.rsplit_once(':').map(|(h, _)| h).unwrap_or(trimmed)
+    };
+    matches!(
+        host.trim().to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1"
+    )
+}
+
+pub fn validate_voice_config(cfg: &VoiceConfig) -> Result<(), String> {
+    let has_token = cfg
+        .auth_token
+        .as_deref()
+        .map(str::trim)
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    if !is_loopback_bind(&cfg.bind_addr) && !has_token {
+        return Err(
+            "[SECURITY_BLOCKED] Non-loopback --bind address requires --auth-token.".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn is_symlink_or_reparse(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `/stt` の入力 WAV パスを許可ディレクトリ配下の通常 `.wav` ファイルへ厳格制限する
+pub fn validate_stt_wav_path(raw: &str, allowed_dir: &Path) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.starts_with("\\\\")
+        || trimmed.starts_with("//")
+        || trimmed.chars().any(|c| c.is_control() || c == '\0')
+    {
+        return Err("[SECURITY_BLOCKED] Invalid wavPath format.".to_string());
+    }
+    if !trimmed.to_ascii_lowercase().ends_with(".wav") {
+        return Err("[SECURITY_BLOCKED] Only .wav audio files are permitted for STT.".to_string());
+    }
+    let path = Path::new(trimmed);
+    if is_symlink_or_reparse(path) {
+        return Err("[SECURITY_BLOCKED] Symlink or junction wavPath is prohibited.".to_string());
+    }
+    let canon_dir = std::fs::canonicalize(allowed_dir)
+        .map_err(|e| format!("Allowed audio directory unavailable: {}", e))?;
+    let canon_file = std::fs::canonicalize(path)
+        .map_err(|e| format!("WAV file not found or unreadable: {}", e))?;
+    if !canon_file.starts_with(&canon_dir) {
+        return Err(
+            "[SECURITY_BLOCKED] wavPath must reside inside the configured allowed audio directory."
+                .to_string(),
+        );
+    }
+    if !canon_file.is_file() {
+        return Err("wavPath must point to a regular file.".to_string());
+    }
+    Ok(canon_file)
 }
 
 /// VOICEVOX ローカル API (`audio_query` → `synthesis`) で完全オフライン日本語 WAV 音声を合成
@@ -41,6 +142,12 @@ pub async fn synthesize_voicevox_wav(
     let clean = text.trim();
     if clean.is_empty() {
         return Err("TTS text must not be empty.".to_string());
+    }
+    if clean.chars().count() > MAX_TTS_CHARS {
+        return Err(format!(
+            "[SECURITY_BLOCKED] TTS text exceeds {} character limit.",
+            MAX_TTS_CHARS
+        ));
     }
     let base = voicevox_url.trim_end_matches('/');
     let query_resp = client
@@ -79,18 +186,18 @@ pub async fn transcribe_with_whisper_cli(
     whisper_bin: &str,
     whisper_model: &str,
     wav_path: &str,
+    allowed_dir: &Path,
     language: &str,
 ) -> Result<String, String> {
-    if !Path::new(wav_path).is_file() {
-        return Err(format!("WAV file not found: {}", wav_path));
-    }
+    let safe_wav = validate_stt_wav_path(wav_path, allowed_dir)?;
+    let safe_wav_str = safe_wav.to_string_lossy().to_string();
     let lang = if matches!(language, "ja" | "en" | "auto") {
         language
     } else {
         "auto"
     };
     let out = Command::new(whisper_bin)
-        .args(["-m", whisper_model, "-f", wav_path, "-l", lang, "-nt"])
+        .args(["-m", whisper_model, "-f", &safe_wav_str, "-l", lang, "-nt"])
         .output()
         .await
         .map_err(|e| format!("Failed spawning whisper-cli: {}", e))?;
@@ -104,16 +211,47 @@ pub async fn transcribe_with_whisper_cli(
 }
 
 async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<VoiceConfig>) {
+    let write_reply = |status: u16, reason: &str, ctype: &str, data: &[u8]| {
+        let mut out = format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            status,
+            reason,
+            ctype,
+            data.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(data);
+        out
+    };
+
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let mut hend = None;
     let mut clen = 0usize;
     loop {
-        let Ok(n) = stream.read(&mut tmp).await else { return };
+        let Ok(Ok(n)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            stream.read(&mut tmp),
+        )
+        .await
+        else {
+            return;
+        };
         if n == 0 {
             break;
         }
         buf.extend_from_slice(&tmp[..n]);
+        if buf.len() > MAX_VOICE_BODY_BYTES + 16_384 {
+            let _ = stream
+                .write_all(&write_reply(
+                    413,
+                    "Payload Too Large",
+                    "application/json",
+                    br#"{"error":"Payload exceeds 1 MB limit"}"#,
+                ))
+                .await;
+            return;
+        }
         if hend.is_none() {
             if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 hend = Some(p + 4);
@@ -123,6 +261,17 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
                             clen = v.trim().parse().unwrap_or(0);
                         }
                     }
+                }
+                if clen > MAX_VOICE_BODY_BYTES {
+                    let _ = stream
+                        .write_all(&write_reply(
+                            413,
+                            "Payload Too Large",
+                            "application/json",
+                            br#"{"error":"Content-Length exceeds 1 MB limit"}"#,
+                        ))
+                        .await;
+                    return;
                 }
             }
         }
@@ -134,22 +283,34 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
     }
     let Some(h) = hend else { return };
     let head = String::from_utf8_lossy(&buf[..h - 4]);
-    let mut parts = head.lines().next().unwrap_or("").split_whitespace();
+    let mut lines = head.lines();
+    let mut parts = lines.next().unwrap_or("").split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let path = parts.next().unwrap_or("/");
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
     let body = &buf[h..buf.len().min(h + clen)];
 
-    let write_reply = |status: u16, ctype: &str, data: &[u8]| {
-        let mut out = format!(
-            "HTTP/1.1 {} OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            status,
-            ctype,
-            data.len()
-        )
-        .into_bytes();
-        out.extend_from_slice(data);
-        out
-    };
+    if let Some(ref expected) = cfg.auth_token {
+        let provided = headers
+            .iter()
+            .find(|(k, _)| k == "authorization" || k == "x-api-key")
+            .map(|(_, v)| v.trim_start_matches("Bearer ").trim())
+            .unwrap_or("");
+        if !constant_time_eq(provided.as_bytes(), expected.trim().as_bytes()) {
+            let _ = stream
+                .write_all(&write_reply(
+                    401,
+                    "Unauthorized",
+                    "application/json",
+                    br#"{"error":"Unauthorized voice sidecar token"}"#,
+                ))
+                .await;
+            return;
+        }
+    }
 
     if method == "GET" && path == "/health" {
         let payload = json!({
@@ -160,7 +321,7 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
         })
         .to_string();
         let _ = stream
-            .write_all(&write_reply(200, "application/json", payload.as_bytes()))
+            .write_all(&write_reply(200, "OK", "application/json", payload.as_bytes()))
             .await;
         return;
     }
@@ -168,7 +329,12 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
     if method == "POST" && path == "/tts" {
         let Ok(v) = serde_json::from_slice::<Value>(body) else {
             let _ = stream
-                .write_all(&write_reply(400, "application/json", br#"{"error":"invalid json"}"#))
+                .write_all(&write_reply(
+                    400,
+                    "Bad Request",
+                    "application/json",
+                    br#"{"error":"invalid json"}"#,
+                ))
                 .await;
             return;
         };
@@ -176,12 +342,16 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
         let speaker = v.get("speaker").and_then(|x| x.as_u64()).unwrap_or(3) as u32;
         match synthesize_voicevox_wav(&client, &cfg.voicevox_url, text, speaker).await {
             Ok(wav) => {
-                let _ = stream.write_all(&write_reply(200, "audio/wav", &wav)).await;
+                let _ = stream
+                    .write_all(&write_reply(200, "OK", "audio/wav", &wav))
+                    .await;
             }
             Err(err) => {
+                let status = if err.contains("[SECURITY_BLOCKED]") { 400 } else { 502 };
+                let reason = if status == 400 { "Bad Request" } else { "Bad Gateway" };
                 let msg = json!({"error": err}).to_string();
                 let _ = stream
-                    .write_all(&write_reply(502, "application/json", msg.as_bytes()))
+                    .write_all(&write_reply(status, reason, "application/json", msg.as_bytes()))
                     .await;
             }
         }
@@ -193,6 +363,7 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
             let _ = stream
                 .write_all(&write_reply(
                     503,
+                    "Service Unavailable",
                     "application/json",
                     br#"{"error":"Configure NOAHS_ARK_WHISPER_BIN and NOAHS_ARK_WHISPER_MODEL"}"#,
                 ))
@@ -201,23 +372,30 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
         };
         let Ok(v) = serde_json::from_slice::<Value>(body) else {
             let _ = stream
-                .write_all(&write_reply(400, "application/json", br#"{"error":"invalid json"}"#))
+                .write_all(&write_reply(
+                    400,
+                    "Bad Request",
+                    "application/json",
+                    br#"{"error":"invalid json"}"#,
+                ))
                 .await;
             return;
         };
         let wav_path = v.get("wavPath").and_then(|x| x.as_str()).unwrap_or("");
         let lang = v.get("language").and_then(|x| x.as_str()).unwrap_or("ja");
-        match transcribe_with_whisper_cli(bin, model, wav_path, lang).await {
+        match transcribe_with_whisper_cli(bin, model, wav_path, &cfg.allowed_audio_dir, lang).await {
             Ok(text) => {
                 let msg = json!({"text": text}).to_string();
                 let _ = stream
-                    .write_all(&write_reply(200, "application/json", msg.as_bytes()))
+                    .write_all(&write_reply(200, "OK", "application/json", msg.as_bytes()))
                     .await;
             }
             Err(err) => {
+                let status = if err.contains("[SECURITY_BLOCKED]") { 403 } else { 500 };
+                let reason = if status == 403 { "Forbidden" } else { "Internal Server Error" };
                 let msg = json!({"error": err}).to_string();
                 let _ = stream
-                    .write_all(&write_reply(500, "application/json", msg.as_bytes()))
+                    .write_all(&write_reply(status, reason, "application/json", msg.as_bytes()))
                     .await;
             }
         }
@@ -227,6 +405,7 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
     let _ = stream
         .write_all(&write_reply(
             404,
+            "Not Found",
             "application/json",
             br#"{"error":"Routes: GET /health, POST /tts, POST /stt"}"#,
         ))
@@ -256,8 +435,21 @@ async fn main() {
                 cfg.whisper_model = Some(args[i + 1].clone());
                 i += 2;
             }
+            "--audio-dir" if i + 1 < args.len() => {
+                cfg.allowed_audio_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--auth-token" if i + 1 < args.len() => {
+                cfg.auth_token = Some(args[i + 1].clone());
+                i += 2;
+            }
             _ => i += 1,
         }
+    }
+
+    if let Err(err) = validate_voice_config(&cfg) {
+        eprintln!("[noahs-ark-voice] config error: {}", err);
+        std::process::exit(1);
     }
 
     let listener = TcpListener::bind(&cfg.bind_addr)
@@ -265,15 +457,22 @@ async fn main() {
         .expect("bind noahs-ark-voice");
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let shared = Arc::new(cfg);
+    let sem = Arc::new(tokio::sync::Semaphore::new(MAX_VOICE_CONNS));
     println!(
-        "[noahs-ark-voice] listening on http://{} (voicevox={})",
-        shared.bind_addr, shared.voicevox_url
+        "[noahs-ark-voice] listening on http://{} (voicevox={}, audio_dir={})",
+        shared.bind_addr,
+        shared.voicevox_url,
+        shared.allowed_audio_dir.display()
     );
     loop {
         if let Ok((sock, _)) = listener.accept().await {
+            let Ok(permit) = Arc::clone(&sem).acquire_owned().await else {
+                break;
+            };
             let c = client.clone();
             let g = Arc::clone(&shared);
             tokio::spawn(async move {
+                let _permit = permit;
                 handle_conn(sock, c, g).await;
             });
         }
@@ -324,5 +523,81 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(wav, b"RIFF_MOCK_WAV_DATA");
+    }
+
+    #[tokio::test]
+    async fn v301_security_voice_blocks_stt_traversal_oversized_tts_and_unauth() {
+        // 1) Non-loopback bind without auth token MUST fail
+        let bad_cfg = VoiceConfig {
+            bind_addr: "0.0.0.0:1242".to_string(),
+            auth_token: None,
+            ..VoiceConfig::default()
+        };
+        assert!(validate_voice_config(&bad_cfg).is_err());
+
+        // 2) STT wavPath confinement
+        let base = std::env::temp_dir().join(format!("noahs_ark_voice_sec_{}", std::process::id()));
+        let allowed_dir = base.join("audio");
+        let outside_dir = base.join("outside");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&allowed_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        let good_wav = allowed_dir.join("clip.wav");
+        let bad_ext = allowed_dir.join("secret.txt");
+        let outside_wav = outside_dir.join("leak.wav");
+        std::fs::write(&good_wav, b"RIFF").unwrap();
+        std::fs::write(&bad_ext, b"secret").unwrap();
+        std::fs::write(&outside_wav, b"RIFF").unwrap();
+
+        assert!(validate_stt_wav_path(good_wav.to_str().unwrap(), &allowed_dir).is_ok());
+        assert!(validate_stt_wav_path(bad_ext.to_str().unwrap(), &allowed_dir).is_err());
+        assert!(validate_stt_wav_path(outside_wav.to_str().unwrap(), &allowed_dir).is_err());
+        assert!(validate_stt_wav_path("-evil.wav", &allowed_dir).is_err());
+        assert!(validate_stt_wav_path(r"\\attacker\share\a.wav", &allowed_dir).is_err());
+        let traversal = allowed_dir.join("..").join("outside").join("leak.wav");
+        assert!(validate_stt_wav_path(traversal.to_str().unwrap(), &allowed_dir).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+
+        // 3) TTS char cap
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let huge = "あ".repeat(MAX_TTS_CHARS + 1);
+        let tts_err = synthesize_voicevox_wav(&client, "http://127.0.0.1:50021", &huge, 3)
+            .await
+            .unwrap_err();
+        assert!(tts_err.contains("[SECURITY_BLOCKED]"));
+
+        // 4) Auth token check on live TCP
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let cfg = Arc::new(VoiceConfig {
+            bind_addr: format!("127.0.0.1:{}", port),
+            auth_token: Some("voice-secret-token".to_string()),
+            ..VoiceConfig::default()
+        });
+        let client_srv = client.clone();
+        let cfg_srv = Arc::clone(&cfg);
+        tokio::spawn(async move {
+            for _ in 0..2 {
+                let (sock, _) = listener.accept().await.unwrap();
+                handle_conn(sock, client_srv.clone(), Arc::clone(&cfg_srv)).await;
+            }
+        });
+
+        let unauth = client
+            .get(format!("http://127.0.0.1:{}/health", port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let authed = client
+            .get(format!("http://127.0.0.1:{}/health", port))
+            .bearer_auth("voice-secret-token")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(authed.status(), reqwest::StatusCode::OK);
     }
 }

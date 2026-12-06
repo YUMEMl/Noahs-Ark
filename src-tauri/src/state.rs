@@ -1469,20 +1469,39 @@ impl AppState {
         }
     }
 
-    /// MCP 外部 stdio サーバー定義を検証・保存する（v3.0.0）
+    /// MCP 外部 stdio サーバー定義を検証・保存する（v3.0.0 / v3.0.1 シークレット保護＆危険環境変数遮断）
     pub fn set_mcp_servers(
         &mut self,
-        servers: Vec<crate::config::McpServerConfig>,
+        mut servers: Vec<crate::config::McpServerConfig>,
     ) -> Result<AppConfig, String> {
         if servers.len() > 24 {
             return Err("MCP servers are limited to 24 entries.".to_string());
         }
-        for srv in &servers {
+        for srv in &mut servers {
             if srv.id.trim().is_empty() || srv.name.trim().is_empty() {
                 return Err("MCP server id and name must not be empty.".to_string());
             }
             if srv.command.trim().is_empty() || srv.command.chars().any(|c| c.is_control()) {
                 return Err(format!("Invalid MCP server command for '{}'", srv.name));
+            }
+            crate::mcp::validate_mcp_env(&srv.env)?;
+            // UI からマスクセンチネルがそのまま返送された場合は既存の保存済みシークレット値を維持する
+            for (k, v) in &mut srv.env {
+                if let Some((orig_sid, orig_key)) =
+                    crate::secret::parse_redacted_mcp_env_sentinel(v)
+                {
+                    let preserved = self
+                        .config
+                        .mcp_servers
+                        .iter()
+                        .find(|old| old.id == orig_sid)
+                        .and_then(|old| old.env.get(orig_key))
+                        .cloned()
+                        .unwrap_or_default();
+                    *v = preserved;
+                } else {
+                    let _ = k;
+                }
             }
         }
         self.config.mcp_servers = servers;

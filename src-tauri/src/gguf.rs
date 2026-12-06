@@ -375,6 +375,23 @@ pub fn parse_gguf_header_bytes(bytes: &[u8], total_file_size: u64) -> Result<Ggu
 
 /// ローカル GGUF ファイルの先頭 512 KB のみ読み取ってメタデータを抽出する
 pub fn inspect_local_gguf(path: &Path) -> Result<GgufMetadata, String> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err("[SECURITY_BLOCKED] Invalid local GGUF path.".to_string());
+    }
+    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+        return Err("[SECURITY_BLOCKED] UNC paths are prohibited for GGUF inspection.".to_string());
+    }
+    if !trimmed.to_ascii_lowercase().ends_with(".gguf") {
+        return Err("[SECURITY_BLOCKED] Only .gguf files can be inspected.".to_string());
+    }
+    if crate::tools::is_symlink_or_junction(path) {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Symlink or junction GGUF target is prohibited: {}",
+            path.display()
+        ));
+    }
     let meta = std::fs::metadata(path)
         .map_err(|e| format!("Failed to stat GGUF file '{}': {}", path.display(), e))?;
     let total_size = meta.len();
