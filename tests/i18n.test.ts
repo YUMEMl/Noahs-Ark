@@ -18,7 +18,7 @@ function collectTsxFiles(dir: string): string[] {
 
 describe("i18n helpers and EN/JA parity", () => {
   test("resolveLanguage and tr switch cleanly between Japanese and English", () => {
-    expect(APP_VERSION).toBe("2.11.0");
+    expect(APP_VERSION).toBe("2.11.1");
     expect(resolveLanguage(undefined)).toBe("ja");
     expect(resolveLanguage("ja")).toBe("ja");
     expect(resolveLanguage("en")).toBe("en");

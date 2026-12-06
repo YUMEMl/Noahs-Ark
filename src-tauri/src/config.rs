@@ -1170,6 +1170,13 @@ pub struct FileCheckpoint {
     pub created_at: String,
 }
 
+impl FileCheckpoint {
+    /// 復元可能かどうか（新規作成ファイルまたは 512KB 以下の UTF-8 テキストスナップショット取得済み）
+    pub fn can_revert(&self) -> bool {
+        !self.existed_before || self.previous_content.is_some()
+    }
+}
+
 /// エージェントツール実行記録（Bionic / Claude Code ツールカード表示用）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

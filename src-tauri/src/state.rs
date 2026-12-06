@@ -38,6 +38,7 @@ pub struct AppState {
     pub detected_server_ctx: Option<u32>,
     pub http_client: reqwest::Client,
     checkpoints: HashMap<String, FileCheckpoint>,
+    compacting_sessions: HashSet<String>,
     db: Option<Database>,
     db_path: Option<PathBuf>,
 }
@@ -134,6 +135,7 @@ impl AppState {
                 detected_server_ctx: None,
                 http_client,
                 checkpoints: HashMap::new(),
+                compacting_sessions: HashSet::new(),
                 db: Some(database),
                 db_path,
             };
@@ -171,6 +173,7 @@ impl AppState {
             detected_server_ctx: None,
             http_client,
             checkpoints: HashMap::new(),
+            compacting_sessions: HashSet::new(),
             db: None,
             db_path: None,
         };
@@ -226,7 +229,11 @@ impl AppState {
         let session = Session {
             id: id.clone(),
             title: if temporary {
-                "一時チャット".to_string()
+                if self.config.ui.language == "en" {
+                    "Temporary Chat".to_string()
+                } else {
+                    "一時チャット".to_string()
+                }
             } else {
                 "New Chat".to_string()
             },
@@ -552,10 +559,14 @@ impl AppState {
     }
 
     pub fn clear_session_messages(&mut self, session_id: &str) -> Result<Session, String> {
+        if self.compacting_sessions.contains(session_id) {
+            return Err("Cannot clear messages while context compaction is running.".to_string());
+        }
         self.active_stream_ids.remove(session_id);
         if let Some((_, tx)) = self.abort_senders.remove(session_id) {
             let _ = tx.send(());
         }
+        let is_en = self.config.ui.language == "en";
         let session = self
             .sessions
             .get_mut(session_id)
@@ -565,7 +576,11 @@ impl AppState {
         session.nodes.clear();
         session.active_leaf_id = None;
         session.title = if session.temporary {
-            "一時チャット".to_string()
+            if is_en {
+                "Temporary Chat".to_string()
+            } else {
+                "一時チャット".to_string()
+            }
         } else {
             "New Chat".to_string()
         };
@@ -580,6 +595,9 @@ impl AppState {
         session_id: &str,
         message_id: &str,
     ) -> Result<Session, String> {
+        if self.compacting_sessions.contains(session_id) {
+            return Err("Cannot delete message while context compaction is running.".to_string());
+        }
         let session = self
             .sessions
             .get_mut(session_id)
@@ -938,6 +956,9 @@ impl AppState {
         content: String,
         images: Vec<ImageAttachment>,
     ) -> Result<TurnPreparation, String> {
+        if self.compacting_sessions.contains(session_id) {
+            return Err("Cannot send message while context compaction is running.".to_string());
+        }
         if images.len() > MAX_IMAGE_PAYLOADS_PER_MESSAGE {
             return Err(format!(
                 "Maximum {} image frames per message",
@@ -1017,6 +1038,9 @@ impl AppState {
         message_id: &str,
         new_content: String,
     ) -> Result<TurnPreparation, String> {
+        if self.compacting_sessions.contains(session_id) {
+            return Err("Cannot edit message while context compaction is running.".to_string());
+        }
         if new_content.len() > MAX_MESSAGE_CONTENT_BYTES {
             return Err("メッセージ本文が上限 (2MB) を超えています".to_string());
         }
@@ -1083,6 +1107,9 @@ impl AppState {
 
     /// ツリー非破壊再生成：直前の assistant を削除せず、同じ user 親の下に新しい兄弟 assistant ブランチを作成する
     pub fn begin_regenerate(&mut self, session_id: &str) -> Result<TurnPreparation, String> {
+        if self.compacting_sessions.contains(session_id) {
+            return Err("Cannot regenerate while context compaction is running.".to_string());
+        }
         let user_parent_id = {
             let session = self
                 .sessions
@@ -1453,7 +1480,11 @@ impl AppState {
             return Err(format!("Checkpoint not found: {}", checkpoint_id));
         };
 
-        let msg = crate::tools::revert_workspace_checkpoint(&cp, &self.config.workspace_dir)?;
+        let msg = crate::tools::revert_workspace_checkpoint(
+            &cp,
+            &self.config.workspace_dir,
+            self.config.permission_level,
+        )?;
 
         if let Some(ref db) = self.db {
             db.mark_file_checkpoint_reverted(checkpoint_id)?;
@@ -1485,12 +1516,15 @@ impl AppState {
         Ok(msg)
     }
 
-    /// コンテキスト圧縮対象の古いターン列と実行パラメータを安全に抽出する
-    pub fn prepare_compaction(
-        &self,
+    /// コンテキスト圧縮を開始し、排他ロック＋楽観的並行性スナップショットを安全に取得する
+    pub fn begin_compaction(
+        &mut self,
         session_id: &str,
         keep_recent: usize,
     ) -> Result<CompactionPreparation, String> {
+        if self.compacting_sessions.contains(session_id) {
+            return Err("Context compaction is already in progress for this session.".to_string());
+        }
         let session = self
             .sessions
             .get(session_id)
@@ -1512,7 +1546,7 @@ impl AppState {
         while split_idx > 1 && session.messages[split_idx].role != "user" {
             split_idx -= 1;
         }
-        if split_idx < 2 {
+        if split_idx < 2 || session.messages[split_idx].role != "user" {
             return Err("Not enough earlier turns to compact cleanly.".to_string());
         }
 
@@ -1522,16 +1556,34 @@ impl AppState {
         } else {
             session.model.clone()
         };
+        let effective_ctx_size = session
+            .params
+            .context_limit
+            .or(self.detected_server_ctx)
+            .unwrap_or(self.config.server.ctx_size)
+            .max(512);
+        let expected_leaf_id = session.active_leaf_id.clone();
+        let expected_msg_count = session.messages.len();
+
+        self.compacting_sessions.insert(session_id.to_string());
 
         Ok(CompactionPreparation {
             api_url: self.config.api_url.clone(),
             api_key: self.config.api_key.clone(),
             model,
             language: self.config.ui.language.clone(),
+            effective_ctx_size,
             older_messages: older,
             split_idx,
+            expected_leaf_id,
+            expected_msg_count,
             http_client: self.http_client.clone(),
         })
+    }
+
+    /// 圧縮が失敗・中断された際に排他ロックを確実に解放する
+    pub fn abort_compaction(&mut self, session_id: &str) {
+        self.compacting_sessions.remove(session_id);
     }
 
     /// 要約済みコンテキスト＋直近ターンでセッションのアクティブ履歴をクリーンに置き換える
@@ -1540,7 +1592,11 @@ impl AppState {
         session_id: &str,
         summary_text: String,
         split_idx: usize,
+        expected_leaf_id: Option<&str>,
+        expected_msg_count: usize,
     ) -> Result<Session, String> {
+        self.compacting_sessions.remove(session_id);
+
         let clean_summary = summary_text.trim().to_string();
         if clean_summary.is_empty() {
             return Err("Compaction summary was empty.".to_string());
@@ -1553,7 +1609,12 @@ impl AppState {
         if session.is_streaming {
             return Err("Cannot apply compaction while streaming is active.".to_string());
         }
-        if split_idx == 0 || split_idx >= session.messages.len() {
+        if session.active_leaf_id.as_deref() != expected_leaf_id
+            || session.messages.len() != expected_msg_count
+            || split_idx == 0
+            || split_idx >= session.messages.len()
+            || session.messages[split_idx].role != "user"
+        {
             return Err("Conversation changed during compaction; please retry.".to_string());
         }
 
@@ -1639,8 +1700,11 @@ pub struct CompactionPreparation {
     pub api_key: String,
     pub model: String,
     pub language: String,
+    pub effective_ctx_size: u32,
     pub older_messages: Vec<ChatMessage>,
     pub split_idx: usize,
+    pub expected_leaf_id: Option<String>,
+    pub expected_msg_count: usize,
     pub http_client: reqwest::Client,
 }
 
@@ -2392,10 +2456,16 @@ mod tests {
         );
 
         // Compact keeping 2 recent messages (1 full user+assistant turn)
-        let prep = state.prepare_compaction(&sid, 2).unwrap();
+        let prep = state.begin_compaction(&sid, 2).unwrap();
         assert_eq!(prep.older_messages.len(), 4);
         let compacted = state
-            .apply_compacted_history(&sid, "- Summary bullet 1".to_string(), prep.split_idx)
+            .apply_compacted_history(
+                &sid,
+                "- Summary bullet 1".to_string(),
+                prep.split_idx,
+                prep.expected_leaf_id.as_deref(),
+                prep.expected_msg_count,
+            )
             .unwrap();
         assert_eq!(compacted.messages.len(), 4); // summary user + ack assistant + Q3 + A3
         assert_eq!(compacted.messages[0].role, "user");

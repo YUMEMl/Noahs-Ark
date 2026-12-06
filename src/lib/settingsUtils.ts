@@ -1,6 +1,8 @@
+import type { LanguageMode } from "../types/llm";
+
 /**
- * Utilities for v2.7.0 Settings navigation history, server log request masking,
- * and background completion notifications.
+ * Utilities for Settings navigation history, server log request masking,
+ * Claude Code / Anthropic bridge snippet escaping, and background completion notifications.
  */
 
 export interface SettingsHistoryState<T extends string> {
@@ -63,6 +65,7 @@ export function maskServerLogLine(line: string): string {
 export function notifyTurnCompletedIfBackground(
   enabled: boolean | undefined,
   sessionTitle: string,
+  lang: LanguageMode = "ja",
 ): boolean {
   if (!enabled || typeof document === "undefined") return false;
   const isBackground =
@@ -70,10 +73,16 @@ export function notifyTurnCompletedIfBackground(
     (typeof document.hasFocus === "function" && !document.hasFocus());
   if (!isBackground) return false;
 
-  const title = "LLM Desktop — 応答完了";
-  const body = sessionTitle.trim()
-    ? `「${sessionTitle.trim()}」の応答が完了しました`
-    : "応答が完了しました";
+  const trimmedTitle = sessionTitle.trim();
+  const title =
+    lang === "en" ? "Noah's Ark — Response complete" : "Noah's Ark — 応答完了";
+  const body = trimmedTitle
+    ? lang === "en"
+      ? `"${trimmedTitle}" finished responding`
+      : `「${trimmedTitle}」の応答が完了しました`
+    : lang === "en"
+      ? "Response complete"
+      : "応答が完了しました";
 
   if (typeof window !== "undefined" && "Notification" in window) {
     const Notif = window.Notification;
@@ -121,4 +130,114 @@ export function formatCompactCtx(n: number): string {
     return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}K`;
   }
   return String(n);
+}
+
+export interface ClaudeCodeBridgeSnippets {
+  baseUrl: string;
+  model: string;
+  powershell: string;
+  bash: string;
+}
+
+function stripControlChars(raw: string): string {
+  return raw.replace(/[\r\n\0]+/g, "").trim();
+}
+
+/**
+ * Escapes a string as a single-quoted PowerShell literal ('...').
+ * Single-quoted strings never interpolate $, `, ", or $(...).
+ * Unicode curly single quotes (\u2018-\u201B) are normalized to ASCII '
+ * because Windows PowerShell 5.1 treats them as single-quote delimiters.
+ */
+export function escapePowerShellSingleQuoted(raw: string): string {
+  const clean = stripControlChars(raw).replace(/[\u2018\u2019\u201a\u201b]/g, "'");
+  return `'${clean.replace(/'/g, "''")}'`;
+}
+
+/**
+ * Escapes a string as a single-quoted POSIX / Bash / Zsh literal ('...').
+ */
+export function escapePosixSingleQuoted(raw: string): string {
+  const clean = stripControlChars(raw);
+  return `'${clean.replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * Normalizes wildcard bind addresses (0.0.0.0, ::, [::]) to loopback client
+ * addresses (127.0.0.1, [::1]) so local agents like Claude Code can connect.
+ */
+export function normalizeBridgeBaseUrl(
+  serverUrl: string | null | undefined,
+  host: string | null | undefined,
+  port: number | null | undefined,
+): string {
+  const safePort =
+    typeof port === "number" && Number.isInteger(port) && port >= 1 && port <= 65535
+      ? port
+      : 1235;
+  const rawUrl = stripControlChars(serverUrl ?? "");
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.hostname === "0.0.0.0") {
+        parsed.hostname = "127.0.0.1";
+      } else if (parsed.hostname === "[::]" || parsed.hostname === "::") {
+        parsed.hostname = "[::1]";
+      }
+      return parsed.toString().replace(/\/+$/, "");
+    } catch {
+      return rawUrl.replace(/\/+$/, "");
+    }
+  }
+  const rawHost = stripControlChars(host ?? "") || "127.0.0.1";
+  let clientHost: string;
+  if (rawHost === "0.0.0.0") {
+    clientHost = "127.0.0.1";
+  } else if (rawHost === "::" || rawHost === "[::]") {
+    clientHost = "[::1]";
+  } else if (rawHost.includes(":") && !rawHost.startsWith("[")) {
+    clientHost = `[${rawHost}]`;
+  } else {
+    clientHost = rawHost;
+  }
+  return `http://${clientHost}:${safePort}`;
+}
+
+export function buildClaudeCodeBridgeSnippets(opts: {
+  serverUrl?: string | null;
+  host?: string | null;
+  port?: number | null;
+  model?: string | null;
+}): ClaudeCodeBridgeSnippets {
+  const baseUrl = normalizeBridgeBaseUrl(opts.serverUrl, opts.host, opts.port);
+  const model = stripControlChars(opts.model ?? "") || "noahs-ark-9b";
+  const powershell = [
+    `$env:ANTHROPIC_BASE_URL=${escapePowerShellSingleQuoted(baseUrl)}`,
+    `$env:ANTHROPIC_AUTH_TOKEN='local'`,
+    `$env:ANTHROPIC_MODEL=${escapePowerShellSingleQuoted(model)}`,
+    "claude",
+  ].join("\n");
+  const bash = [
+    `export ANTHROPIC_BASE_URL=${escapePosixSingleQuoted(baseUrl)}`,
+    `export ANTHROPIC_AUTH_TOKEN='local'`,
+    `export ANTHROPIC_MODEL=${escapePosixSingleQuoted(model)}`,
+    "claude",
+  ].join("\n");
+  return { baseUrl, model, powershell, bash };
+}
+
+export function shouldAutoCompactBeforeSend(params: {
+  autoCompactEnabled: boolean | undefined;
+  compacting: boolean;
+  connectionStatus: "idle" | "connected" | "error";
+  messageCount: number;
+  estimatedTokens: number;
+  ctxLimit: number;
+}): boolean {
+  if (!params.autoCompactEnabled) return false;
+  if (params.compacting) return false;
+  if (params.connectionStatus === "error") return false;
+  if (params.messageCount < 6) return false;
+  if (!Number.isFinite(params.ctxLimit) || params.ctxLimit <= 0) return false;
+  return params.estimatedTokens >= Math.floor(params.ctxLimit * 0.78);
 }

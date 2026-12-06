@@ -427,6 +427,7 @@ export function InputBar({ centered = false }: InputBarProps) {
     : [];
 
   const executeSlashItem = (item: (typeof slashItems)[number]) => {
+    if (compacting) return;
     setText("");
     setSlashIndex(0);
     setHistoryCursor(null);
@@ -667,6 +668,7 @@ export function InputBar({ centered = false }: InputBarProps) {
             file.size,
             currentCount,
             currentTotalBytes,
+            lang,
           );
           if (err) {
             setAttachError(err);
@@ -695,6 +697,7 @@ export function InputBar({ centered = false }: InputBarProps) {
           file.size,
           currentTotalBytes,
           currentCount,
+          lang,
         );
         if (err) {
           setAttachError(err);
@@ -768,7 +771,12 @@ export function InputBar({ centered = false }: InputBarProps) {
     const composed = composePromptWithAttachments(text, attachments);
     const videoFrames = attachments.flatMap((a) => a.frames ?? []);
     const allImages = [...images, ...videoFrames];
-    if ((!composed && allImages.length === 0) || isStreaming || attachProcessing) {
+    if (
+      (!composed && allImages.length === 0) ||
+      isStreaming ||
+      compacting ||
+      attachProcessing
+    ) {
       return;
     }
     sendingRef.current = true;
@@ -901,6 +909,7 @@ export function InputBar({ centered = false }: InputBarProps) {
 
   const canSend = Boolean(
     !attachProcessing &&
+      !compacting &&
       (text.trim() || attachments.length > 0 || images.length > 0),
   );
 
@@ -1193,12 +1202,16 @@ export function InputBar({ centered = false }: InputBarProps) {
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             rows={2}
-            placeholder={tr(
-              resolveLanguage(config?.ui.language),
-              "メッセージを入力...",
-              "Send a message...",
-            )}
-            disabled={isStreaming}
+            placeholder={
+              compacting
+                ? tr(
+                    lang,
+                    "過去の会話を要約して圧縮中...",
+                    "Compacting conversation context...",
+                  )
+                : tr(lang, "メッセージを入力...", "Send a message...")
+            }
+            disabled={isStreaming || compacting}
             className={`max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-sm leading-relaxed outline-none disabled:opacity-50 ${
               isLight
                 ? "text-zinc-900 placeholder-zinc-400"
@@ -1217,7 +1230,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     setPermMenuOpen(false);
                     setPlusMenuOpen((o) => !o);
                   }}
-                  disabled={isStreaming || attachProcessing}
+                  disabled={isStreaming || compacting || attachProcessing}
                   className={iconBtnCls}
                   title={tr(lang, "添付・モード切替", "Attach & Modes")}
                   aria-label={tr(
@@ -1617,7 +1630,7 @@ export function InputBar({ centered = false }: InputBarProps) {
               <button
                 type="button"
                 onClick={toggleVoiceInput}
-                disabled={isStreaming}
+                disabled={isStreaming || compacting}
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors duration-100 disabled:opacity-35 ${
                   listening
                     ? "bg-rose-500/15 text-rose-400"

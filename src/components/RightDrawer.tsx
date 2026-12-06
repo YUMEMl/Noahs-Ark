@@ -665,7 +665,7 @@ export function RightDrawer() {
                             color: "var(--text-secondary)",
                           }}
                         >
-                          {gp.label}
+                          {lang === "en" ? gp.labelEn : gp.label}
                         </button>
                       ))}
                     </div>

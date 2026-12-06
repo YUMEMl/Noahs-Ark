@@ -455,10 +455,12 @@ export const API_URL_PRESETS = [
 export const GBNF_PRESETS = [
   {
     label: "なし（自由生成）",
+    labelEn: "None (Free-form)",
     grammar: "",
   },
   {
     label: "JSON オブジェクト",
+    labelEn: "JSON Object",
     grammar: [
       "root   ::= object",
       'value  ::= object | array | string | number | ("true" | "false" | "null") ws',
@@ -471,6 +473,7 @@ export const GBNF_PRESETS = [
   },
   {
     label: "Yes / No 強制",
+    labelEn: "Yes / No Only",
     grammar: 'root ::= ("yes" | "no")',
   },
 ] as const;

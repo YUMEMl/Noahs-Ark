@@ -2,6 +2,15 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [2.11.1] - 2026-12-07
+
+### Fixed
+- **Context Compaction reliability & concurrency**: Dynamically scaled compaction input transcript budget and `max_tokens` against active `n_ctx` (prioritizing newest earlier turns) to eliminate HTTP 400 overflows on 4K/8K servers; strictly rejected unclosed `<think>` / `<thought>` token exhaustion instead of leaking raw chain-of-thought into history; added per-session compaction lock and optimistic concurrency (`expected_leaf_id` / `expected_msg_count`) guarding against TOCTOU send/edit/delete races; guarded auto-compaction against offline `error` state and session switches.
+- **Multi-hunk Unified Diff & Checkpoint Revert**: Upgraded `build_unified_diff` to emit true multi-hunk `@@` blocks so distant edits in large files are never hidden by truncation; added explicit notice diffs and disabled broken revert buttons for binary or `>512 KB` overwritten files; allowed reverting files legally written under `AllowAll` while keeping `.git` and `.env` unconditionally blocked.
+- **Atomic Legacy AppData Migration**: Upgraded `com.llmdesktop.app` → `io.github.yumeml.noahs-ark` migration to 2-phase staging (`*.migrating.tmp` → batch commit with full rollback), symlink/junction rejection, and 0-byte placeholder immunity.
+- **Claude Code Bridge escaping & host normalization**: Normalized wildcard bind hosts (`0.0.0.0`, `::`, `[::]`) to connectable loopback URLs and switched to injection-safe single-quoted PowerShell (including PS 5.1 curly-quote normalization) and POSIX Bash snippets.
+- **Residual `.ts` EN/JA i18n & brand polish**: Updated background notification brand to `Noah's Ark` with full EN/JA localization, localized all 14 attachment validation messages and `GBNF_PRESETS` labels, localized temporary session titles (`Temporary Chat` / `一時チャット`), synced default Auto-Router sample prompt on language switch, and locked composer input while compacting.
+
 ## [2.11.0] - 2026-12-07
 
 ### Added

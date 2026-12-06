@@ -28,7 +28,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_VERSION, resolveLanguage, tr } from "../lib/i18n";
-import { maskServerLogLine } from "../lib/settingsUtils";
+import {
+  buildClaudeCodeBridgeSnippets,
+  maskServerLogLine,
+} from "../lib/settingsUtils";
 import { normalizeShortcutKeyChar } from "../lib/shortcuts";
 import { tauriApi } from "../lib/tauri";
 import { useChatStore } from "../store/chatStore";
@@ -437,13 +440,19 @@ export function SettingsModal({
   const [routerDryDraft, setRouterDryDraft] = useState(
     String(routerCfg.codeDryMultiplier),
   );
+  const currentLang = resolveLanguage(config?.ui.language);
+  const defaultRouterSample = { ja: "RustでVecの合計を求める関数を書いて", en: "Write a Rust function to sum a Vec<i32>" };
   const [routerSamplePrompt, setRouterSamplePrompt] = useState(
-    tr(
-      resolveLanguage(config?.ui.language),
-      "RustでVecの合計を求める関数を書いて",
-      "Write a Rust function to sum a Vec<i32>",
-    ),
+    tr(currentLang, defaultRouterSample.ja, defaultRouterSample.en),
   );
+  useEffect(() => {
+    setRouterSamplePrompt((prev) => {
+      if (prev === defaultRouterSample.ja || prev === defaultRouterSample.en) {
+        return currentLang === "en" ? defaultRouterSample.en : defaultRouterSample.ja;
+      }
+      return prev;
+    });
+  }, [currentLang]);
   const [routerTesting, setRouterTesting] = useState(false);
   const [routerTestResult, setRouterTestResult] =
     useState<RouterTestResult | null>(null);
@@ -3591,16 +3600,19 @@ export function SettingsModal({
 
               {/* Claude Code / External Agent Bridge (llama-server native Anthropic /v1/messages) */}
               {(() => {
-                const bridgeBaseUrl = (
-                  serverStatus.url ??
-                  `http://${serverDraft.host || "127.0.0.1"}:${serverDraft.port}`
-                ).replace(/\/+$/, "");
-                const bridgeModel =
-                  (serverDraft.modelAlias ?? "").trim() ||
-                  config.defaultModel ||
-                  "noahs-ark-9b";
-                const psSnippet = `$env:ANTHROPIC_BASE_URL="${bridgeBaseUrl}"\n$env:ANTHROPIC_AUTH_TOKEN="local"\n$env:ANTHROPIC_MODEL="${bridgeModel}"\nclaude`;
-                const shSnippet = `export ANTHROPIC_BASE_URL="${bridgeBaseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="local"\nexport ANTHROPIC_MODEL="${bridgeModel}"\nclaude`;
+                const {
+                  baseUrl: bridgeBaseUrl,
+                  powershell: psSnippet,
+                  bash: shSnippet,
+                } = buildClaudeCodeBridgeSnippets({
+                    serverUrl: serverStatus.url,
+                    host: serverDraft.host,
+                    port: serverDraft.port,
+                    model:
+                      (serverDraft.modelAlias ?? "").trim() ||
+                      config.defaultModel ||
+                      "noahs-ark-9b",
+                  });
                 const copySnippet = (kind: "ps" | "sh", textToCopy: string) => {
                   void navigator.clipboard
                     ?.writeText(textToCopy)

@@ -1,6 +1,6 @@
 [package]
 name = "llm-desktop"
-version = "2.11.0"
+version = "2.11.1"
 description = "Noah's Ark — Native Local LLM Desktop GUI with 3-Tier Auto-Router, Local RAG, and Agentic Tool Calling"
 license = "MIT"
 edition = "2021"

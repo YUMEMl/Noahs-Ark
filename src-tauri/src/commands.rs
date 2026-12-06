@@ -1033,20 +1033,27 @@ pub async fn revert_file_checkpoint(
     guard.revert_file_checkpoint(&checkpoint_id)
 }
 
-#[tauri::command]
-pub async fn compact_session(
-    state: tauri::State<'_, SharedState>,
-    session_id: String,
-    keep_recent: Option<usize>,
-) -> Result<Session, String> {
-    let prep = {
-        let guard = state.lock().await;
-        guard.prepare_compaction(&session_id, keep_recent.unwrap_or(4))?
-    };
+/// `effective_ctx_size` に応じて安全に収まる要約入力文字数・出力トークン上限を計算し、
+/// 可能な限り直近の過去ターンを優先してトランスクリプトを組み立てる
+pub fn build_compaction_transcript(
+    older_messages: &[crate::config::ChatMessage],
+    effective_ctx_size: u32,
+) -> (String, u32) {
+    let ctx = effective_ctx_size.max(512);
+    let summary_max_tokens = (ctx / 4).clamp(256, 1536);
+    // システムプロンプト＋フォーマット＋安全マージンを差し引いた入力トークン予算
+    let reserved_tokens = summary_max_tokens + 512;
+    let avail_input_tokens = ctx.saturating_sub(reserved_tokens).max(320);
+    // 日本語混在 (~1.15〜1.2 chars/tok) でも n_ctx を絶対に超過しない安全文字上限
+    let max_chars = ((avail_input_tokens as f64) * 1.15)
+        .round()
+        .clamp(400.0, 36_000.0) as usize;
 
-    let mut transcript = String::new();
-    const MAX_TRANSCRIPT_CHARS: usize = 36_000;
-    for msg in &prep.older_messages {
+    let mut selected_rev: Vec<String> = Vec::new();
+    let mut used_chars = 0usize;
+    let mut truncated_earlier = false;
+
+    for msg in older_messages.iter().rev() {
         let cleaned = crate::stream::strip_think_blocks_for_history(&msg.content);
         if cleaned.trim().is_empty() {
             continue;
@@ -1057,21 +1064,110 @@ pub async fn compact_session(
             "Assistant"
         };
         let piece = format!("### {}\n{}\n\n", role_label, cleaned.trim());
-        if transcript.chars().count() + piece.chars().count() > MAX_TRANSCRIPT_CHARS {
-            let remaining = MAX_TRANSCRIPT_CHARS.saturating_sub(transcript.chars().count());
-            let clipped: String = piece.chars().take(remaining).collect();
-            transcript.push_str(&clipped);
-            transcript.push_str("\n...(truncated)...\n");
+        let piece_chars = piece.chars().count();
+        if used_chars + piece_chars > max_chars {
+            let remaining = max_chars.saturating_sub(used_chars);
+            if selected_rev.is_empty() && remaining > 40 {
+                let clipped: String = piece.chars().take(remaining).collect();
+                selected_rev.push(clipped);
+            }
+            truncated_earlier = true;
             break;
         }
-        transcript.push_str(&piece);
+        used_chars += piece_chars;
+        selected_rev.push(piece);
+    }
+
+    selected_rev.reverse();
+    let mut transcript = String::new();
+    if truncated_earlier {
+        transcript.push_str("...(earlier turns omitted to fit context window)...\n\n");
+    }
+    for part in selected_rev {
+        transcript.push_str(&part);
+    }
+    (transcript, summary_max_tokens)
+}
+
+/// 要約応答から思考タグを厳格除去する。
+/// 未閉じの `<think>` / `<thought>` だけで出力枠を使い切った場合は生思考を履歴へ漏らさずエラーを返す。
+pub fn extract_clean_compaction_summary(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Model returned an empty compaction summary.".to_string());
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let mut out = String::with_capacity(trimmed.len());
+    let mut cursor = 0usize;
+    let mut saw_unclosed_think = false;
+
+    // 孤立閉じタグ (</think>, </thought>) が先頭側にある場合はその手前を思考として除外
+    for close_tag in ["</think>", "</thought>"] {
+        let open_tag = if close_tag == "</think>" {
+            "<think>"
+        } else {
+            "<thought>"
+        };
+        if let Some(close_idx) = lower[cursor..].find(close_tag).map(|i| cursor + i) {
+            if !lower[cursor..close_idx].contains(open_tag) {
+                cursor = close_idx + close_tag.len();
+            }
+        }
+    }
+
+    while cursor < trimmed.len() {
+        let next_think = lower[cursor..]
+            .find("<think>")
+            .map(|i| (cursor + i, 7usize, "</think>"));
+        let next_thought = lower[cursor..]
+            .find("<thought>")
+            .map(|i| (cursor + i, 9usize, "</thought>"));
+        let next = match (next_think, next_thought) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (a, b) => a.or(b),
+        };
+        let Some((start, open_len, close_tag)) = next else {
+            out.push_str(&trimmed[cursor..]);
+            break;
+        };
+        out.push_str(&trimmed[cursor..start]);
+        let body_start = start + open_len;
+        if let Some(rel_end) = lower[body_start..].find(close_tag) {
+            cursor = body_start + rel_end + close_tag.len();
+        } else {
+            saw_unclosed_think = true;
+            break;
+        }
+    }
+
+    let cleaned = crate::stream::strip_raw_tool_call_tags(out.trim());
+    if cleaned.trim().is_empty() {
+        if saw_unclosed_think {
+            return Err(
+                "Compaction model exhausted max_tokens inside an unclosed <think> block without emitting a summary."
+                    .to_string(),
+            );
+        }
+        return Err("Model returned an empty compaction summary.".to_string());
+    }
+    Ok(cleaned.trim().to_string())
+}
+
+pub async fn execute_compaction_request(
+    prep: &crate::state::CompactionPreparation,
+) -> Result<String, String> {
+    let (transcript, summary_max_tokens) =
+        build_compaction_transcript(&prep.older_messages, prep.effective_ctx_size);
+    if transcript.trim().is_empty() {
+        return Err("No non-empty messages available to compact.".to_string());
     }
 
     let is_en = prep.language == "en";
     let sys_prompt = if is_en {
-        "You are a conversation context compactor. Summarize the conversation below into concise bullet points preserving: (1) user goals & preferences, (2) confirmed facts & decisions, (3) exact file paths, identifiers, and code changes, and (4) unresolved tasks. Do not invent details."
+        "You are a conversation context compactor. Summarize the conversation below into concise bullet points preserving: (1) user goals & preferences, (2) confirmed facts & decisions, (3) exact file paths, identifiers, and code changes, and (4) unresolved tasks. Output ONLY the bullet-point summary without reasoning."
     } else {
-        "あなたは会話コンテキスト圧縮アシスタントです。以下の会話履歴を簡潔な箇条書きに要約してください。(1) ユーザーの目的・制約、(2) 確定した事実・決定事項、(3) ファイルパス・識別子・コード変更点、(4) 未完了タスク を漏れなく残し、推測は追加しないでください。"
+        "あなたは会話コンテキスト圧縮アシスタントです。以下の会話履歴を簡潔な箇条書きに要約してください。(1) ユーザーの目的・制約、(2) 確定した事実・決定事項、(3) ファイルパス・識別子・コード変更点、(4) 未完了タスク を漏れなく残し、推測や長い思考文は出力しないでください。"
     };
 
     let endpoint = format!(
@@ -1082,7 +1178,8 @@ pub async fn compact_session(
         "model": prep.model,
         "stream": false,
         "temperature": 0.2,
-        "max_tokens": 1024,
+        "max_tokens": summary_max_tokens,
+        "reasoning_effort": "low",
         "messages": [
             { "role": "system", "content": sys_prompt },
             { "role": "user", "content": transcript }
@@ -1115,13 +1212,35 @@ pub async fn compact_session(
     let raw_summary = json
         .pointer("/choices/0/message/content")
         .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let cleaned_summary = crate::stream::strip_think_blocks_for_history(&raw_summary);
-    if cleaned_summary.trim().is_empty() {
-        return Err("Model returned an empty compaction summary.".to_string());
-    }
+        .unwrap_or("");
+    extract_clean_compaction_summary(raw_summary)
+}
+
+#[tauri::command]
+pub async fn compact_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    keep_recent: Option<usize>,
+) -> Result<Session, String> {
+    let prep = {
+        let mut guard = state.lock().await;
+        guard.begin_compaction(&session_id, keep_recent.unwrap_or(4))?
+    };
+
+    let summary_res = execute_compaction_request(&prep).await;
 
     let mut guard = state.lock().await;
-    guard.apply_compacted_history(&session_id, cleaned_summary, prep.split_idx)
+    match summary_res {
+        Ok(cleaned_summary) => guard.apply_compacted_history(
+            &session_id,
+            cleaned_summary,
+            prep.split_idx,
+            prep.expected_leaf_id.as_deref(),
+            prep.expected_msg_count,
+        ),
+        Err(err) => {
+            guard.abort_compaction(&session_id);
+            Err(err)
+        }
+    }
 }

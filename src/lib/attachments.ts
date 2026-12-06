@@ -1,4 +1,4 @@
-import type { AttachedFile, ImageAttachment } from "../types/llm";
+import type { AttachedFile, ImageAttachment, LanguageMode } from "../types/llm";
 
 export const MAX_ATTACHMENTS_PER_MESSAGE = 15;
 export const MAX_IMAGES_PER_MESSAGE = 15;
@@ -131,27 +131,39 @@ export function validateImageCandidate(
   size: number,
   currentCount: number,
   currentTotalBytes = 0,
+  lang: LanguageMode = "ja",
 ): string | null {
+  const isEn = lang === "en";
   if (!Number.isFinite(size) || size < 0) {
-    return `画像「${name}」のサイズが不正です`;
+    return isEn
+      ? `Invalid file size for image "${name}"`
+      : `画像「${name}」のサイズが不正です`;
   }
   if (!Number.isFinite(currentCount) || currentCount < 0) {
-    return "添付点数が不正です";
+    return isEn ? "Invalid attachment count" : "添付点数が不正です";
   }
   if (!Number.isFinite(currentTotalBytes) || currentTotalBytes < 0) {
-    return "添付合計サイズが不正です";
+    return isEn ? "Invalid total attachment size" : "添付合計サイズが不正です";
   }
   if (currentCount >= MAX_ATTACHMENTS_PER_MESSAGE) {
-    return `添付は1メッセージ最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 点までです`;
+    return isEn
+      ? `Maximum ${MAX_ATTACHMENTS_PER_MESSAGE} attachments per message`
+      : `添付は1メッセージ最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 点までです`;
   }
   if (!SUPPORTED_IMAGE_MIMES.has(mimeType)) {
-    return `非対応の画像形式です (${mimeType || name})`;
+    return isEn
+      ? `Unsupported image format (${mimeType || name})`
+      : `非対応の画像形式です (${mimeType || name})`;
   }
   if (size > MAX_IMAGE_BYTES) {
-    return `画像「${name}」は 5GB 上限を超えています`;
+    return isEn
+      ? `Image "${name}" exceeds the 5GB limit`
+      : `画像「${name}」は 5GB 上限を超えています`;
   }
   if (currentTotalBytes + size > MAX_TOTAL_ATTACHMENTS_BYTES) {
-    return "添付ファイルの合計が 5GB 上限を超えます";
+    return isEn
+      ? "Total attachment size exceeds the 5GB limit"
+      : "添付ファイルの合計が 5GB 上限を超えます";
   }
   return null;
 }
@@ -162,24 +174,34 @@ export function validateAttachmentCandidate(
   size: number,
   currentTotalBytes: number,
   currentCount = 0,
+  lang: LanguageMode = "ja",
 ): string | null {
+  const isEn = lang === "en";
   if (!Number.isFinite(size) || size < 0) {
-    return `「${name}」のファイルサイズが不正です`;
+    return isEn
+      ? `Invalid file size for "${name}"`
+      : `「${name}」のファイルサイズが不正です`;
   }
   if (!Number.isFinite(currentCount) || currentCount < 0) {
-    return "添付点数が不正です";
+    return isEn ? "Invalid attachment count" : "添付点数が不正です";
   }
   if (!Number.isFinite(currentTotalBytes) || currentTotalBytes < 0) {
-    return "添付合計サイズが不正です";
+    return isEn ? "Invalid total attachment size" : "添付合計サイズが不正です";
   }
   if (currentCount >= MAX_ATTACHMENTS_PER_MESSAGE) {
-    return `添付は1メッセージ最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 点までです`;
+    return isEn
+      ? `Maximum ${MAX_ATTACHMENTS_PER_MESSAGE} attachments per message`
+      : `添付は1メッセージ最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 点までです`;
   }
   if (size > MAX_SINGLE_FILE_BYTES) {
-    return `「${name}」は 5GB 上限を超えています (${formatBytes(size)})`;
+    return isEn
+      ? `"${name}" exceeds the 5GB limit (${formatBytes(size)})`
+      : `「${name}」は 5GB 上限を超えています (${formatBytes(size)})`;
   }
   if (currentTotalBytes + size > MAX_TOTAL_ATTACHMENTS_BYTES) {
-    return "添付ファイルの合計が 5GB 上限を超えます";
+    return isEn
+      ? "Total attachment size exceeds the 5GB limit"
+      : "添付ファイルの合計が 5GB 上限を超えます";
   }
   return null;
 }

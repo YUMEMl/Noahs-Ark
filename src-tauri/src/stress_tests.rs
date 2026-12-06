@@ -1877,3 +1877,733 @@ fn v270_archive_autoreview_and_vram_protection_roundtrip() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+// =========================================================================
+// v2.11.0 修正検証 & 多パターン実験スイート
+// =========================================================================
+
+/// 実 HTTP モックサーバーでコンテキスト圧縮の動的トークン予算・思考タグ除去・エラー復帰・SQLite 永続化を E2E 検証
+#[tokio::test]
+async fn v211_exp_real_http_compaction_matrix() {
+    use crate::commands::{
+        build_compaction_transcript, execute_compaction_request, extract_clean_compaction_summary,
+    };
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    // 1) extract_clean_compaction_summary 単体 8 パターン（UTF-8 トルコ語 İ / 絵文字 / 未閉じ思考 / tool_call）
+    assert!(extract_clean_compaction_summary("").is_err());
+    assert!(extract_clean_compaction_summary("   \n\t ").is_err());
+    assert!(extract_clean_compaction_summary("<think>推論だけで最大トークンを使い切った").is_err());
+    assert!(extract_clean_compaction_summary("<THOUGHT>unclosed reasoning only").is_err());
+    assert!(extract_clean_compaction_summary("<think>only thought</think>   ").is_err());
+    assert_eq!(
+        extract_clean_compaction_summary("pre-injected think</think>\n- 要点A").unwrap(),
+        "- 要点A"
+    );
+    assert_eq!(
+        extract_clean_compaction_summary("İstanbul <THINK>skip 🚀</THINK>- 要点🚀\n<tool_call>{\"name\":\"x\"}</tool_call>")
+            .unwrap(),
+        "İstanbul - 要点🚀"
+    );
+    assert_eq!(
+        extract_clean_compaction_summary("- Clean bullet summary").unwrap(),
+        "- Clean bullet summary"
+    );
+
+    // 2) 実 TCP モックサーバーを起動し、リクエスト JSON を記録しながら応答モードを切り替える
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let captured_requests: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let mode_queue: Arc<Mutex<std::collections::VecDeque<(u16, String)>>> = Arc::new(Mutex::new(
+        std::collections::VecDeque::from([
+            // Req 1: 正常要約（<think> 付き → 自動ストリップ検証）
+            (
+                200,
+                serde_json::json!({
+                    "choices": [{
+                        "message": {
+                            "content": "<think>整理中...</think>- 目的: Noah's Ark v2.11.0 品質改善\n- 変更: src-tauri/src/state.rs"
+                        }
+                    }]
+                })
+                .to_string(),
+            ),
+            // Req 2: n_ctx=4096 極大日本語履歴
+            (
+                200,
+                serde_json::json!({
+                    "choices": [{ "message": { "content": "- Compacted 4K summary" } }]
+                })
+                .to_string(),
+            ),
+            // Req 3: n_ctx=1024 超狭コンテキスト
+            (
+                200,
+                serde_json::json!({
+                    "choices": [{ "message": { "content": "- Compacted 1K summary" } }]
+                })
+                .to_string(),
+            ),
+            // Req 4: 未閉じ <think> でトークン枯渇 → 必ず Err になり生思考を漏らさない
+            (
+                200,
+                serde_json::json!({
+                    "choices": [{
+                        "message": { "content": "<think>長い思考が途中で切れて結論に到達せず" }
+                    }]
+                })
+                .to_string(),
+            ),
+            // Req 5: HTTP 500 サーバー障害
+            (500, r#"{"error":"backend overloaded"}"#.to_string()),
+            // Req 6: リトライ成功
+            (
+                200,
+                serde_json::json!({
+                    "choices": [{ "message": { "content": "- Recovered after 500" } }]
+                })
+                .to_string(),
+            ),
+        ]),
+    ));
+
+    let cap_clone = Arc::clone(&captured_requests);
+    let queue_clone = Arc::clone(&mode_queue);
+    let server_task = tokio::spawn(async move {
+        for _ in 0..6 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = Some(pos + 4);
+                        let headers_str = String::from_utf8_lossy(&raw[..pos]);
+                        for line in headers_str.lines() {
+                            if let Some((k, v)) = line.split_once(':') {
+                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(hend) = header_end {
+                    if raw.len() >= hend + content_len {
+                        break;
+                    }
+                }
+            }
+            let hend = header_end.unwrap_or(raw.len());
+            let body_slice = &raw[hend..raw.len().min(hend + content_len)];
+            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(body_slice) {
+                cap_clone.lock().unwrap().push(val);
+            }
+            let (status, resp_body) = queue_clone
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or((200, "{}".to_string()));
+            let reason = if status == 200 { "OK" } else { "Internal Server Error" };
+            let http = format!(
+                "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                status,
+                reason,
+                resp_body.len(),
+                resp_body
+            );
+            let _ = socket.write_all(http.as_bytes()).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+
+    // Pattern A: 正常 10 メッセージ (5 ターン) の圧縮 + SQLite 再起動永続化
+    let tmp = std::env::temp_dir().join(format!("noahs_ark_v211_compact_{}", Uuid::new_v4()));
+    fs::create_dir_all(&tmp).unwrap();
+    let db_path = tmp.join("llm_desktop.db");
+
+    let sid = {
+        let mut state = AppState::with_sqlite(db_path.clone(), None);
+        state.config.api_url = format!("http://127.0.0.1:{}", port);
+        state.config.api_key = "test-local-token".to_string();
+        state.config.server.ctx_size = 8192;
+        let s = state.create_session();
+        let sid = s.id.clone();
+        for i in 0..5 {
+            let prep = state
+                .begin_user_turn(&sid, format!("ユーザー発話ターン {}", i), vec![])
+                .unwrap();
+            state.finish_assistant_turn(
+                &sid,
+                prep.assistant_message_id,
+                prep.assistant_parent_id,
+                format!("アシスタント応答ターン {}", i),
+                String::new(),
+                None,
+                vec![],
+                vec![],
+            );
+        }
+
+        let prep = state.begin_compaction(&sid, 4).unwrap();
+        assert_eq!(prep.older_messages.len(), 6);
+        assert_eq!(prep.effective_ctx_size, 8192);
+        let summary = execute_compaction_request(&prep).await.unwrap();
+        assert!(!summary.contains("<think>"));
+        assert!(summary.contains("Noah's Ark v2.11.0"));
+
+        let updated = state
+            .apply_compacted_history(
+                &sid,
+                summary,
+                prep.split_idx,
+                prep.expected_leaf_id.as_deref(),
+                prep.expected_msg_count,
+            )
+            .unwrap();
+        // 2 (Summary U/A) + 4 (recent 2 turns) = 6 メッセージ、役割交互を厳密維持
+        assert_eq!(updated.messages.len(), 6);
+        assert_eq!(updated.messages[0].role, "user");
+        assert_eq!(updated.messages[1].role, "assistant");
+        assert_eq!(updated.messages[2].role, "user");
+        assert_eq!(updated.messages[2].content, "ユーザー発話ターン 3");
+        sid
+    };
+
+    // SQLite リロード後に圧縮済み履歴のみが残り孤立行がないことを確認
+    {
+        let reloaded = AppState::with_sqlite(db_path.clone(), None);
+        let s = reloaded.get_session(&sid).unwrap();
+        assert_eq!(s.messages.len(), 6);
+        assert!(s.messages[0].content.contains("Noah's Ark v2.11.0"));
+        assert_eq!(s.nodes.len(), 6);
+    }
+
+    // Pattern B: 60,000 文字の超長文日本語履歴 × 狭 n_ctx (4096 / 1024)
+    {
+        let mut state = AppState::with_sqlite(db_path.clone(), None);
+        state.config.api_url = format!("http://127.0.0.1:{}", port);
+        state.config.server.ctx_size = 4096;
+        let s = state.create_session();
+        let sid2 = s.id.clone();
+
+        for i in 0..8 {
+            let body = if i == 0 {
+                format!("ANCIENT_TURN_0 {}", "あいうえお設計詳細".repeat(800))
+            } else if i == 5 {
+                "LATEST_DECISION_KEEP: ポート1235で統一する".to_string()
+            } else {
+                format!("中間ターン {} {}", i, "日本語技術ログ記録".repeat(700))
+            };
+            let prep = state.begin_user_turn(&sid2, body, vec![]).unwrap();
+            state.finish_assistant_turn(
+                &sid2,
+                prep.assistant_message_id,
+                prep.assistant_parent_id,
+                format!("了解ターン {}", i),
+                String::new(),
+                None,
+                vec![],
+                vec![],
+            );
+        }
+
+        // Req 2: n_ctx = 4096
+        let prep_4k = state.begin_compaction(&sid2, 4).unwrap();
+        assert_eq!(prep_4k.effective_ctx_size, 4096);
+        let (tx_4k, max_tok_4k) =
+            build_compaction_transcript(&prep_4k.older_messages, prep_4k.effective_ctx_size);
+        assert_eq!(max_tok_4k, 1024);
+        assert!(tx_4k.chars().count() <= 3_100);
+        assert!(tx_4k.contains("LATEST_DECISION_KEEP"));
+        assert!(!tx_4k.contains("ANCIENT_TURN_0"));
+        assert!(tx_4k.contains("earlier turns omitted"));
+        let res_4k = execute_compaction_request(&prep_4k).await.unwrap();
+        assert_eq!(res_4k, "- Compacted 4K summary");
+        state.abort_compaction(&sid2);
+
+        // Req 3: n_ctx = 1024 (超狭コンテキスト)
+        state.config.server.ctx_size = 1024;
+        let prep_1k = state.begin_compaction(&sid2, 4).unwrap();
+        let (tx_1k, max_tok_1k) =
+            build_compaction_transcript(&prep_1k.older_messages, prep_1k.effective_ctx_size);
+        assert_eq!(max_tok_1k, 256);
+        assert!(tx_1k.chars().count() <= 550);
+        assert!(tx_1k.contains("LATEST_DECISION_KEEP"));
+        let res_1k = execute_compaction_request(&prep_1k).await.unwrap();
+        assert_eq!(res_1k, "- Compacted 1K summary");
+        state.abort_compaction(&sid2);
+
+        // Req 4: 未閉じ <think> でトークン枯渇 → Err & セッション解放確認
+        let prep_think = state.begin_compaction(&sid2, 4).unwrap();
+        let err_think = execute_compaction_request(&prep_think).await.unwrap_err();
+        assert!(err_think.contains("unclosed <think>"));
+        state.abort_compaction(&sid2);
+
+        // Req 5: HTTP 500 障害 → Err & ロック解除確認
+        let prep_500 = state.begin_compaction(&sid2, 4).unwrap();
+        let err_500 = execute_compaction_request(&prep_500).await.unwrap_err();
+        assert!(err_500.contains("500"));
+        state.abort_compaction(&sid2);
+
+        // Req 6: ロック解除後に即リトライ成功
+        let prep_ok = state.begin_compaction(&sid2, 4).unwrap();
+        let summary_ok = execute_compaction_request(&prep_ok).await.unwrap();
+        assert_eq!(summary_ok, "- Recovered after 500");
+        let applied = state
+            .apply_compacted_history(
+                &sid2,
+                summary_ok,
+                prep_ok.split_idx,
+                prep_ok.expected_leaf_id.as_deref(),
+                prep_ok.expected_msg_count,
+            )
+            .unwrap();
+        assert_eq!(applied.messages.len(), 6);
+    }
+
+    server_task.await.unwrap();
+
+    // キャプチャされた HTTP JSON ペイロードの不変条件を検証
+    let reqs = captured_requests.lock().unwrap();
+    assert_eq!(reqs.len(), 6);
+    for req in reqs.iter() {
+        assert_eq!(req["reasoning_effort"], "low");
+        assert_eq!(req["stream"], false);
+    }
+    assert_eq!(reqs[0]["max_tokens"], 1536);
+    assert_eq!(reqs[1]["max_tokens"], 1024);
+    assert_eq!(reqs[2]["max_tokens"], 256);
+    assert!(reqs[1]["messages"][1]["content"].as_str().unwrap().chars().count() <= 3_100);
+    assert!(reqs[2]["messages"][1]["content"].as_str().unwrap().chars().count() <= 550);
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// 圧縮中の排他ロック・TOCTOU 楽観ロック・異常履歴配列・一時チャット言語切替の多パターン検証
+#[test]
+fn v211_exp_compaction_concurrency_and_abnormal_sequences() {
+    let mut state = AppState::new();
+    let sid = state.current_session_id.clone();
+
+    // 1) 短すぎるセッション (2 メッセージ) は圧縮拒否
+    let p0 = state.begin_user_turn(&sid, "hi".into(), vec![]).unwrap();
+    state.finish_assistant_turn(
+        &sid,
+        p0.assistant_message_id,
+        p0.assistant_parent_id,
+        "hello".into(),
+        String::new(),
+        None,
+        vec![],
+        vec![],
+    );
+    assert!(state.begin_compaction(&sid, 4).is_err());
+
+    // さらに 4 ターン追加して計 10 メッセージ
+    for i in 1..5 {
+        let p = state
+            .begin_user_turn(&sid, format!("msg {}", i), vec![])
+            .unwrap();
+        state.finish_assistant_turn(
+            &sid,
+            p.assistant_message_id,
+            p.assistant_parent_id,
+            format!("ans {}", i),
+            String::new(),
+            None,
+            vec![],
+            vec![],
+        );
+    }
+
+    // 2) 圧縮開始中は二重圧縮・送信・編集・再生成・削除・クリアすべて拒否される
+    let prep = state.begin_compaction(&sid, 4).unwrap();
+    let sample_user_id = state.get_session(&sid).unwrap().messages[0].id.clone();
+
+    assert!(state.begin_compaction(&sid, 4).is_err());
+    assert!(state.begin_user_turn(&sid, "race".into(), vec![]).is_err());
+    assert!(state
+        .begin_edit_and_resend(&sid, &sample_user_id, "edit race".into())
+        .is_err());
+    assert!(state.begin_regenerate(&sid).is_err());
+    assert!(state.delete_message(&sid, &sample_user_id).is_err());
+    assert!(state.clear_session_messages(&sid).is_err());
+
+    // 3) 異常中断後に履歴が進んだ場合、古い prep の apply_compacted_history は楽観ロックで拒否
+    state.abort_compaction(&sid);
+    let p_new = state
+        .begin_user_turn(&sid, "new turn after abort".into(), vec![])
+        .unwrap();
+    state.finish_assistant_turn(
+        &sid,
+        p_new.assistant_message_id,
+        p_new.assistant_parent_id,
+        "new ans".into(),
+        String::new(),
+        None,
+        vec![],
+        vec![],
+    );
+    assert!(state
+        .apply_compacted_history(
+            &sid,
+            "- stale summary".into(),
+            prep.split_idx,
+            prep.expected_leaf_id.as_deref(),
+            prep.expected_msg_count,
+        )
+        .is_err());
+    // 履歴件数が壊れていないこと (12 件のまま)
+    assert_eq!(state.get_session(&sid).unwrap().messages.len(), 12);
+
+    // 4) 連続 user メッセージのみの異常履歴でも split_idx が安全に user 境界へ着地して圧縮成功
+    let mut consecutive_session = state.create_session();
+    consecutive_session.messages.clear();
+    consecutive_session.nodes.clear();
+    let mut parent: Option<String> = None;
+    for i in 0..7 {
+        let m = ChatMessage {
+            id: Uuid::new_v4().to_string(),
+            parent_id: parent.clone(),
+            role: "user".to_string(),
+            content: format!("consecutive user {}", i),
+            reasoning: None,
+            images: vec![],
+            rag_sources: vec![],
+            tool_calls: vec![],
+            task_progress: None,
+            route_decision: None,
+            metrics: None,
+            created_at: format!("2026-12-07T00:00:{:02}Z", i),
+            sibling_index: 0,
+            sibling_count: 1,
+            sibling_ids: vec![],
+        };
+        parent = Some(m.id.clone());
+        consecutive_session.nodes.push(m.clone());
+        consecutive_session.messages.push(m);
+    }
+    consecutive_session.active_leaf_id = parent;
+    let imported_consecutive = state.import_session(consecutive_session);
+    let csid = imported_consecutive.id.clone();
+    let cprep = state.begin_compaction(&csid, 4).unwrap();
+    let c_applied = state
+        .apply_compacted_history(
+            &csid,
+            "- compacted consecutive".into(),
+            cprep.split_idx,
+            cprep.expected_leaf_id.as_deref(),
+            cprep.expected_msg_count,
+        )
+        .unwrap();
+    assert_eq!(c_applied.messages[0].role, "user");
+    assert_eq!(c_applied.messages[1].role, "assistant");
+    assert_eq!(c_applied.messages[2].role, "user");
+
+    // 5) 一時チャットのタイトル言語（JA / EN）＋ clear 後のタイトル維持
+    state.config.ui.language = "en".to_string();
+    let temp_en = state.create_temporary_session();
+    assert_eq!(temp_en.title, "Temporary Chat");
+    let cleared_en = state.clear_session_messages(&temp_en.id).unwrap();
+    assert_eq!(cleared_en.title, "Temporary Chat");
+
+    state.config.ui.language = "ja".to_string();
+    let temp_ja = state.create_temporary_session();
+    assert_eq!(temp_ja.title, "一時チャット");
+    let cleared_ja = state.clear_session_messages(&temp_ja.id).unwrap();
+    assert_eq!(cleared_ja.title, "一時チャット");
+}
+
+/// マルチハンク Unified Diff・連続復元・AllowAll vs .git/.env・バイナリ/大容量上書き・SQLite 100件上限の実験
+#[test]
+fn v211_exp_multi_hunk_diff_and_checkpoint_adversarial_matrix() {
+    use crate::tools::{revert_workspace_checkpoint, write_workspace_file_with_checkpoint};
+
+    let tmp = std::env::temp_dir().join(format!("noahs_ark_v211_diff_{}", Uuid::new_v4()));
+    let ws_dir = tmp.join("workspace");
+    fs::create_dir_all(ws_dir.join(".git")).unwrap();
+    let ws = ws_dir.to_str().unwrap();
+
+    // Pattern 1: 350 行ファイルの 5 行目と 300 行目の 2 箇所同時編集 → 2 つの独立 @@ ハンクが切詰められず両方出力される
+    let orig_lines: Vec<String> = (1..=350).map(|i| format!("line_{:03}", i)).collect();
+    let mut mod_lines = orig_lines.clone();
+    mod_lines[4] = "line_005_EDITED_TOP".to_string();
+    mod_lines[299] = "line_300_EDITED_BOTTOM".to_string();
+    let orig_content = format!("{}\n", orig_lines.join("\n"));
+    let mod_content = format!("{}\n", mod_lines.join("\n"));
+    fs::write(ws_dir.join("big.rs"), &orig_content).unwrap();
+
+    let out = write_workspace_file_with_checkpoint(
+        ws,
+        "big.rs",
+        &mod_content,
+        PermissionLevel::AutoReview,
+    )
+    .unwrap();
+    let diff = &out.checkpoint.diff;
+    let hunk_count = diff.lines().filter(|l| l.starts_with("@@ ")).count();
+    assert_eq!(hunk_count, 2, "distant edits must emit 2 separate hunks:\n{}", diff);
+    assert!(diff.contains("-line_005\n+line_005_EDITED_TOP"));
+    assert!(diff.contains("-line_300\n+line_300_EDITED_BOTTOM"));
+    assert!(
+        diff.lines().count() < 35,
+        "multi-hunk diff must skip unchanged middle lines, got {} lines",
+        diff.lines().count()
+    );
+    assert!(!diff.contains("diff truncated"));
+    revert_workspace_checkpoint(&out.checkpoint, ws, PermissionLevel::AutoReview).unwrap();
+    assert_eq!(fs::read_to_string(ws_dir.join("big.rs")).unwrap(), orig_content);
+
+    // Pattern 2: v1 -> v2 -> v3 の連続編集 → 逆順復元 + 二重復元防止
+    fs::write(ws_dir.join("seq.txt"), "v1\r\nkeep\r\n").unwrap();
+    let cp1 = write_workspace_file_with_checkpoint(
+        ws,
+        "seq.txt",
+        "v2\r\nkeep\r\n",
+        PermissionLevel::AutoReview,
+    )
+    .unwrap()
+    .checkpoint;
+    let cp2 = write_workspace_file_with_checkpoint(
+        ws,
+        "seq.txt",
+        "v3\r\nkeep\r\n",
+        PermissionLevel::AutoReview,
+    )
+    .unwrap()
+    .checkpoint;
+
+    let db_path = tmp.join("cp_test.db");
+    let mut state = AppState::with_sqlite(db_path.clone(), None);
+    state.set_workspace_dir(ws.to_string()).unwrap();
+    state.set_permission_level(PermissionLevel::AutoReview);
+    state.save_file_checkpoints(vec![cp1.clone(), cp2.clone()]);
+
+    state.revert_file_checkpoint(&cp2.id).unwrap();
+    assert_eq!(fs::read_to_string(ws_dir.join("seq.txt")).unwrap(), "v2\r\nkeep\r\n");
+    // 同一チェックポイントの二重復元は拒否
+    assert!(state.revert_file_checkpoint(&cp2.id).is_err());
+
+    state.revert_file_checkpoint(&cp1.id).unwrap();
+    assert_eq!(fs::read_to_string(ws_dir.join("seq.txt")).unwrap(), "v1\r\nkeep\r\n");
+
+    // Pattern 3: AllowAll での build.rs / AGENTS.md 書き込み・復元許可 vs .git / .env の絶対拒否
+    fs::write(ws_dir.join("build.rs"), "fn main() {}\n").unwrap();
+    assert!(write_workspace_file_with_checkpoint(
+        ws,
+        "build.rs",
+        "fn main() { println!(\"ok\"); }\n",
+        PermissionLevel::AutoReview,
+    )
+    .is_err());
+
+    let build_cp = write_workspace_file_with_checkpoint(
+        ws,
+        "build.rs",
+        "fn main() { println!(\"allow_all\"); }\n",
+        PermissionLevel::AllowAll,
+    )
+    .unwrap()
+    .checkpoint;
+    // AutoReview 降格後は保護ファイルの復元を拒否、AllowAll なら安全に復元可能
+    assert!(revert_workspace_checkpoint(&build_cp, ws, PermissionLevel::AutoReview).is_err());
+    revert_workspace_checkpoint(&build_cp, ws, PermissionLevel::AllowAll).unwrap();
+    assert_eq!(fs::read_to_string(ws_dir.join("build.rs")).unwrap(), "fn main() {}\n");
+
+    // .git/config と .env は AllowAll でも絶対拒否
+    assert!(write_workspace_file_with_checkpoint(
+        ws,
+        ".git/config",
+        "pwned",
+        PermissionLevel::AllowAll,
+    )
+    .is_err());
+    assert!(write_workspace_file_with_checkpoint(
+        ws,
+        ".env",
+        "SECRET=1",
+        PermissionLevel::AllowAll,
+    )
+    .is_err());
+
+    // Pattern 4: バイナリファイル (非 UTF-8) および >512KB 巨大テキストの上書き → can_revert()==false & 明示通知 & 復元拒否
+    fs::write(ws_dir.join("blob.bin"), [0xFFu8, 0xFE, 0x00, 0x89, 0x50, 0x4E, 0x47]).unwrap();
+    let bin_out = write_workspace_file_with_checkpoint(
+        ws,
+        "blob.bin",
+        "overwritten text\n",
+        PermissionLevel::AutoReview,
+    )
+    .unwrap();
+    assert!(bin_out.checkpoint.existed_before);
+    assert!(bin_out.checkpoint.previous_content.is_none());
+    assert!(!bin_out.checkpoint.can_revert());
+    assert!(bin_out.checkpoint.diff.contains("binary or exceeded 512KB"));
+    assert!(revert_workspace_checkpoint(&bin_out.checkpoint, ws, PermissionLevel::AutoReview).is_err());
+
+    let huge_text = "A".repeat(600 * 1024);
+    fs::write(ws_dir.join("huge.log"), &huge_text).unwrap();
+    let huge_out = write_workspace_file_with_checkpoint(
+        ws,
+        "huge.log",
+        "small replacement\n",
+        PermissionLevel::AutoReview,
+    )
+    .unwrap();
+    assert!(huge_out.checkpoint.existed_before);
+    assert!(!huge_out.checkpoint.can_revert());
+    assert!(huge_out.checkpoint.diff.contains("binary or exceeded 512KB"));
+    assert!(revert_workspace_checkpoint(&huge_out.checkpoint, ws, PermissionLevel::AutoReview).is_err());
+
+    // Pattern 5: 深い新規サブディレクトリ作成 + 復元削除 + チェックポイント 100 件上限プルーニング
+    let nested_cp = write_workspace_file_with_checkpoint(
+        ws,
+        "a/b/c/nested.ts",
+        "export const x = 1;\n",
+        PermissionLevel::AutoReview,
+    )
+    .unwrap()
+    .checkpoint;
+    assert!(ws_dir.join("a/b/c/nested.ts").is_file());
+    assert!(nested_cp.can_revert());
+    revert_workspace_checkpoint(&nested_cp, ws, PermissionLevel::AutoReview).unwrap();
+    assert!(!ws_dir.join("a/b/c/nested.ts").exists());
+
+    // 108 件保存して SQLite リロード後に 100 件上限へプルーニングされること
+    fs::write(ws_dir.join("f107.txt"), "latest").unwrap();
+    let batch: Vec<crate::config::FileCheckpoint> = (0..108)
+        .map(|i| crate::config::FileCheckpoint {
+            id: format!("cp-{:03}", i),
+            workspace_dir: ws.to_string(),
+            relative_path: format!("f{}.txt", i),
+            existed_before: false,
+            previous_content: None,
+            diff: String::new(),
+            reverted: false,
+            created_at: format!("2026-12-07T01:{:02}:{:02}Z", i / 60, i % 60),
+        })
+        .collect();
+    state.save_file_checkpoints(batch);
+    drop(state);
+
+    let db = crate::db::Database::open(&db_path).unwrap();
+    assert!(db.get_file_checkpoint("cp-107").unwrap().is_some());
+    assert!(db.get_file_checkpoint("cp-008").unwrap().is_some());
+    assert!(db.get_file_checkpoint("cp-000").unwrap().is_none());
+    assert!(db.get_file_checkpoint("cp-007").unwrap().is_none());
+    drop(db);
+
+    let mut reloaded = AppState::with_sqlite(db_path, None);
+    assert!(reloaded.revert_file_checkpoint("cp-000").is_err());
+    reloaded.revert_file_checkpoint("cp-107").unwrap();
+    assert!(!ws_dir.join("f107.txt").exists());
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// 実 SQLite WAL データ移行・WebView2 先行作成ディレクトリ/0バイト空DB回避・シンボリックリンク/ジャンクション防御の実験
+#[test]
+fn v211_exp_legacy_migration_wal_recovery_and_security_matrix() {
+    use crate::storage::{
+        migrate_legacy_app_data_dir, LegacyMigrationOutcome, LEGACY_APP_IDENTIFIERS,
+    };
+
+    // Pattern 1: 実 SQLite WAL モードでセッション保存 → 非破壊移行 → 新ディレクトリで完全読み込み
+    let root1 = std::env::temp_dir().join(format!("noahs_ark_v211_mig_wal_{}", Uuid::new_v4()));
+    let legacy1 = root1.join("com.llmdesktop.app");
+    let new1 = root1.join("io.github.yumeml.noahs-ark");
+    fs::create_dir_all(&legacy1).unwrap();
+    // Tauri WebView2 が初回起動時に先行作成するフォルダ＋0バイト空DBがあっても誤スキップしないこと
+    fs::create_dir_all(new1.join("EBWebView")).unwrap();
+    fs::write(new1.join("llm_desktop.db"), b"").unwrap();
+
+    let saved_sid = {
+        let mut legacy_state = AppState::with_sqlite(legacy1.join("llm_desktop.db"), None);
+        let s = legacy_state.create_session();
+        let sid = s.id.clone();
+        let p = legacy_state
+            .begin_user_turn(&sid, "移行テスト用プロンプト: Noah's Ark".into(), vec![])
+            .unwrap();
+        legacy_state.finish_assistant_turn(
+            &sid,
+            p.assistant_message_id,
+            p.assistant_parent_id,
+            "移行後も完全に復元されるべき応答".into(),
+            String::new(),
+            None,
+            vec![],
+            vec![],
+        );
+        sid
+    };
+
+    let outcome = migrate_legacy_app_data_dir(&new1, LEGACY_APP_IDENTIFIERS).unwrap();
+    match outcome {
+        LegacyMigrationOutcome::Migrated {
+            source_identifier,
+            copied_files,
+        } => {
+            assert_eq!(source_identifier, "com.llmdesktop.app");
+            assert!(copied_files.iter().any(|f| f == "llm_desktop.db"));
+        }
+        other => panic!("Expected Migrated over 0-byte db & EBWebView, got {:?}", other),
+    }
+
+    // 中間ステージングファイル (*.migrating.tmp) が一切残っていないこと
+    for entry in fs::read_dir(&new1).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        assert!(
+            !name.ends_with(".migrating.tmp"),
+            "leftover staging temp file found: {}",
+            name
+        );
+    }
+
+    // 新ディレクトリから AppState::with_sqlite で開いて履歴が完全一致すること
+    let migrated_state = AppState::with_sqlite(new1.join("llm_desktop.db"), None);
+    let restored = migrated_state.get_session(&saved_sid).unwrap();
+    assert_eq!(restored.messages.len(), 2);
+    assert_eq!(restored.messages[0].content, "移行テスト用プロンプト: Noah's Ark");
+    assert_eq!(restored.messages[1].content, "移行後も完全に復元されるべき応答");
+    let _ = fs::remove_dir_all(&root1);
+
+    // Pattern 2: Windows ジャンクションによる旧ディレクトリ偽装 → 安全に無視 (NotFound)
+    #[cfg(windows)]
+    {
+        let root2 =
+            std::env::temp_dir().join(format!("noahs_ark_v211_mig_junc_{}", Uuid::new_v4()));
+        let outside = root2.join("outside_secret");
+        let appdata = root2.join("appdata");
+        let legacy_junc = appdata.join("com.llmdesktop.app");
+        let new2 = appdata.join("io.github.yumeml.noahs-ark");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&appdata).unwrap();
+        fs::write(outside.join("llm_desktop.db"), b"sensitive-external-db").unwrap();
+
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                legacy_junc.to_str().unwrap(),
+                outside.to_str().unwrap(),
+            ])
+            .status();
+        if status.map(|s| s.success()).unwrap_or(false) {
+            let res = migrate_legacy_app_data_dir(&new2, LEGACY_APP_IDENTIFIERS).unwrap();
+            assert_eq!(res, LegacyMigrationOutcome::NotFound);
+            assert!(!new2.join("llm_desktop.db").exists());
+        }
+        let _ = fs::remove_dir_all(&root2);
+    }
+}

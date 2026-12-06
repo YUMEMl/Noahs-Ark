@@ -1518,9 +1518,14 @@ where
             );
             let (diff, checkpoint_id, file_path) = if let Some(cp) = checkpoint_opt {
                 let d = Some(cp.diff.clone());
-                let cid = Some(cp.id.clone());
                 let fp = Some(cp.relative_path.clone());
-                file_checkpoints.push(cp);
+                let cid = if cp.can_revert() {
+                    let id = cp.id.clone();
+                    file_checkpoints.push(cp);
+                    Some(id)
+                } else {
+                    None
+                };
                 (d, cid, fp)
             } else {
                 (None, None, None)

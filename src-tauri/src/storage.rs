@@ -35,14 +35,23 @@ pub enum LegacyMigrationOutcome {
     },
 }
 
+fn is_non_empty_file(path: &Path) -> bool {
+    fs::metadata(path)
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false)
+}
+
 /// Bundle Identifier 変更時（`com.llmdesktop.app` -> `io.github.yumeml.noahs-ark`）に、
-/// 旧 AppData 内の SQLite DB（WAL/SHM 含む）・設定・履歴を非破壊かつ冪等に自動移行する。
+/// 旧 AppData 内の SQLite DB（WAL/SHM 含む）・設定・履歴を 2 フェーズ・非破壊かつ冪等に自動移行する。
+/// 途中失敗時はステージング済み一時ファイルおよび部分反映ファイルを全ロールバックし、WAL 欠損を防ぐ。
 /// Windows DPAPI 暗号化済み API キーは OS ユーザー鍵に紐づくため、移行先でもそのまま復号可能。
 pub fn migrate_legacy_app_data_dir(
     new_dir: &Path,
     legacy_identifiers: &[&str],
 ) -> Result<LegacyMigrationOutcome, String> {
-    if new_dir.join("llm_desktop.db").exists() || new_dir.join("state.json").exists() {
+    if is_non_empty_file(&new_dir.join("llm_desktop.db"))
+        || is_non_empty_file(&new_dir.join("state.json"))
+    {
         return Ok(LegacyMigrationOutcome::AlreadyInitialized);
     }
 
@@ -56,11 +65,14 @@ pub fn migrate_legacy_app_data_dir(
             continue;
         }
         let legacy_dir = parent_dir.join(trimmed);
-        if legacy_dir == new_dir || !legacy_dir.is_dir() {
+        if legacy_dir == new_dir
+            || !legacy_dir.is_dir()
+            || crate::tools::is_symlink_or_junction(&legacy_dir)
+        {
             continue;
         }
-        let has_legacy_data = legacy_dir.join("llm_desktop.db").is_file()
-            || legacy_dir.join("state.json").is_file();
+        let has_legacy_data = is_non_empty_file(&legacy_dir.join("llm_desktop.db"))
+            || is_non_empty_file(&legacy_dir.join("state.json"));
         if !has_legacy_data {
             continue;
         }
@@ -68,25 +80,52 @@ pub fn migrate_legacy_app_data_dir(
         fs::create_dir_all(new_dir)
             .map_err(|e| format!("Failed to create new app data dir: {}", e))?;
 
-        let mut copied_files = Vec::new();
+        // Phase 1: 全対象ファイルを一時ファイルへステージング（1つでも失敗したら全クリーンアップ）
+        let mut staged: Vec<(&str, std::path::PathBuf, std::path::PathBuf)> = Vec::new();
         for &filename in MIGRATABLE_DATA_FILES {
             let src = legacy_dir.join(filename);
-            if !src.is_file() {
+            if !src.is_file() || crate::tools::is_symlink_or_junction(&src) {
                 continue;
             }
             let dst = new_dir.join(filename);
             let tmp = new_dir.join(format!("{}.migrating.tmp", filename));
-            fs::copy(&src, &tmp).map_err(|e| {
-                format!("Failed to copy legacy data file '{}': {}", filename, e)
-            })?;
-            if fs::rename(&tmp, &dst).is_err() {
-                let _ = fs::remove_file(&dst);
-                fs::rename(&tmp, &dst).map_err(|e| {
-                    let _ = fs::remove_file(&tmp);
-                    format!("Failed to finalize migrated file '{}': {}", filename, e)
-                })?;
+            if let Err(e) = fs::copy(&src, &tmp) {
+                for (_, prev_tmp, _) in &staged {
+                    let _ = fs::remove_file(prev_tmp);
+                }
+                let _ = fs::remove_file(&tmp);
+                return Err(format!(
+                    "Failed to stage legacy data file '{}': {}",
+                    filename, e
+                ));
             }
-            copied_files.push(filename.to_string());
+            staged.push((filename, tmp, dst));
+        }
+
+        // Phase 2: 全ステージング成功後に一括コミット（途中失敗時は部分適用ファイルも破棄）
+        let mut committed: Vec<std::path::PathBuf> = Vec::new();
+        let mut copied_files: Vec<String> = Vec::new();
+        for (filename, tmp, dst) in &staged {
+            let rename_res = if fs::rename(tmp, dst).is_ok() {
+                Ok(())
+            } else {
+                let _ = fs::remove_file(dst);
+                fs::rename(tmp, dst)
+            };
+            if let Err(e) = rename_res {
+                for (_, rem_tmp, _) in &staged {
+                    let _ = fs::remove_file(rem_tmp);
+                }
+                for done_dst in &committed {
+                    let _ = fs::remove_file(done_dst);
+                }
+                return Err(format!(
+                    "Failed to finalize migrated file '{}': {}",
+                    filename, e
+                ));
+            }
+            committed.push(dst.clone());
+            copied_files.push((*filename).to_string());
         }
 
         let marker = format!(

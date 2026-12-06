@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { resolveLanguage, tr } from "../lib/i18n";
-import { notifyTurnCompletedIfBackground } from "../lib/settingsUtils";
+import {
+  notifyTurnCompletedIfBackground,
+  shouldAutoCompactBeforeSend,
+} from "../lib/settingsUtils";
 import { tauriApi } from "../lib/tauri";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import type {
@@ -1198,28 +1201,49 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
   sendMessage: async (content: string, images: ImageAttachment[] = []) => {
     const trimmed = content.trim();
-    const { currentSession, config, serverCtxSize, compacting } = get();
-    if ((!trimmed && images.length === 0) || !currentSession) return;
+    const {
+      currentSession,
+      config,
+      serverCtxSize,
+      compacting,
+      connectionStatus,
+    } = get();
+    if ((!trimmed && images.length === 0) || !currentSession || compacting) {
+      return;
+    }
 
     const sessionId = currentSession.id;
     set({ lastError: null });
 
-    // Auto-Compaction: コンテキスト上限 78% 超過かつ 6 メッセージ以上のとき送信前に自動圧縮
+    // Auto-Compaction: コンテキスト上限 78% 超過かつ 6 メッセージ以上（未接続エラー時はスキップ）
+    const params = currentSession.params ?? config?.defaultParams;
+    const ctxCap =
+      params?.contextLimit ?? serverCtxSize ?? config?.server.ctxSize ?? 8192;
+    const estTokens = config
+      ? estimateSessionContextTokens(
+          config.systemPrompt,
+          currentSession.messages,
+          trimmed,
+        )
+      : 0;
     if (
-      config?.ui.autoCompact &&
-      !compacting &&
-      currentSession.messages.length >= 6
+      shouldAutoCompactBeforeSend({
+        autoCompactEnabled: config?.ui.autoCompact,
+        compacting,
+        connectionStatus,
+        messageCount: currentSession.messages.length,
+        estimatedTokens: estTokens,
+        ctxLimit: ctxCap,
+      })
     ) {
-      const params = currentSession.params ?? config.defaultParams;
-      const ctxCap =
-        params.contextLimit ?? serverCtxSize ?? config.server.ctxSize ?? 8192;
-      const estTokens = estimateSessionContextTokens(
-        config.systemPrompt,
-        currentSession.messages,
-        trimmed,
-      );
-      if (estTokens >= Math.floor(ctxCap * 0.78)) {
-        await get().compactSession(4);
+      const compacted = await get().compactSession(4);
+      // 圧縮待機中にユーザーが別セッションへ切り替えた場合は旧セッションへ誤送信しない
+      if (get().currentSession?.id !== sessionId) {
+        return;
+      }
+      if (!compacted) {
+        // 自動圧縮のみ失敗しても、通常送信を優先して続行（失敗バナーは通常送信成功時に残さない）
+        set({ lastError: null });
       }
     }
 
@@ -1323,8 +1347,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   compactSession: async (keepRecent = 4) => {
-    const { currentSession, compacting } = get();
-    if (!currentSession || compacting || currentSession.isStreaming) {
+    const { currentSession, compacting, streamingMessages } = get();
+    if (
+      !currentSession ||
+      compacting ||
+      currentSession.isStreaming ||
+      Boolean(streamingMessages[currentSession.id])
+    ) {
       return false;
     }
     const lang = resolveLanguage(get().config?.ui.language);
@@ -1465,7 +1494,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         state.sessions.find((s) => s.id === sessionId)?.title ??
         state.currentSession?.title ??
         "";
-      notifyTurnCompletedIfBackground(state.config?.ui.notifyOnComplete, title);
+      notifyTurnCompletedIfBackground(
+        state.config?.ui.notifyOnComplete,
+        title,
+        resolveLanguage(state.config?.ui.language),
+      );
     }
 
     void (async () => {

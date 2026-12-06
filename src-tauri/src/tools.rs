@@ -439,13 +439,21 @@ pub fn read_workspace_file(workspace_dir: &str, path: &str) -> Result<String, St
     }
 }
 
-/// Unified Diff を純粋 Rust で生成する（巨大ファイル時の二次計算 DoS を防止するため O(N) 前後一致トリム＋LCS 上限付き）
+/// マルチハンク対応の Unified Diff を純粋 Rust で生成する
+/// （前後一致トリム＋LCS 上限付き、離れた 2 箇所の編集も独立ハンク `@@` に分離して欠落を防止）
 pub fn build_unified_diff(
     rel_path: &str,
     old_text: &str,
     new_text: &str,
     max_diff_lines: usize,
 ) -> String {
+    #[derive(Clone, Copy)]
+    enum DiffOp<'a> {
+        Equal(&'a str, usize, usize),
+        Del(&'a str, usize),
+        Add(&'a str, usize),
+    }
+
     let old_norm = old_text.replace("\r\n", "\n");
     let new_norm = new_text.replace("\r\n", "\n");
     let old_lines: Vec<&str> = if old_norm.is_empty() {
@@ -458,6 +466,10 @@ pub fn build_unified_diff(
     } else {
         new_norm.split('\n').collect()
     };
+
+    let mut out = Vec::new();
+    out.push(format!("--- a/{}", rel_path));
+    out.push(format!("+++ b/{}", rel_path));
 
     let mut prefix = 0usize;
     let min_len = old_lines.len().min(new_lines.len());
@@ -473,35 +485,27 @@ pub fn build_unified_diff(
         suffix += 1;
     }
 
-    let old_mid_end = old_lines.len() - suffix;
-    let new_mid_end = new_lines.len() - suffix;
-
-    let mut out = Vec::new();
-    out.push(format!("--- a/{}", rel_path));
-    out.push(format!("+++ b/{}", rel_path));
-
     if prefix == old_lines.len() && prefix == new_lines.len() {
         out.push("(no changes)".to_string());
         return out.join("\n");
     }
 
-    let ctx_before_start = prefix.saturating_sub(3);
-    let ctx_after_end_old = (old_mid_end + 3).min(old_lines.len());
-    let ctx_after_end_new = (new_mid_end + 3).min(new_lines.len());
+    let old_mid_end = old_lines.len() - suffix;
+    let new_mid_end = new_lines.len() - suffix;
 
-    let hunk_old_len = ctx_after_end_old - ctx_before_start;
-    let hunk_new_len = ctx_after_end_new - ctx_before_start;
-    out.push(format!(
-        "@@ -{},{} +{},{} @@",
-        ctx_before_start + 1,
-        hunk_old_len,
-        ctx_before_start + 1,
-        hunk_new_len
-    ));
+    // 変更前後の最大 3 行だけ残したフラット DiffOp 列を構築
+    const CTX: usize = 3;
+    let keep_prefix_start = prefix.saturating_sub(CTX);
+    let keep_suffix_len = suffix.min(CTX);
 
-    let mut body: Vec<String> = Vec::new();
-    for line in &old_lines[ctx_before_start..prefix] {
-        body.push(format!(" {}", line));
+    let mut ops: Vec<DiffOp<'_>> = Vec::new();
+    for (idx, line) in old_lines
+        .iter()
+        .enumerate()
+        .take(prefix)
+        .skip(keep_prefix_start)
+    {
+        ops.push(DiffOp::Equal(line, idx + 1, idx + 1));
     }
 
     let old_mid = &old_lines[prefix..old_mid_end];
@@ -525,36 +529,102 @@ pub fn build_unified_diff(
         let mut j = 0usize;
         while i < m && j < n {
             if old_mid[i] == new_mid[j] {
-                body.push(format!(" {}", old_mid[i]));
+                ops.push(DiffOp::Equal(old_mid[i], prefix + i + 1, prefix + j + 1));
                 i += 1;
                 j += 1;
             } else if dp[i + 1][j] >= dp[i][j + 1] {
-                body.push(format!("-{}", old_mid[i]));
+                ops.push(DiffOp::Del(old_mid[i], prefix + i + 1));
                 i += 1;
             } else {
-                body.push(format!("+{}", new_mid[j]));
+                ops.push(DiffOp::Add(new_mid[j], prefix + j + 1));
                 j += 1;
             }
         }
         while i < m {
-            body.push(format!("-{}", old_mid[i]));
+            ops.push(DiffOp::Del(old_mid[i], prefix + i + 1));
             i += 1;
         }
         while j < n {
-            body.push(format!("+{}", new_mid[j]));
+            ops.push(DiffOp::Add(new_mid[j], prefix + j + 1));
             j += 1;
         }
     } else {
-        for line in old_mid {
-            body.push(format!("-{}", line));
+        for (i, line) in old_mid.iter().enumerate() {
+            ops.push(DiffOp::Del(line, prefix + i + 1));
         }
-        for line in new_mid {
-            body.push(format!("+{}", line));
+        for (j, line) in new_mid.iter().enumerate() {
+            ops.push(DiffOp::Add(line, prefix + j + 1));
         }
     }
 
-    for line in &old_lines[old_mid_end..ctx_after_end_old] {
-        body.push(format!(" {}", line));
+    for k in 0..keep_suffix_len {
+        ops.push(DiffOp::Equal(
+            old_lines[old_mid_end + k],
+            old_mid_end + k + 1,
+            new_mid_end + k + 1,
+        ));
+    }
+
+    // 変更行インデックス群を 2*CTX 行超の未変更ギャップでマルチハンク分割
+    let change_indices: Vec<usize> = ops
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, op)| match op {
+            DiffOp::Equal(_, _, _) => None,
+            _ => Some(idx),
+        })
+        .collect();
+
+    let mut hunk_ranges: Vec<(usize, usize)> = Vec::new();
+    for ch_idx in change_indices {
+        let start = ch_idx.saturating_sub(CTX);
+        let end = (ch_idx + CTX + 1).min(ops.len());
+        if let Some(last) = hunk_ranges.last_mut() {
+            if start <= last.1 {
+                last.1 = last.1.max(end);
+                continue;
+            }
+        }
+        hunk_ranges.push((start, end));
+    }
+
+    let mut body: Vec<String> = Vec::new();
+    for (h_start, h_end) in hunk_ranges {
+        let slice = &ops[h_start..h_end];
+        let old_start = slice
+            .iter()
+            .find_map(|op| match *op {
+                DiffOp::Equal(_, ol, _) | DiffOp::Del(_, ol) => Some(ol),
+                DiffOp::Add(_, _) => None,
+            })
+            .unwrap_or(prefix + 1);
+        let new_start = slice
+            .iter()
+            .find_map(|op| match *op {
+                DiffOp::Equal(_, _, nl) | DiffOp::Add(_, nl) => Some(nl),
+                DiffOp::Del(_, _) => None,
+            })
+            .unwrap_or(prefix + 1);
+        let old_len = slice
+            .iter()
+            .filter(|op| matches!(op, DiffOp::Equal(_, _, _) | DiffOp::Del(_, _)))
+            .count();
+        let new_len = slice
+            .iter()
+            .filter(|op| matches!(op, DiffOp::Equal(_, _, _) | DiffOp::Add(_, _)))
+            .count();
+
+        body.push(format!(
+            "@@ -{},{} +{},{} @@",
+            old_start, old_len, new_start, new_len
+        ));
+        for op in slice {
+            match *op {
+                DiffOp::Equal(line, _, _) => body.push(format!(" {}", line)),
+                DiffOp::Del(line, _) => body.push(format!("-{}", line)),
+                DiffOp::Add(line, _) => body.push(format!("+{}", line)),
+            }
+        }
     }
 
     let cap = max_diff_lines.max(10);
@@ -641,12 +711,21 @@ pub fn write_workspace_file_with_checkpoint(
         .to_string_lossy()
         .replace('\\', "/");
 
-    let diff = build_unified_diff(
-        &rel_path,
-        previous_content.as_deref().unwrap_or(""),
-        content,
-        180,
-    );
+    let diff = if existed_before && previous_content.is_none() {
+        format!(
+            "--- a/{} (previous file was binary or exceeded 512KB; snapshot omitted)\n+++ b/{}\n(overwrote with {} bytes)",
+            rel_path,
+            rel_path,
+            content.len()
+        )
+    } else {
+        build_unified_diff(
+            &rel_path,
+            previous_content.as_deref().unwrap_or(""),
+            content,
+            180,
+        )
+    };
 
     fs::write(&safe_path, content)
         .map_err(|e| format!("[IO_ERROR] Failed to write file: {}", e))?;
@@ -683,6 +762,7 @@ pub fn write_workspace_file(
 pub fn revert_workspace_checkpoint(
     checkpoint: &FileCheckpoint,
     active_workspace_dir: &str,
+    permission: PermissionLevel,
 ) -> Result<String, String> {
     if checkpoint.reverted {
         return Err("This file checkpoint has already been reverted.".to_string());
@@ -701,7 +781,12 @@ pub fn revert_workspace_checkpoint(
     if safe_path == cp_root || safe_path.is_dir() {
         return Err("[INVALID_PATH] Invalid checkpoint target path.".to_string());
     }
-    check_protected_write_target(&safe_path, &cp_root, PermissionLevel::AutoReview)?;
+    let effective_perm = if permission == PermissionLevel::AllowAll {
+        PermissionLevel::AllowAll
+    } else {
+        PermissionLevel::AutoReview
+    };
+    check_protected_write_target(&safe_path, &cp_root, effective_perm)?;
     if is_symlink_or_junction(&safe_path) {
         return Err(
             "[SECURITY_BLOCKED] Reverting through a symlink or junction is prohibited.".to_string(),
@@ -1605,10 +1690,13 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("app.ts")).unwrap(), "line1\nnewValue\nline3\n");
 
         // Cross-workspace revert must fail
-        assert!(revert_workspace_checkpoint(&mod_out.checkpoint, other_ws).is_err());
+        assert!(
+            revert_workspace_checkpoint(&mod_out.checkpoint, other_ws, PermissionLevel::AutoReview)
+                .is_err()
+        );
 
         // Legitimate revert restores exact original content
-        revert_workspace_checkpoint(&mod_out.checkpoint, ws).unwrap();
+        revert_workspace_checkpoint(&mod_out.checkpoint, ws, PermissionLevel::AutoReview).unwrap();
         assert_eq!(fs::read_to_string(dir.join("app.ts")).unwrap(), "line1\noldValue\nline3\n");
 
         // 2. Create brand new file and verify revert deletes it cleanly
@@ -1621,7 +1709,7 @@ mod tests {
         .unwrap();
         assert!(!new_out.checkpoint.existed_before);
         assert!(dir.join("created.txt").is_file());
-        revert_workspace_checkpoint(&new_out.checkpoint, ws).unwrap();
+        revert_workspace_checkpoint(&new_out.checkpoint, ws, PermissionLevel::AutoReview).unwrap();
         assert!(!dir.join("created.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);
