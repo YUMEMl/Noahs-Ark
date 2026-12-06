@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { APP_VERSION, resolveLanguage, tr } from "../lib/i18n";
 import { maskServerLogLine } from "../lib/settingsUtils";
 import { normalizeShortcutKeyChar } from "../lib/shortcuts";
 import { tauriApi } from "../lib/tauri";
@@ -63,41 +64,84 @@ export type SettingsTab =
 export interface SettingsNavEntry {
   id: SettingsTab;
   group: "アプリ" | "アシスタント" | "システム" | "ローカルモデル";
+  groupEn: "App" | "Assistant" | "System" | "Local Models";
   label: string;
+  labelEn: string;
   icon: typeof Settings;
 }
 
 export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
-  { id: "general", group: "アプリ", label: "一般", icon: Settings },
+  {
+    id: "general",
+    group: "アプリ",
+    groupEn: "App",
+    label: "一般",
+    labelEn: "General",
+    icon: Settings,
+  },
   {
     id: "keybindings",
     group: "アプリ",
+    groupEn: "App",
     label: "ショートカット",
+    labelEn: "Shortcuts",
     icon: Keyboard,
   },
-  { id: "agent", group: "アシスタント", label: "エージェント", icon: Bot },
+  {
+    id: "agent",
+    group: "アシスタント",
+    groupEn: "Assistant",
+    label: "エージェント",
+    labelEn: "Agent",
+    icon: Bot,
+  },
   {
     id: "params",
     group: "アシスタント",
+    groupEn: "Assistant",
     label: "モデル・推論",
+    labelEn: "Model & Sampling",
     icon: Sliders,
   },
-  { id: "memory", group: "アシスタント", label: "メモリ", icon: Brain },
-  { id: "sessions", group: "システム", label: "セッション", icon: Archive },
+  {
+    id: "memory",
+    group: "アシスタント",
+    groupEn: "Assistant",
+    label: "メモリ",
+    labelEn: "Memory",
+    icon: Brain,
+  },
+  {
+    id: "sessions",
+    group: "システム",
+    groupEn: "System",
+    label: "セッション",
+    labelEn: "Sessions",
+    icon: Archive,
+  },
   {
     id: "connection",
     group: "ローカルモデル",
+    groupEn: "Local Models",
     label: "接続・API",
+    labelEn: "Connection & API",
     icon: Plug,
   },
-  { id: "runtime", group: "ローカルモデル", label: "ランタイム", icon: Gauge },
+  {
+    id: "runtime",
+    group: "ローカルモデル",
+    groupEn: "Local Models",
+    label: "ランタイム",
+    labelEn: "Runtime",
+    icon: Gauge,
+  },
 ];
 
-const NAV_GROUPS: SettingsNavEntry["group"][] = [
-  "アプリ",
-  "アシスタント",
-  "システム",
-  "ローカルモデル",
+const NAV_GROUPS: { ja: SettingsNavEntry["group"]; en: SettingsNavEntry["groupEn"] }[] = [
+  { ja: "アプリ", en: "App" },
+  { ja: "アシスタント", en: "Assistant" },
+  { ja: "システム", en: "System" },
+  { ja: "ローカルモデル", en: "Local Models" },
 ];
 
 interface SettingsModalProps {
@@ -752,6 +796,7 @@ export function SettingsModal({
 
   const activeAccent: AccentMode =
     ui.accent === "indigo" || !ui.accent ? "blue" : ui.accent;
+  const lang = resolveLanguage(ui.language);
   const activeVram: VramProtectionLevel = config.vramProtection ?? "relaxed";
   const extraPrefixes = config.autoReviewExtraReadonlyPrefixes ?? [];
 
@@ -772,17 +817,17 @@ export function SettingsModal({
         }}
       >
         <div className="flex-1 space-y-4 overflow-y-auto">
-          {NAV_GROUPS.map((groupName) => {
+          {NAV_GROUPS.map((groupSpec) => {
             const items = SETTINGS_NAV_ENTRIES.filter(
-              (n) => n.group === groupName,
+              (n) => n.group === groupSpec.ja,
             );
             return (
-              <div key={groupName}>
+              <div key={groupSpec.ja}>
                 <div
                   className="mb-1 px-2 text-[11px] font-medium"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  {groupName}
+                  {lang === "en" ? groupSpec.en : groupSpec.ja}
                 </div>
                 <div className="space-y-0.5">
                   {items.map((item) => {
@@ -815,7 +860,9 @@ export function SettingsModal({
                               : "var(--text-muted)",
                           }}
                         />
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate">
+                          {lang === "en" ? item.labelEn : item.label}
+                        </span>
                       </button>
                     );
                   })}
@@ -823,6 +870,15 @@ export function SettingsModal({
               </div>
             );
           })}
+        </div>
+        <div
+          className="mt-2 border-t px-2 pt-2.5 font-mono text-[10.5px] tabular-nums"
+          style={{
+            borderColor: "var(--border-subtle)",
+            color: "var(--text-muted)",
+          }}
+        >
+          LLM Desktop v{APP_VERSION}
         </div>
       </nav>
 
@@ -832,24 +888,78 @@ export function SettingsModal({
           key={tab}
           className="animate-view-in mx-auto max-w-[680px] space-y-6"
         >
-          {/* 1. 一般（通知・送信キー・外観統合） */}
+          {/* 1. 一般（言語・通知・送信キー・外観・アプリ情報統合） */}
           {tab === "general" && (
             <>
-              <GroupSheet label="動作・通知">
+              <GroupSheet label={tr(lang, "言語・動作", "Language & Behavior")}>
                 <div className="flex items-center justify-between gap-4 px-4 py-3">
                   <div>
-                    <p className="text-xs font-medium">応答完了時に通知</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "表示言語", "Display Language")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      バックグラウンド中に生成が終わると通知します
+                      {tr(
+                        lang,
+                        "インターフェースの表示言語を切り替えます",
+                        "Switch the interface language (Japanese / English)",
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        { id: "ja", label: "日本語" },
+                        { id: "en", label: "English" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = lang === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => void patchUi({ language: opt.id })}
+                          className="rounded-md border px-3 py-1 text-xs transition-colors duration-100"
+                          style={{
+                            backgroundColor: active
+                              ? "var(--nav-active-bg)"
+                              : "transparent",
+                            borderColor: active
+                              ? "var(--accent)"
+                              : "var(--border-subtle)",
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3"
+                  style={hairline}
+                >
+                  <div>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "応答完了時に通知", "Notify on completion")}
+                    </p>
+                    <p
+                      className="mt-0.5 text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {tr(
+                        lang,
+                        "バックグラウンド中に生成が終わると通知します",
+                        "Send a desktop notification when generation finishes in the background",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
                     checked={Boolean(ui.notifyOnComplete)}
                     onChange={(v) => void patchUi({ notifyOnComplete: v })}
-                    ariaLabel="応答完了時に通知"
+                    ariaLabel={tr(lang, "応答完了時に通知", "Notify on completion")}
                   />
                 </div>
                 <div
@@ -857,18 +967,24 @@ export function SettingsModal({
                   style={hairline}
                 >
                   <div>
-                    <p className="text-xs font-medium">Enter キーで送信</p>
+                    <p className="text-xs font-medium">
+                      {tr(lang, "Enter キーで送信", "Send on Enter")}
+                    </p>
                     <p
                       className="mt-0.5 text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      オフにすると Ctrl+Enter で送信、Enter で改行します
+                      {tr(
+                        lang,
+                        "オフにすると Ctrl+Enter で送信、Enter で改行します",
+                        "When off, use Ctrl+Enter to send and Enter for a new line",
+                      )}
                     </p>
                   </div>
                   <ToggleSwitch
                     checked={ui.sendOnEnter !== false}
                     onChange={(v) => void patchUi({ sendOnEnter: v })}
-                    ariaLabel="Enterキーで送信"
+                    ariaLabel={tr(lang, "Enterキーで送信", "Send on Enter")}
                   />
                 </div>
               </GroupSheet>
@@ -1067,8 +1183,49 @@ export function SettingsModal({
                   <ToggleSwitch
                     checked={ui.autoCollapseThink !== false}
                     onChange={(v) => void patchUi({ autoCollapseThink: v })}
-                    ariaLabel="思考ブロックを自動で閉じる"
+                    ariaLabel={tr(lang, "思考ブロックを自動で閉じる", "Auto-collapse thinking blocks")}
                   />
+                </div>
+              </GroupSheet>
+
+              <GroupSheet label={tr(lang, "アプリ情報", "About")}>
+                <div className="flex items-center justify-between gap-4 px-4 py-3 text-xs">
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {tr(lang, "アプリケーション", "Application")}
+                  </span>
+                  <span className="font-medium">LLM Desktop (Noah&apos;s Ark)</span>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
+                  style={hairline}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {tr(lang, "バージョン", "Version")}
+                  </span>
+                  <span className="font-mono tabular-nums">v{APP_VERSION}</span>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
+                  style={hairline}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {tr(lang, "ライセンス", "License")}
+                  </span>
+                  <span className="font-mono">MIT License</span>
+                </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
+                  style={hairline}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {tr(lang, "リポジトリ", "Repository")}
+                  </span>
+                  <span
+                    className="font-mono text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    github.com/YUMEMl/Noahs-Ark
+                  </span>
                 </div>
               </GroupSheet>
             </>

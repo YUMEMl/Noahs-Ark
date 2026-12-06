@@ -34,6 +34,7 @@ import {
   formatSessionAsMarkdown,
   triggerTextDownload,
 } from "./lib/exportMarkdown";
+import { resolveLanguage, tr } from "./lib/i18n";
 import {
   createSettingsHistory,
   goBackSettingsHistory,
@@ -80,6 +81,7 @@ export default function App() {
 
   const init = useChatStore((s) => s.init);
   const config = useChatStore((s) => s.config);
+  const lang = resolveLanguage(config?.ui.language);
   const currentSession = useChatStore((s) => s.currentSession);
   const streamingMessages = useChatStore((s) => s.streamingMessages);
   const connectionStatus = useChatStore((s) => s.connectionStatus);
@@ -305,10 +307,10 @@ export default function App() {
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-primary)",
                 }}
-                title="アプリに戻る (Esc)"
+                title={tr(lang, "アプリに戻る (Esc)", "Back to App (Esc)")}
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                アプリに戻る
+                {tr(lang, "アプリに戻る", "Back to App")}
               </button>
             </div>
 
@@ -345,7 +347,9 @@ export default function App() {
                 data-tauri-drag-region
                 className="ml-1 truncate text-[13px] font-semibold tracking-tight"
               >
-                {currentSettingsNav.label}
+                {lang === "en"
+                  ? currentSettingsNav.labelEn
+                  : currentSettingsNav.label}
               </span>
 
               {savedIndicator && (
@@ -354,7 +358,7 @@ export default function App() {
                   style={{ color: "var(--text-muted)" }}
                 >
                   <Check className="h-3 w-3 text-emerald-400" />
-                  保存済
+                  {tr(lang, "保存済", "Saved")}
                 </span>
               )}
             </div>

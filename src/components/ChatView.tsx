@@ -1,5 +1,6 @@
 import { ArrowDown, Cpu, Radar, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 import { InputBar } from "./InputBar";
 import { MessageBubble } from "./MessageBubble";
@@ -38,6 +39,7 @@ export function ChatView() {
   const [discoverHint, setDiscoverHint] = useState<string | null>(null);
 
   const isLight = config?.ui.theme === "light";
+  const lang = resolveLanguage(config?.ui.language);
   const fontSizeClass =
     config?.ui.fontSize === "sm"
       ? "text-[13px]"
@@ -120,10 +122,10 @@ export function ChatView() {
               style={{ color: "var(--text-muted)" }}
             >
               {isServerStarting
-                ? "ローカルサーバー起動中..."
+                ? tr(lang, "ローカルサーバー起動中...", "Starting local server...")
                 : connectionStatus === "connected"
                   ? config?.apiUrl
-                  : "未接続"}
+                  : tr(lang, "未接続", "Disconnected")}
             </span>
           </div>
         </div>
@@ -140,9 +142,11 @@ export function ChatView() {
               }}
             >
               <span className="truncate">
-                ローカルサーバー（主力モデル
-                {config?.server.launchRouter ? " + 126M ルーター" : ""}
-                ）を起動しています...
+                {tr(
+                  lang,
+                  `ローカルサーバー（主力モデル${config?.server.launchRouter ? " + 126M ルーター" : ""}）を起動しています...`,
+                  `Starting local server (Main${config?.server.launchRouter ? " + 126M Router" : ""})...`,
+                )}
               </span>
               <span
                 className="shrink-0 font-mono text-[11px]"
@@ -169,7 +173,11 @@ export function ChatView() {
                 {discoverHint ??
                   (discoveredServers.length > 0
                     ? `${discoveredServers[0].label} (${discoveredServers[0].apiUrl})`
-                    : `接続先に応答がありません (${config?.apiUrl ?? "127.0.0.1:8080"})`)}
+                    : tr(
+                        lang,
+                        `接続先に応答がありません (${config?.apiUrl ?? "127.0.0.1:8080"})`,
+                        `No response from endpoint (${config?.apiUrl ?? "127.0.0.1:8080"})`,
+                      ))}
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
                 {discoveredServers.length > 0 ? (
@@ -189,7 +197,7 @@ export function ChatView() {
                     }}
                   >
                     <Radar className="h-3 w-3" />
-                    接続
+                    {tr(lang, "接続", "Connect")}
                   </button>
                 ) : hasConfiguredServer ? (
                   <button
@@ -202,7 +210,7 @@ export function ChatView() {
                     }}
                   >
                     <Cpu className="h-3 w-3" />
-                    サーバー起動
+                    {tr(lang, "サーバー起動", "Start Server")}
                   </button>
                 ) : threeTierPreset ? (
                   <button
@@ -215,7 +223,7 @@ export function ChatView() {
                     }}
                   >
                     <Cpu className="h-3 w-3" />
-                    3-Tier 自動起動を有効化
+                    {tr(lang, "3-Tier 自動起動を有効化", "Enable 3-Tier Auto-Start")}
                   </button>
                 ) : (
                   <button
@@ -229,7 +237,9 @@ export function ChatView() {
                     }}
                   >
                     <Radar className="h-3 w-3" />
-                    {discovering ? "検出中..." : "自動検出"}
+                    {discovering
+                      ? tr(lang, "検出中...", "Scanning...")
+                      : tr(lang, "自動検出", "Auto-Discover")}
                   </button>
                 )}
                 <button

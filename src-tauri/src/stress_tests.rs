@@ -1349,6 +1349,7 @@ fn v210_extended_model_params_presets_and_ui_preferences() {
             theme: "midnight".to_string(),
             accent: "indigo".to_string(),
             font_size: "sm".to_string(),
+            language: "en".to_string(),
             sidebar_collapsed: false,
             right_drawer_open: true,
             show_status_bar: true,

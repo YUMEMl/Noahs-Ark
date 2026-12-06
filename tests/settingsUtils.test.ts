@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { APP_VERSION, resolveLanguage, tr } from "../src/lib/i18n";
 import {
   createSettingsHistory,
   formatCompactCtx,
@@ -175,5 +176,14 @@ describe("v2.7.0 settings utilities & Bionic features", () => {
     });
     expect(useChatStore.getState().serverStatus.phase).toBe("error");
     expect(useChatStore.getState().lastError).toBe("port 1235 busy");
+  });
+
+  test("i18n helper switches ja/en cleanly and exposes APP_VERSION", () => {
+    expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(resolveLanguage(undefined)).toBe("ja");
+    expect(resolveLanguage("ja")).toBe("ja");
+    expect(resolveLanguage("en")).toBe("en");
+    expect(tr("ja", "設定", "Settings")).toBe("設定");
+    expect(tr("en", "設定", "Settings")).toBe("Settings");
   });
 });

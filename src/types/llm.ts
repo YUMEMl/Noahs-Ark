@@ -42,6 +42,7 @@ export interface SystemPromptPreset {
 export type ThemeMode = "dark" | "midnight" | "light";
 export type AccentMode = "monochrome" | "indigo" | "blue" | "emerald" | "amber";
 export type FontSizeMode = "sm" | "md" | "lg";
+export type LanguageMode = "ja" | "en";
 export type PermissionLevel = "off" | "ask" | "auto_review" | "allow_all";
 export type CommandRisk = "safe_read_only" | "needs_approval" | "high_risk";
 export type VramProtectionLevel = "off" | "relaxed" | "balanced" | "strict";
@@ -75,6 +76,7 @@ export interface UiPreferences {
   theme: ThemeMode;
   accent?: AccentMode;
   fontSize: FontSizeMode;
+  language?: LanguageMode;
   sidebarCollapsed: boolean;
   rightDrawerOpen: boolean;
   showStatusBar?: boolean;

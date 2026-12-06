@@ -1,6 +1,6 @@
 [package]
 name = "llm-desktop"
-version = "2.9.1"
+version = "2.10.0"
 description = "Native Local LLM Desktop GUI with 3-Tier Auto-Router, Local RAG, and Agentic Tool Calling"
 license = "MIT"
 edition = "2021"

@@ -2,6 +2,14 @@
 
 All notable changes to LLM Desktop are documented here.
 
+## [2.10.0] - 2026-12-06
+
+### Added
+- Bilingual UI support (**Japanese / English**) with instant auto-save switching in Settings → General (`UiPreferences.language`).
+- Built-in **About / Version** section in Settings → General and subtle version footer (`v2.10.0`) in the Settings sidebar.
+- Pure English `README.md` with dedicated Japanese `README.ja.md`.
+- Reproducible full-scratch **Noah's Ark Router 126M** training & evaluation pipeline in `training/router-126m/`.
+
 ## [2.9.1] - 2026-12-06
 
 ### Added

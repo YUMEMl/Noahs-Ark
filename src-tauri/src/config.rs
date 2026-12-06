@@ -376,6 +376,8 @@ pub struct UiPreferences {
     pub accent: String,
     #[serde(default = "default_font_size")]
     pub font_size: String,
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default)]
     pub sidebar_collapsed: bool,
     #[serde(default)]
@@ -408,6 +410,10 @@ fn default_font_size() -> String {
     "md".to_string()
 }
 
+fn default_language() -> String {
+    "ja".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -418,6 +424,7 @@ impl Default for UiPreferences {
             theme: default_theme(),
             accent: default_accent(),
             font_size: default_font_size(),
+            language: default_language(),
             sidebar_collapsed: false,
             right_drawer_open: false,
             show_status_bar: false,
@@ -446,6 +453,9 @@ impl UiPreferences {
         }
         if !matches!(self.font_size.as_str(), "sm" | "md" | "lg") {
             return Err("fontSize must be 'sm', 'md', or 'lg'".to_string());
+        }
+        if !matches!(self.language.as_str(), "ja" | "en") {
+            return Err("language must be 'ja' or 'en'".to_string());
         }
         self.shortcuts.validate()?;
         Ok(())
@@ -1715,6 +1725,18 @@ mod tests {
         .is_err());
         assert!(UiPreferences {
             font_size: "xl".to_string(),
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(UiPreferences {
+            language: "en".to_string(),
+            ..Default::default()
+        }
+        .validate()
+        .is_ok());
+        assert!(UiPreferences {
+            language: "fr".to_string(),
             ..Default::default()
         }
         .validate()

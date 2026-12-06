@@ -42,6 +42,7 @@ import {
 } from "../lib/attachments";
 import { formatSessionAsMarkdown } from "../lib/exportMarkdown";
 import { formatCompactCtx } from "../lib/settingsUtils";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import { useChatStore } from "../store/chatStore";
@@ -1016,7 +1017,11 @@ export function InputBar({ centered = false }: InputBarProps) {
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             rows={2}
-            placeholder="メッセージを入力..."
+            placeholder={tr(
+              resolveLanguage(config?.ui.language),
+              "メッセージを入力...",
+              "Send a message...",
+            )}
             disabled={isStreaming}
             className={`max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-sm leading-relaxed outline-none disabled:opacity-50 ${
               isLight
@@ -1472,7 +1477,12 @@ export function InputBar({ centered = false }: InputBarProps) {
             className="mt-1.5 flex items-center justify-end gap-3 px-1 font-mono text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}
           >
-            {text.length > 0 && <span>{text.length} 文字</span>}
+            {text.length > 0 && (
+              <span>
+                {text.length}{" "}
+                {tr(resolveLanguage(config?.ui.language), "文字", "chars")}
+              </span>
+            )}
             <span
               className={
                 ctxPct >= 85
@@ -1481,14 +1491,18 @@ export function InputBar({ centered = false }: InputBarProps) {
                     ? "text-amber-400"
                     : undefined
               }
-              title={`概算コンテキスト使用量: ${estTokens.toLocaleString()} / ${ctxLimit.toLocaleString()} tokens (${ctxPct}%)${
+              title={`Context: ${estTokens.toLocaleString()} / ${ctxLimit.toLocaleString()} tokens (${ctxPct}%)${
                 gpuTelemetry
                   ? ` · VRAM ${(gpuTelemetry.vramUsedMb / 1024).toFixed(1)}/${(gpuTelemetry.vramTotalMb / 1024).toFixed(0)}GB (${gpuTelemetry.temperatureC}°C)`
                   : ""
               }`}
             >
-              コンテキスト長 : {estTokens.toLocaleString()} /{" "}
-              {formatCompactCtx(ctxLimit)}
+              {tr(
+                resolveLanguage(config?.ui.language),
+                "コンテキスト長",
+                "Context",
+              )}{" "}
+              : {estTokens.toLocaleString()} / {formatCompactCtx(ctxLimit)}
             </span>
           </div>
         )}

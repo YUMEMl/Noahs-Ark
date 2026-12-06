@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { filterSessions } from "../lib/exportMarkdown";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 import type { SessionSummary } from "../types/llm";
 
@@ -37,6 +38,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   const compareMode = useChatStore((s) => s.compareMode);
   const config = useChatStore((s) => s.config);
   const isLight = config?.ui.theme === "light";
+  const lang = resolveLanguage(config?.ui.language);
   const workspaceDir = config?.workspaceDir ?? "";
 
   const setSearchQuery = useChatStore((s) => s.setSearchQuery);
@@ -277,7 +279,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           className="px-2 pb-1 text-[11px] font-medium"
           style={{ color: "var(--text-muted)" }}
         >
-          プロジェクト
+          {tr(lang, "プロジェクト", "Workspace")}
         </div>
         {workspaceDir ? (
           <div
@@ -323,7 +325,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
             className={navBtnCls(false)}
           >
             <FolderPlus className="h-3.5 w-3.5 text-zinc-400" />
-            フォルダを選択
+            {tr(lang, "フォルダを選択", "Open Folder")}
           </button>
         )}
       </div>
@@ -339,7 +341,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           className={navBtnCls(false)}
         >
           <SquarePen className="h-3.5 w-3.5 text-zinc-400" />
-          新規チャット
+          {tr(lang, "新規チャット", "New Chat")}
         </button>
         <button
           type="button"
@@ -347,7 +349,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           className={navBtnCls(false)}
         >
           <EyeOff className="h-3.5 w-3.5 text-zinc-400" />
-          一時チャット
+          {tr(lang, "一時チャット", "Temporary Chat")}
         </button>
         <button
           type="button"
@@ -355,7 +357,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           className={navBtnCls(compareMode)}
         >
           <Columns2 className="h-3.5 w-3.5 text-zinc-400" />
-          並列比較
+          {tr(lang, "並列比較", "Compare")}
         </button>
 
         <div className="relative pt-1.5">
@@ -364,7 +366,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
             type="text"
             value={searchQuery}
             onChange={(e) => void setSearchQuery(e.target.value)}
-            placeholder="検索..."
+            placeholder={tr(lang, "検索...", "Search...")}
             className={`w-full rounded-lg border py-1 pl-8 pr-7 text-xs outline-none transition ${
               isLight
                 ? "border-black/[0.08] bg-white text-zinc-800 placeholder-zinc-400 focus:border-black/20"
@@ -388,14 +390,14 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
       <div className="flex-1 overflow-y-auto px-2 pb-2">
         {filtered.length === 0 ? (
           <p className="px-3 py-4 text-center text-xs text-zinc-500">
-            一致するチャットがありません
+            {tr(lang, "一致するチャットがありません", "No matching chats")}
           </p>
         ) : (
           <div className="space-y-3">
             {pinnedList.length > 0 && (
               <div>
                 <div className="px-2 pb-1 text-[11px] font-medium text-zinc-500">
-                  ピン留め
+                  {tr(lang, "ピン留め", "Pinned")}
                 </div>
                 <ul className="space-y-0.5">
                   {pinnedList.map(renderSessionRow)}
@@ -405,7 +407,7 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
 
             <div>
               <div className="px-2 pb-1 text-[11px] font-medium text-zinc-500">
-                チャット
+                {tr(lang, "チャット", "Chats")}
               </div>
               <ul className="space-y-0.5">
                 {regularList.map(renderSessionRow)}
@@ -428,10 +430,10 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
               ? "text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-950"
               : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
           }`}
-          title="設定 (Ctrl+,)"
+          title={tr(lang, "設定 (Ctrl+,)", "Settings (Ctrl+,)")}
         >
           <Settings className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">設定</span>
+          <span className="truncate">{tr(lang, "設定", "Settings")}</span>
           <span
             className={`ml-auto h-1.5 w-1.5 shrink-0 rounded-full ${
               connectionStatus === "connected"

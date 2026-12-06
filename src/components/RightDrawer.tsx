@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 import {
   GBNF_PRESETS,
@@ -216,11 +217,12 @@ export function RightDrawer() {
     }
   };
 
+  const lang = resolveLanguage(config.ui.language);
   const tabs: { id: DrawerTab; label: string; icon: typeof Sliders }[] = [
-    { id: "params", label: "推論", icon: Sliders },
+    { id: "params", label: tr(lang, "推論", "Sampling"), icon: Sliders },
     { id: "rag", label: "RAG", icon: BookOpen },
-    { id: "memory", label: "メモリ", icon: Brain },
-    { id: "server", label: "サーバー", icon: Cpu },
+    { id: "memory", label: tr(lang, "メモリ", "Memory"), icon: Brain },
+    { id: "server", label: tr(lang, "サーバー", "Server"), icon: Cpu },
   ];
 
   return (
