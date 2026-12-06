@@ -226,7 +226,7 @@ pub async fn probe_llama_health(client: &reqwest::Client, base_url: &str) -> boo
     }
 }
 
-/// 主力 `llama-server` の CLI 引数を組み立てる（RTX 2080 Ti 11GB 黄金配分準拠）
+/// 主力 `llama-server` の CLI 引数を組み立てる（RTX 4070 Ti 12GB / RTX 2080 Ti 11GB 黄金配分準拠）
 pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
     let host = if cfg.host.trim().is_empty() {
         "127.0.0.1"

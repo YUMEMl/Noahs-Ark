@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-    llm-desktop v2.6.2 3-Tier 完全自作ローカル LLM 起動スクリプト（RTX 2080 Ti 11GB 実測最適化版）
-    Tier 1: 主力 9B (MiMo-9B-Ablit-ORPO-imatrix-Q6_K) on http://127.0.0.1:1235 (既定 32,768 ctx / -np 1 / Q8_0 KV)
-    Tier 2: 自作 126M v2 ルーター (scratch-qwen3-126m-v2-sft-f16) on http://127.0.0.1:1236 (2,048 ctx / -np 1)
+    llm-desktop 3-Tier 完全自作ローカル LLM 起動スクリプト（RTX 4070 Ti 12GB / RTX 2080 Ti 11GB 最適化版）
+    Tier 1: 主力 9B (Noah's Ark 9B) on http://127.0.0.1:1235 (既定 32,768 ctx / -np 1 / Q8_0 KV)
+    Tier 2: 自作 126M ルーター (Noah's Ark Router 126M) on http://127.0.0.1:1236 (2,048 ctx / -np 1)
     Tier 3: llm-desktop.exe (Tauri 2 GUI)
 
 .DESCRIPTION
-    RTX 2080 Ti (11,264 MiB) 実測黄金配分:
+    RTX 4070 Ti (12 GB) / RTX 2080 Ti (11 GB) 実測黄金配分:
     - 通常テキスト 3 層 (GPU ルーター, 32,768 ctx): 使用 8,808 MiB / 空き 2,220 MiB (ルーター中央値 18.6 ms)
     - Vision + CPU ルーター (-WithVision -CpuRouter, 32,768 ctx): 使用 ~9,467 MiB / 空き ~1,561 MiB (ルーター VRAM 0 MiB / 中央値 73.5 ms)
     - Vision + GPU ルーター (-WithVision, 自動 24,576 ctx): 使用 ~9,758 MiB / 空き ~1,270 MiB

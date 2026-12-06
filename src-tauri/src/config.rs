@@ -700,7 +700,7 @@ impl ServerLaunchConfig {
         Ok(())
     }
 
-    /// Vision + GPU ルーター併用時に RTX 2080 Ti 11GB で空き VRAM 1.2 GiB 以上を保つ実効 ctx サイズを算出する
+    /// Vision + GPU ルーター併用時に RTX 4070 Ti 12GB / RTX 2080 Ti 11GB で空き VRAM 1.2 GiB 以上を保つ実効 ctx サイズを算出する
     pub fn effective_main_ctx_size(&self) -> u32 {
         if self.with_vision && self.launch_router && !self.router_cpu_only && self.ctx_size > 24576 {
             24576

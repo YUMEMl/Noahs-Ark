@@ -6,7 +6,7 @@ Upgrades over v1 (51.92M / 512 ctx / 16k vocab):
   - 2.42x capacity: 125,856,512 unique params (hidden=768, layers=16, heads=12, kv_heads=4, ffn=2048)
   - 4x native context: max_position_embeddings=2048, rope_theta=100000.0 (no 512 ctx cap in llama.cpp!)
   - 2x custom vocab: vocab_size=32,768 (still fits np.uint16, stronger JP & code compression)
-  - Built-in activation gradient checkpointing (`use_reentrant=False`) for RTX 2080 Ti 11GB FP16 safety
+  - Built-in activation gradient checkpointing (`use_reentrant=False`) for RTX 4070 Ti 12GB / RTX 2080 Ti 11GB FP16 safety
 
 Zero imports or inheritance from `transformers` model classes; 100% state_dict compatible with
 Hugging Face `Qwen3ForCausalLM` and llama.cpp GGUF conversion.

@@ -2,7 +2,7 @@
 """
 Track 2 v2 Step 4: 100-Step FP16 AMP Smoke Pretraining & Throughput Benchmark (125.86M, seq_len=1024).
 
-Measures optimal micro_batch & gradient_checkpointing configuration on RTX 2080 Ti (11GB),
+Measures optimal micro_batch & gradient_checkpointing configuration on RTX 4070 Ti (12GB) / RTX 2080 Ti (11GB),
 then runs 100 optimizer steps at 32,768 tokens/step (3.28M tokens) with seq_len=1024 to verify:
   - Step 0 -> 50 -> 100 Train & Val Loss/PPL
   - Peak VRAM, NaN/Inf skips = 0, effective tokens/sec

@@ -1,6 +1,6 @@
 # Noah's Ark Router 126M — Full-Scratch Training Pipeline
 
-Reproducible end-to-end PyTorch pipeline used to train **[Noah's Ark Router 126M](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** completely from scratch on a single consumer 11 GB GPU (RTX 2080 Ti).
+Reproducible end-to-end PyTorch pipeline used to train **[Noah's Ark Router 126M](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** completely from scratch on consumer 11–12 GB GPUs (**RTX 4070 Ti 12 GB / RTX 2080 Ti 11 GB**).
 
 - **Architecture**: Pure PyTorch Qwen3-compatible Transformer (`125.86M` params, `n_embd=768`, GQA + QK-Norm + SwiGLU + RoPE, `2,048` context window)
 - **Tokenizer**: Custom `32,768`-vocab ByteLevel BPE trained from scratch (100% HF ↔ GGUF token-ID & detokenize equivalence)
@@ -9,7 +9,7 @@ Reproducible end-to-end PyTorch pipeline used to train **[Noah's Ark Router 126M
 
 ![Pretraining Loss Curve](pretrain_v2_175m_curve.svg)
 
-## Verified Results (RTX 2080 Ti 11 GB)
+## Verified Results (RTX 4070 Ti 12 GB / RTX 2080 Ti 11 GB)
 
 | Model | Size | Router Val (`eval/router_val_60.jsonl`) | Valid JSON | Median Latency | Gen Speed |
 | --- | ---: | ---: | ---: | ---: | ---: |
