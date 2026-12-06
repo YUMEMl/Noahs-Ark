@@ -1,0 +1,1272 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import {
+  BookOpen,
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  FolderOpen,
+  FolderPlus,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Sliders,
+  Square,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { useChatStore } from "../store/chatStore";
+import {
+  GBNF_PRESETS,
+  type RagIndexReport,
+  type RagSourceHit,
+} from "../types/llm";
+import { ToggleSwitch } from "./ToggleSwitch";
+
+type DrawerTab = "params" | "rag" | "memory" | "server";
+
+/**
+ * Bionic / OpenCode-inspired flat native right inspector drawer.
+ */
+export function RightDrawer() {
+  const tab = useChatStore((s) => s.rightDrawerTab);
+  const setTab = useChatStore((s) => s.setRightDrawerTab);
+
+  const config = useChatStore((s) => s.config);
+  const currentSession = useChatStore((s) => s.currentSession);
+  const connectionStatus = useChatStore((s) => s.connectionStatus);
+  const lastLatencyMs = useChatStore((s) => s.lastLatencyMs);
+  const ragSources = useChatStore((s) => s.ragSources);
+  const memories = useChatStore((s) => s.memories);
+  const serverStatus = useChatStore((s) => s.serverStatus);
+  const threeTierPreset = useChatStore((s) => s.threeTierPreset);
+  const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
+  const ggufModels = useChatStore((s) => s.ggufModels);
+
+  const refreshGpuTelemetry = useChatStore((s) => s.refreshGpuTelemetry);
+  const scanGgufModels = useChatStore((s) => s.scanGgufModels);
+  const addMemory = useChatStore((s) => s.addMemory);
+  const deleteMemory = useChatStore((s) => s.deleteMemory);
+  const clearMemories = useChatStore((s) => s.clearMemories);
+  const updateParams = useChatStore((s) => s.updateParams);
+  const setSystemPrompt = useChatStore((s) => s.setSystemPrompt);
+  const setApiUrl = useChatStore((s) => s.setApiUrl);
+  const updateRagConfig = useChatStore((s) => s.updateRagConfig);
+  const ragIndexPath = useChatStore((s) => s.ragIndexPath);
+  const ragDeleteSource = useChatStore((s) => s.ragDeleteSource);
+  const ragClearIndex = useChatStore((s) => s.ragClearIndex);
+  const ragSearch = useChatStore((s) => s.ragSearch);
+  const updateServerConfig = useChatStore((s) => s.updateServerConfig);
+  const startLocalServer = useChatStore((s) => s.startLocalServer);
+  const stopLocalServer = useChatStore((s) => s.stopLocalServer);
+  const applyThreeTierPresetAndStart = useChatStore(
+    (s) => s.applyThreeTierPresetAndStart,
+  );
+
+  const [memoryInput, setMemoryInput] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [gbnfOpen, setGbnfOpen] = useState(false);
+
+  // RAG state
+  const [ragPathInput, setRagPathInput] = useState("");
+  const [ragIndexing, setRagIndexing] = useState(false);
+  const [ragReport, setRagReport] = useState<RagIndexReport | null>(null);
+  const [ragTestQuery, setRagTestQuery] = useState("");
+  const [ragHits, setRagHits] = useState<RagSourceHit[]>([]);
+  const [ragErr, setRagErr] = useState<string | null>(null);
+
+  // Server state
+  const [binPath, setBinPath] = useState("");
+  const [modelPath, setModelPath] = useState("");
+  const [port, setPort] = useState(1235);
+  const [ctxSize, setCtxSize] = useState(32768);
+  const [gpuLayers, setGpuLayers] = useState(99);
+  const [kvType, setKvType] = useState("q8_0");
+  const [flashAttn, setFlashAttn] = useState(true);
+  const [serverBusy, setServerBusy] = useState(false);
+  const [serverErr, setServerErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    void refreshGpuTelemetry();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshGpuTelemetry();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [refreshGpuTelemetry]);
+
+  useEffect(() => {
+    if (!config?.server) return;
+    setBinPath(config.server.binaryPath);
+    setModelPath(config.server.modelPath);
+    setPort(config.server.port);
+    setCtxSize(config.server.ctxSize);
+    setGpuLayers(config.server.gpuLayers);
+    setKvType(config.server.kvCacheType);
+    setFlashAttn(config.server.flashAttn);
+  }, [config?.server]);
+
+  const params = currentSession?.params ?? config?.defaultParams;
+  if (!config || !params) return null;
+
+  const hairline = { borderColor: "var(--border-subtle)" };
+  const inputStyle = {
+    backgroundColor: "var(--bg-input)",
+    borderColor: "var(--border-subtle)",
+    color: "var(--text-primary)",
+  };
+  const inputCls =
+    "w-full rounded-md border px-2 py-1.5 text-xs outline-none transition-colors duration-100 focus:border-[var(--accent)]";
+  const btnCls =
+    "inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] disabled:opacity-40";
+
+  const handlePickRagFolder = async () => {
+    try {
+      const selected = await openDialog({ directory: true, multiple: false });
+      if (typeof selected === "string" && selected) setRagPathInput(selected);
+    } catch (err) {
+      setRagErr(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handlePickBinary = async () => {
+    try {
+      const selected = await openDialog({
+        multiple: false,
+        filters: [{ name: "Executable", extensions: ["exe"] }],
+      });
+      if (typeof selected === "string" && selected) setBinPath(selected);
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handlePickGguf = async () => {
+    try {
+      const selected = await openDialog({
+        multiple: false,
+        filters: [{ name: "GGUF Model", extensions: ["gguf"] }],
+      });
+      if (typeof selected === "string" && selected) setModelPath(selected);
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleIndexPath = async () => {
+    const p = ragPathInput.trim();
+    if (!p) return;
+    setRagIndexing(true);
+    setRagErr(null);
+    setRagReport(null);
+    try {
+      setRagReport(await ragIndexPath(p));
+    } catch (err) {
+      setRagErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRagIndexing(false);
+    }
+  };
+
+  const handleRagTestSearch = async () => {
+    const q = ragTestQuery.trim();
+    if (!q) return;
+    setRagErr(null);
+    try {
+      setRagHits(await ragSearch(q, config.rag.topK));
+    } catch (err) {
+      setRagErr(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const buildServerCfg = () => ({
+    ...config.server,
+    binaryPath: binPath.trim(),
+    modelPath: modelPath.trim(),
+    host: config.server.host || "127.0.0.1",
+    port,
+    ctxSize,
+    gpuLayers,
+    kvCacheType: kvType,
+    flashAttn,
+  });
+
+  const handleStartServer = async () => {
+    setServerBusy(true);
+    setServerErr(null);
+    try {
+      const st = await startLocalServer(buildServerCfg());
+      if (st.url) await setApiUrl(st.url);
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleStopServer = async () => {
+    setServerBusy(true);
+    setServerErr(null);
+    try {
+      await stopLocalServer();
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const tabs: { id: DrawerTab; label: string; icon: typeof Sliders }[] = [
+    { id: "params", label: "推論", icon: Sliders },
+    { id: "rag", label: "RAG", icon: BookOpen },
+    { id: "memory", label: "メモリ", icon: Brain },
+    { id: "server", label: "サーバー", icon: Cpu },
+  ];
+
+  return (
+    <aside
+      className="animate-view-in flex h-full w-[288px] shrink-0 flex-col border-l text-xs"
+      style={{
+        backgroundColor: "var(--bg-sidebar)",
+        borderColor: "var(--border-subtle)",
+        color: "var(--text-primary)",
+      }}
+    >
+      {/* フラットな 1px アンダーラインタブバー */}
+      <div
+        className="flex items-center border-b px-2 pt-1.5"
+        style={hairline}
+      >
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className="flex flex-1 items-center justify-center gap-1 border-b-2 pb-2 pt-1 text-[11px] font-medium transition-colors duration-100"
+              style={{
+                borderColor: active ? "var(--accent)" : "transparent",
+                color: active ? "var(--text-primary)" : "var(--text-muted)",
+              }}
+            >
+              <Icon className="h-3 w-3 shrink-0" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex-1 space-y-5 overflow-y-auto px-3.5 py-4">
+        {tab === "params" && (
+          <>
+            {/* 稼働サマリー（1px 区切りのフラットシート） */}
+            <div
+              className="divide-y rounded-lg border text-[11px]"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <div className="flex items-center justify-between px-3 py-2">
+                <span style={{ color: "var(--text-secondary)" }}>接続</span>
+                <span
+                  className={
+                    connectionStatus === "connected"
+                      ? "font-mono text-emerald-400"
+                      : "font-mono"
+                  }
+                  style={
+                    connectionStatus === "connected"
+                      ? undefined
+                      : { color: "var(--text-muted)" }
+                  }
+                >
+                  {connectionStatus === "connected"
+                    ? `${lastLatencyMs ?? 0}ms`
+                    : "未接続"}
+                </span>
+              </div>
+              <div
+                className="flex items-center justify-between px-3 py-2"
+                style={hairline}
+              >
+                <span style={{ color: "var(--text-secondary)" }}>モデル</span>
+                <span className="max-w-[165px] truncate font-mono">
+                  {currentSession?.model || "default"}
+                </span>
+              </div>
+              {gpuTelemetry && (
+                <div className="space-y-1.5 px-3 py-2" style={hairline}>
+                  <div className="flex items-center justify-between font-mono text-[10.5px]">
+                    <span style={{ color: "var(--text-secondary)" }}>VRAM</span>
+                    <span>
+                      {(gpuTelemetry.vramUsedMb / 1024).toFixed(1)} /{" "}
+                      {(gpuTelemetry.vramTotalMb / 1024).toFixed(1)} GB ·{" "}
+                      {gpuTelemetry.temperatureC}°C
+                    </span>
+                  </div>
+                  <div
+                    className="h-1 w-full overflow-hidden rounded-full"
+                    style={{ backgroundColor: "var(--slider-track)" }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all duration-150"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (gpuTelemetry.vramUsedMb /
+                              Math.max(1, gpuTelemetry.vramTotalMb)) *
+                              100,
+                          ),
+                        )}%`,
+                        backgroundColor:
+                          gpuTelemetry.vramUsedMb /
+                            Math.max(1, gpuTelemetry.vramTotalMb) >
+                          0.88
+                            ? "#ef4444"
+                            : "var(--accent)",
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* プリセット選択（コンパクトなドロップダウン） */}
+            {(config.paramPresets?.length ?? 0) > 0 && (
+              <div>
+                <label
+                  className="mb-1.5 block text-[11px] font-medium"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  プリセット
+                </label>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const found = (config.paramPresets ?? []).find(
+                      (p) => p.id === e.target.value,
+                    );
+                    if (found) void updateParams(found.params);
+                  }}
+                  className={inputCls}
+                  style={inputStyle}
+                >
+                  <option value="">プリセットを選択して適用...</option>
+                  {(config.paramPresets ?? []).map((pp) => (
+                    <option key={pp.id} value={pp.id}>
+                      {pp.name} ({pp.description})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* コアスライダー */}
+            <div className="space-y-3.5">
+              <div>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Temperature
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {params.temperature.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={0.01}
+                  value={params.temperature}
+                  onChange={(e) =>
+                    void updateParams({
+                      ...params,
+                      temperature: Number(e.target.value),
+                    })
+                  }
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span style={{ color: "var(--text-secondary)" }}>Top-P</span>
+                  <span className="font-mono tabular-nums">
+                    {params.topP.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.01}
+                  max={1}
+                  step={0.01}
+                  value={params.topP}
+                  onChange={(e) =>
+                    void updateParams({
+                      ...params,
+                      topP: Number(e.target.value),
+                    })
+                  }
+                  className="w-full"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    className="mb-1 block text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Max Tokens
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={params.maxTokens ?? ""}
+                    onChange={(e) => {
+                      const n = Number.parseInt(e.target.value, 10);
+                      void updateParams({
+                        ...params,
+                        maxTokens: Number.isFinite(n) && n > 0 ? n : null,
+                      });
+                    }}
+                    placeholder="自動"
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label
+                    className="mb-1 block text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    DRY Mult.
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    step={0.05}
+                    value={params.dryMultiplier ?? ""}
+                    onChange={(e) => {
+                      const n = Number.parseFloat(e.target.value);
+                      void updateParams({
+                        ...params,
+                        dryMultiplier:
+                          Number.isFinite(n) && n >= 0 && n <= 5 ? n : null,
+                      });
+                    }}
+                    placeholder="0.8"
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 詳細サンプラー（CSS Grid アコーディオン） */}
+            <div className="border-t pt-3" style={hairline}>
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen((v) => !v)}
+                className="flex w-full items-center justify-between text-[11px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <span>詳細サンプラー</span>
+                {advancedOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <div className="accordion-grid" data-open={advancedOpen}>
+                <div className="accordion-inner">
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        className="mb-0.5 block text-[10.5px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        Top-K
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={params.topK ?? ""}
+                        onChange={(e) => {
+                          const n = Number.parseInt(e.target.value, 10);
+                          void updateParams({
+                            ...params,
+                            topK: Number.isFinite(n) && n > 0 ? n : null,
+                          });
+                        }}
+                        placeholder="40"
+                        className={`${inputCls} font-mono`}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="mb-0.5 block text-[10.5px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        Min-P
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={params.minP ?? ""}
+                        onChange={(e) => {
+                          const n = Number.parseFloat(e.target.value);
+                          void updateParams({
+                            ...params,
+                            minP:
+                              Number.isFinite(n) && n >= 0 && n <= 1 ? n : null,
+                          });
+                        }}
+                        placeholder="0.05"
+                        className={`${inputCls} font-mono`}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="mb-0.5 block text-[10.5px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        Repeat Pen.
+                      </label>
+                      <input
+                        type="number"
+                        min={0.5}
+                        max={3}
+                        step={0.02}
+                        value={params.repeatPenalty ?? ""}
+                        onChange={(e) => {
+                          const n = Number.parseFloat(e.target.value);
+                          void updateParams({
+                            ...params,
+                            repeatPenalty:
+                              Number.isFinite(n) && n >= 0.5 && n <= 3
+                                ? n
+                                : null,
+                          });
+                        }}
+                        placeholder="1.06"
+                        className={`${inputCls} font-mono`}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="mb-0.5 block text-[10.5px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        Reasoning
+                      </label>
+                      <select
+                        value={params.reasoningEffort ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          void updateParams({
+                            ...params,
+                            reasoningEffort:
+                              v === "low" || v === "medium" || v === "high"
+                                ? v
+                                : null,
+                          });
+                        }}
+                        className={inputCls}
+                        style={inputStyle}
+                      >
+                        <option value="">自動</option>
+                        <option value="low">low</option>
+                        <option value="medium">medium</option>
+                        <option value="high">high</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* システムプロンプト */}
+            <div className="border-t pt-3" style={hairline}>
+              <label
+                className="mb-1.5 block text-[11px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                システムプロンプト
+              </label>
+              <textarea
+                rows={3}
+                value={config.systemPrompt}
+                onChange={(e) => void setSystemPrompt(e.target.value)}
+                className={`${inputCls} resize-y`}
+                style={inputStyle}
+              />
+            </div>
+
+            {/* GBNF（折りたたみでスッキリ） */}
+            <div className="border-t pt-3" style={hairline}>
+              <button
+                type="button"
+                onClick={() => setGbnfOpen((v) => !v)}
+                className="flex w-full items-center justify-between text-[11px] font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <span>
+                  GBNF Grammar{params.grammar?.trim() ? " (有効)" : ""}
+                </span>
+                {gbnfOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <div className="accordion-grid" data-open={gbnfOpen}>
+                <div className="accordion-inner">
+                  <div className="mt-2 space-y-2">
+                    <div className="flex flex-wrap gap-1">
+                      {GBNF_PRESETS.map((gp) => (
+                        <button
+                          key={gp.label}
+                          type="button"
+                          onClick={() =>
+                            void updateParams({
+                              ...params,
+                              grammar: gp.grammar || null,
+                            })
+                          }
+                          className={btnCls}
+                          style={{
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {gp.label}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={params.grammar ?? ""}
+                      onChange={(e) =>
+                        void updateParams({
+                          ...params,
+                          grammar: e.target.value.trim()
+                            ? e.target.value
+                            : null,
+                        })
+                      }
+                      placeholder="空欄で無効"
+                      className={`${inputCls} resize-y font-mono text-[11px]`}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "rag" && (
+          <>
+            <div
+              className="flex items-center justify-between rounded-lg border px-3 py-2.5"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <span className="font-medium">ローカル RAG</span>
+              <ToggleSwitch
+                checked={config.rag.enabled}
+                onChange={(v) => void updateRagConfig({ ...config.rag, enabled: v })}
+                ariaLabel="ローカルRAG切替"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  className="mb-1 block text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Top-K
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={config.rag.topK}
+                  onChange={(e) => {
+                    const n = Number.parseInt(e.target.value, 10);
+                    if (Number.isFinite(n) && n >= 1 && n <= 20) {
+                      void updateRagConfig({ ...config.rag, topK: n });
+                    }
+                  }}
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label
+                  className="mb-1 block text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Min Score
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  step={0.05}
+                  value={config.rag.minScore}
+                  onChange={(e) => {
+                    const n = Number.parseFloat(e.target.value);
+                    if (Number.isFinite(n) && n >= 0) {
+                      void updateRagConfig({ ...config.rag, minScore: n });
+                    }
+                  }}
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                className="block text-[11px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                フォルダ登録
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={ragPathInput}
+                  onChange={(e) => setRagPathInput(e.target.value)}
+                  placeholder="フォルダパス..."
+                  className={inputCls}
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handlePickRagFolder()}
+                  className={btnCls}
+                  style={{ borderColor: "var(--border-subtle)" }}
+                  aria-label="フォルダを参照"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleIndexPath()}
+                  disabled={ragIndexing || !ragPathInput.trim()}
+                  className="flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
+                  style={{
+                    backgroundColor: "var(--accent)",
+                    color: "var(--accent-fg)",
+                  }}
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  {ragIndexing ? "..." : "登録"}
+                </button>
+              </div>
+              {ragReport && (
+                <p className="text-[11px] text-emerald-400">
+                  {ragReport.filesIndexed} ファイル / {ragReport.chunksCreated} チャンク
+                </p>
+              )}
+              {ragErr && <p className="text-[11px] text-rose-400">{ragErr}</p>}
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                className="block text-[11px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                検索テスト
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={ragTestQuery}
+                  onChange={(e) => setRagTestQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleRagTestSearch();
+                  }}
+                  placeholder="キーワード..."
+                  className={inputCls}
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleRagTestSearch()}
+                  className={btnCls}
+                  style={{ borderColor: "var(--border-subtle)" }}
+                  aria-label="検索"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {ragHits.length > 0 && (
+                <div
+                  className="divide-y rounded-lg border text-[11px]"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  {ragHits.map((h) => (
+                    <div
+                      key={`${h.docPath}#${h.chunkIndex}`}
+                      className="p-2"
+                      style={hairline}
+                    >
+                      <div className="flex justify-between font-medium">
+                        <span className="truncate">{h.docName}</span>
+                        <span
+                          className="font-mono"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {h.score.toFixed(2)}
+                        </span>
+                      </div>
+                      <p
+                        className="mt-0.5 line-clamp-2"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {h.snippet}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span style={{ color: "var(--text-secondary)" }}>
+                  登録済み ({ragSources.length})
+                </span>
+                {ragSources.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void ragClearIndex()}
+                    className="text-rose-400 hover:underline"
+                  >
+                    全削除
+                  </button>
+                )}
+              </div>
+              <div
+                className="max-h-48 divide-y overflow-y-auto rounded-lg border"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {ragSources.length === 0 ? (
+                  <p
+                    className="p-3 text-center text-[11px]"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    登録ソースはありません
+                  </p>
+                ) : (
+                  ragSources.map((src) => (
+                    <div
+                      key={src.docPath}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                      style={hairline}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-medium">
+                          {src.docName}
+                        </p>
+                        <p
+                          className="text-[10px]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {src.chunkCount} chunks
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void ragDeleteSource(src.docPath)}
+                        className="hover:text-rose-400"
+                        style={{ color: "var(--text-muted)" }}
+                        aria-label={`Remove ${src.docName}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "memory" && (
+          <>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={memoryInput}
+                onChange={(e) => setMemoryInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && memoryInput.trim()) {
+                    void addMemory(memoryInput.trim());
+                    setMemoryInput("");
+                  }
+                }}
+                placeholder="記憶を追加..."
+                className={inputCls}
+                style={inputStyle}
+              />
+              <button
+                type="button"
+                disabled={!memoryInput.trim()}
+                onClick={() => {
+                  if (!memoryInput.trim()) return;
+                  void addMemory(memoryInput.trim());
+                  setMemoryInput("");
+                }}
+                className="flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-fg)",
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                追加
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span style={{ color: "var(--text-secondary)" }}>
+                  保存済み ({memories.length})
+                </span>
+                {memories.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void clearMemories()}
+                    className="text-rose-400 hover:underline"
+                  >
+                    全削除
+                  </button>
+                )}
+              </div>
+              {memories.length === 0 ? (
+                <p
+                  className="py-6 text-center text-[11px]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  メモリはありません
+                </p>
+              ) : (
+                <div
+                  className="divide-y rounded-lg border"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  {memories.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-start justify-between gap-2 px-2.5 py-2 text-[11.5px]"
+                      style={hairline}
+                    >
+                      <p className="whitespace-pre-wrap break-words leading-relaxed">
+                        {m.content}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void deleteMemory(m.id)}
+                        className="shrink-0 hover:text-rose-400"
+                        style={{ color: "var(--text-muted)" }}
+                        aria-label="Delete memory"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {tab === "server" && (
+          <>
+            <div
+              className="rounded-lg border p-2.5"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-medium">llama-server</span>
+                <span
+                  className={`font-mono text-[11px] ${
+                    serverStatus.phase === "starting"
+                      ? "text-amber-400"
+                      : serverStatus.running
+                        ? "text-emerald-400"
+                        : ""
+                  }`}
+                  style={
+                    serverStatus.running || serverStatus.phase === "starting"
+                      ? undefined
+                      : { color: "var(--text-muted)" }
+                  }
+                >
+                  {serverStatus.phase === "starting"
+                    ? "起動中..."
+                    : serverStatus.running
+                      ? serverStatus.mainExternal
+                        ? "外部稼働中"
+                        : `PID ${serverStatus.pid ?? "?"}`
+                      : "停止中"}
+                </span>
+              </div>
+              {serverStatus.routerRunning && (
+                <div
+                  className="mt-1 flex items-center justify-between font-mono text-[10.5px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <span>126M ルーター</span>
+                  <span className="text-emerald-400">
+                    {serverStatus.routerExternal
+                      ? "外部稼働中"
+                      : `PID ${serverStatus.routerPid ?? "?"}`}
+                  </span>
+                </div>
+              )}
+              {threeTierPreset && !config.server.autoStart && (
+                <button
+                  type="button"
+                  onClick={() => void applyThreeTierPresetAndStart()}
+                  className="mt-2 w-full rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
+                  style={{
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  3-Tier 自動起動を適用＆起動
+                </button>
+              )}
+              {serverStatus.running && serverStatus.url && (
+                <button
+                  type="button"
+                  onClick={() => void setApiUrl(serverStatus.url!)}
+                  className="mt-2 w-full rounded-md border border-emerald-500/30 bg-emerald-500/10 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  {serverStatus.url} へ接続
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label
+                  className="mb-1 block text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  バイナリ
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={binPath}
+                    onChange={(e) => setBinPath(e.target.value)}
+                    onBlur={() => void updateServerConfig(buildServerCfg())}
+                    placeholder="llama-server.exe"
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePickBinary()}
+                    className={btnCls}
+                    style={{ borderColor: "var(--border-subtle)" }}
+                    aria-label="バイナリを選択"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span style={{ color: "var(--text-secondary)" }}>GGUF</span>
+                  <button
+                    type="button"
+                    onClick={() => void scanGgufModels()}
+                    className="flex items-center gap-1 text-[10.5px] hover:underline"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    スキャン
+                  </button>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={modelPath}
+                    onChange={(e) => setModelPath(e.target.value)}
+                    onBlur={() => void updateServerConfig(buildServerCfg())}
+                    placeholder="model.gguf"
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePickGguf()}
+                    className={btnCls}
+                    style={{ borderColor: "var(--border-subtle)" }}
+                    aria-label="GGUFを選択"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {ggufModels.length > 0 && (
+                  <select
+                    value={modelPath}
+                    onChange={(e) => {
+                      setModelPath(e.target.value);
+                      void updateServerConfig({
+                        ...buildServerCfg(),
+                        modelPath: e.target.value,
+                      });
+                    }}
+                    className={`${inputCls} mt-1.5`}
+                    style={inputStyle}
+                  >
+                    <option value="">検出済み ({ggufModels.length})...</option>
+                    {ggufModels.map((m) => (
+                      <option key={m.path} value={m.path}>
+                        {m.name} ({(m.sizeMb / 1024).toFixed(1)} GB)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    className="mb-1 block text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Port
+                  </label>
+                  <input
+                    type="number"
+                    value={port}
+                    onChange={(e) => setPort(Number(e.target.value))}
+                    onBlur={() => void updateServerConfig(buildServerCfg())}
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label
+                    className="mb-1 block text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Context (-c)
+                  </label>
+                  <input
+                    type="number"
+                    value={ctxSize}
+                    onChange={(e) => setCtxSize(Number(e.target.value))}
+                    onBlur={() => void updateServerConfig(buildServerCfg())}
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between py-1">
+                <span style={{ color: "var(--text-secondary)" }}>
+                  Flash Attention
+                </span>
+                <ToggleSwitch
+                  checked={flashAttn}
+                  onChange={(v) => {
+                    setFlashAttn(v);
+                    void updateServerConfig({ ...buildServerCfg(), flashAttn: v });
+                  }}
+                  ariaLabel="Flash Attention"
+                />
+              </div>
+
+              {serverStatus.running ? (
+                <button
+                  type="button"
+                  onClick={() => void handleStopServer()}
+                  disabled={serverBusy}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-rose-500/35 py-1.5 font-medium text-rose-400 hover:bg-rose-500/10 disabled:opacity-40"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  停止
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleStartServer()}
+                  disabled={serverBusy}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 font-medium disabled:opacity-40"
+                  style={{
+                    backgroundColor: "var(--accent)",
+                    color: "var(--accent-fg)",
+                  }}
+                >
+                  <Play className="h-3 w-3 fill-current" />
+                  起動
+                </button>
+              )}
+
+              {serverErr && (
+                <p className="text-[11px] text-rose-400">{serverErr}</p>
+              )}
+            </div>
+
+            <div>
+              <p
+                className="mb-1 text-[11px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ログ ({serverStatus.logs.length})
+              </p>
+              <div className="h-40 overflow-y-auto rounded-md border border-white/[0.08] bg-[#090b0f] p-2 font-mono text-[10px] leading-relaxed text-zinc-300">
+                {serverStatus.logs.length === 0 ? (
+                  <span className="text-zinc-600">ログなし</span>
+                ) : (
+                  serverStatus.logs.map((line, i) => (
+                    <div key={i} className="break-all">
+                      {line}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}

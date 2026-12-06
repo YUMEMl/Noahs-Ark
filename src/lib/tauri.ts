@@ -1,0 +1,212 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AppConfig,
+  AutoRouterConfig,
+  CommandRisk,
+  CompareSlotConfig,
+  CompareStreamEvent,
+  ConnectionCheckResult,
+  DbStats,
+  DiscoveredServer,
+  EndpointProfile,
+  GgufModelEntry,
+  GpuTelemetry,
+  ImageAttachment,
+  MemoryItem,
+  ModelParams,
+  ParamPreset,
+  PermissionLevel,
+  RagConfig,
+  RagIndexReport,
+  RagSourceHit,
+  RagSourceSummary,
+  RouterTestResult,
+  ServerLaunchConfig,
+  ServerStatus,
+  Session,
+  SessionSummary,
+  ShellExecResult,
+  StreamEvent,
+  SystemPromptPreset,
+  UiPreferences,
+  VramProtectionLevel,
+} from "../types/llm";
+
+export const STREAM_EVENT_NAME = "llm:stream";
+export const COMPARE_STREAM_EVENT_NAME = "llm:compare-stream";
+export const SERVER_LOG_EVENT_NAME = "llm:server-log";
+export const SERVER_STATUS_EVENT_NAME = "llm:server-status";
+
+export const tauriApi = {
+  getConfig: () => invoke<AppConfig>("get_config"),
+  setApiUrl: (apiUrl: string) => invoke<AppConfig>("set_api_url", { apiUrl }),
+  setApiKey: (apiKey: string) => invoke<AppConfig>("set_api_key", { apiKey }),
+  getModels: () => invoke<string[]>("get_models"),
+  checkConnection: (apiUrl?: string, apiKey?: string) =>
+    invoke<ConnectionCheckResult>("check_connection", { apiUrl, apiKey }),
+
+  listSessions: () => invoke<SessionSummary[]>("list_sessions"),
+  listArchivedSessions: () => invoke<SessionSummary[]>("list_archived_sessions"),
+  archiveSession: (sessionId: string, archived: boolean) =>
+    invoke<string>("archive_session", { sessionId, archived }),
+  searchSessions: (query: string) =>
+    invoke<SessionSummary[]>("search_sessions", { query }),
+  getSession: (sessionId: string) =>
+    invoke<Session>("get_session", { sessionId }),
+  createSession: () => invoke<Session>("create_session"),
+  createTemporarySession: () => invoke<Session>("create_temporary_session"),
+  importSession: (session: Session) =>
+    invoke<Session>("import_session", { session }),
+  renameSession: (sessionId: string, title: string) =>
+    invoke<Session>("rename_session", { sessionId, title }),
+  togglePinSession: (sessionId: string) =>
+    invoke<Session>("toggle_pin_session", { sessionId }),
+  deleteSession: (sessionId: string) =>
+    invoke<string>("delete_session", { sessionId }),
+  clearSessionMessages: (sessionId: string) =>
+    invoke<Session>("clear_session_messages", { sessionId }),
+  deleteMessage: (sessionId: string, messageId: string) =>
+    invoke<Session>("delete_message", { sessionId, messageId }),
+  switchSession: (sessionId: string) =>
+    invoke<Session>("switch_session", { sessionId }),
+  switchBranch: (sessionId: string, targetMessageId: string) =>
+    invoke<Session>("switch_branch", { sessionId, targetMessageId }),
+
+  setModel: (modelName: string) => invoke<void>("set_model", { modelName }),
+  updateParams: (params: ModelParams) =>
+    invoke<void>("update_params", { params }),
+  setSystemPrompt: (systemPrompt: string) =>
+    invoke<void>("set_system_prompt", { systemPrompt }),
+  updatePromptPresets: (presets: SystemPromptPreset[]) =>
+    invoke<AppConfig>("update_prompt_presets", { presets }),
+  updateParamPresets: (presets: ParamPreset[]) =>
+    invoke<AppConfig>("update_param_presets", { presets }),
+  updateProfiles: (profiles: EndpointProfile[]) =>
+    invoke<AppConfig>("update_profiles", { profiles }),
+  scanGgufModels: (dir?: string) =>
+    invoke<GgufModelEntry[]>("scan_gguf_models", { dir }),
+  updateUiPreferences: (ui: UiPreferences) =>
+    invoke<AppConfig>("update_ui_preferences", { ui }),
+
+  // Local RAG
+  updateRagConfig: (rag: RagConfig) =>
+    invoke<AppConfig>("update_rag_config", { rag }),
+  ragIndexPath: (path: string) => invoke<RagIndexReport>("rag_index_path", { path }),
+  ragListSources: () => invoke<RagSourceSummary[]>("rag_list_sources"),
+  ragDeleteSource: (docPath: string) =>
+    invoke<void>("rag_delete_source", { docPath }),
+  ragClearIndex: () => invoke<void>("rag_clear_index"),
+  ragSearch: (query: string, topK?: number) =>
+    invoke<RagSourceHit[]>("rag_search", { query, topK }),
+
+  // Local llama-server launcher
+  updateServerConfig: (server: ServerLaunchConfig) =>
+    invoke<AppConfig>("update_server_config", { server }),
+  detectThreeTierPreset: () =>
+    invoke<ServerLaunchConfig | null>("detect_three_tier_preset"),
+  startLocalServer: (config?: ServerLaunchConfig) =>
+    invoke<ServerStatus>("start_local_server", { config }),
+  stopLocalServer: () => invoke<ServerStatus>("stop_local_server"),
+  getServerStatus: () => invoke<ServerStatus>("get_server_status"),
+
+  // Chat turns & Compare & GPU
+  sendMessage: (
+    sessionId: string,
+    content: string,
+    images: ImageAttachment[] = [],
+  ) => invoke<string>("send_message", { sessionId, content, images }),
+  runCompare: (
+    prompt: string,
+    images: ImageAttachment[],
+    slots: CompareSlotConfig[],
+  ) => invoke<void>("run_compare", { prompt, images, slots }),
+  abortCompare: () => invoke<void>("abort_compare"),
+  getGpuTelemetry: () => invoke<GpuTelemetry | null>("get_gpu_telemetry"),
+  discoverLocalServers: () =>
+    invoke<DiscoveredServer[]>("discover_local_servers"),
+  getDbStats: () => invoke<DbStats>("get_db_stats"),
+  vacuumDb: () => invoke<DbStats>("vacuum_db"),
+  updatePermissionLevel: (permissionLevel: PermissionLevel) =>
+    invoke<AppConfig>("update_permission_level", { permissionLevel }),
+  updateAutoReviewConfig: (
+    customPrompt: string,
+    extraReadonlyPrefixes: string[],
+  ) =>
+    invoke<AppConfig>("update_auto_review_config", {
+      customPrompt,
+      extraReadonlyPrefixes,
+    }),
+  setVramProtection: (level: VramProtectionLevel) =>
+    invoke<AppConfig>("set_vram_protection", { level }),
+  setWorkspaceDir: (workspaceDir: string) =>
+    invoke<AppConfig>("set_workspace_dir", { workspaceDir }),
+  setAgentMode: (enabled: boolean) =>
+    invoke<AppConfig>("set_agent_mode", { enabled }),
+  setWebSearchEnabled: (enabled: boolean) =>
+    invoke<AppConfig>("set_web_search_enabled", { enabled }),
+  setRouterConfig: (router: AutoRouterConfig) =>
+    invoke<AppConfig>("set_router_config", { router }),
+  testRouterConnection: (router?: AutoRouterConfig, samplePrompt?: string) =>
+    invoke<RouterTestResult>("test_router_connection", {
+      router,
+      samplePrompt,
+    }),
+  listWorkspaceFiles: () => invoke<string[]>("list_workspace_files"),
+  readWorkspaceFile: (path: string) =>
+    invoke<string>("read_workspace_file", { path }),
+  listMemories: () => invoke<MemoryItem[]>("list_memories"),
+  addMemory: (content: string) => invoke<MemoryItem>("add_memory", { content }),
+  deleteMemory: (id: string) => invoke<void>("delete_memory", { id }),
+  clearMemories: () => invoke<void>("clear_memories"),
+  forkSessionFromMessage: (sessionId: string, messageId: string) =>
+    invoke<Session>("fork_session_from_message", { sessionId, messageId }),
+  classifyShellCommand: (command: string) =>
+    invoke<CommandRisk>("classify_shell_command", { command }),
+  executeShellCommand: (
+    command: string,
+    approvedByUser: boolean,
+    cwd?: string,
+  ) =>
+    invoke<ShellExecResult>("execute_shell_command", {
+      command,
+      approvedByUser,
+      cwd,
+    }),
+  editMessageAndResend: (
+    sessionId: string,
+    messageId: string,
+    content: string,
+  ) =>
+    invoke<string>("edit_message_and_resend", {
+      sessionId,
+      messageId,
+      content,
+    }),
+  regenerateLastResponse: (sessionId: string) =>
+    invoke<string>("regenerate_last_response", { sessionId }),
+  abortSession: (sessionId: string) =>
+    invoke<void>("abort_session", { sessionId }),
+
+  onStreamEvent: (handler: (event: StreamEvent) => void): Promise<UnlistenFn> =>
+    listen<StreamEvent>(STREAM_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
+
+  onCompareStreamEvent: (
+    handler: (event: CompareStreamEvent) => void,
+  ): Promise<UnlistenFn> =>
+    listen<CompareStreamEvent>(COMPARE_STREAM_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
+
+  onServerLog: (handler: (line: string) => void): Promise<UnlistenFn> =>
+    listen<string>(SERVER_LOG_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
+
+  onServerStatus: (handler: (status: ServerStatus) => void): Promise<UnlistenFn> =>
+    listen<ServerStatus>(SERVER_STATUS_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
+};

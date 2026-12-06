@@ -1,0 +1,39 @@
+{
+  "name": "llm-desktop",
+  "version": "2.9.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Native Local LLM Desktop GUI — Tauri 2 + Rust + React/TS",
+  "scripts": {
+    "dev": "bun --bun ./node_modules/vite/bin/vite.js",
+    "test": "bun test",
+    "typecheck": "bun --bun ./node_modules/typescript/bin/tsc --noEmit --project tsconfig.json",
+    "build": "bun --bun ./node_modules/typescript/bin/tsc --noEmit --project tsconfig.json && bun --bun ./node_modules/vite/bin/vite.js build",
+    "tauri": "bun --bun ./node_modules/@tauri-apps/cli/tauri.js",
+    "tauri:dev": "bun --bun ./node_modules/@tauri-apps/cli/tauri.js dev",
+    "tauri:build": "bun --bun ./node_modules/@tauri-apps/cli/tauri.js build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "lucide-react": "^0.513.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "rehype-sanitize": "^6.0.0",
+    "remark-gfm": "^4.0.1",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

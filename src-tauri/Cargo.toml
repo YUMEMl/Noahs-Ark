@@ -1,0 +1,25 @@
+[package]
+name = "llm-desktop"
+version = "2.9.1"
+description = "Native Local LLM Desktop GUI with 3-Tier Auto-Router, Local RAG, and Agentic Tool Calling"
+license = "MIT"
+edition = "2021"
+
+[features]
+# 本番単体バイナリビルド時に dist/ を実行ファイルへ埋め込む（tauri build で自動有効化）
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+futures = "0.3"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

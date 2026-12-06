@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to LLM Desktop are documented here.
+
+## [2.9.1] - 2026-12-06
+
+### Added
+- Native multi-resolution app icons (`icon.ico` 16–256px + PNG set) and Windows NSIS installer bundle configuration.
+- Native OS file pickers in Settings (`llama-server`, Main GGUF, Vision `mmproj`, Router GGUF).
+- Portable zero-hardcode local runtime auto-detection (`LLM_DESKTOP_LLAMA_SERVER`, `LLM_DESKTOP_MODELS_DIR`, `PATH`, standard local directories).
+- Open-source distribution suite: MIT `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, Issue Templates, and GitHub Actions CI & Release workflows.
+
+## [2.9.0] - 2026-12-06
+
+### Added
+- Native 3-Tier server auto-start (Main LLM + optional 126M Intent Router) on `.exe` launch without blocking window startup.
+- Triple-layer exit VRAM cleanup: Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), synchronous `RunEvent::Exit` cleanup, and external server non-interference attach mode.
+- One-click 3-Tier auto-configuration and live `llm:server-status` readiness notifications.
+
+### Fixed
+- Loopback (`127.0.0.1` / `localhost` / `::1`) proxy bypass in `reqwest` HTTP clients so local inference never breaks when `HTTP_PROXY` / `HTTPS_PROXY` is set.
+
+## [2.8.0] - 2026-11-27
+
+### Added
+- Single 38px unified titlebar in Settings, instant auto-save across all settings, 4-group 8-page navigation, Bionic high-contrast slate palette, redesigned flat `RightDrawer`, and cleaner `Sidebar` / `InputBar`.
+
+### Fixed
+- Prevented raw `<tool_call>` tags from leaking into assistant text via live SSE stream filter, history sanitizer, UI fallback filter, and 1-shot tools-omitted retry.
+- Raised `ProgressTracker` reasoning threshold to prevent false `2/2` step cards on short 1-turn Q&A.
+- Unified Auto-Router state to a single Zustand store source across Chat `+` menu and Settings.
+
+## [2.7.0] - 2026-11-27
+
+### Added
+- Full-screen native Settings view, session archiving & restore, background completion notifications, AutoReview custom guidelines & extra read-only commands, live server log masking, and VRAM protection presets.
+
+## [2.6.0 - 2.6.2] - 2026-11-25
+
+### Added
+- 3-Tier Auto-Router integration (`chat` / `code` / `rag` / `agent`), `/props` live `n_ctx` sync, context-aware Agent tool output capping, Vision `mmproj` support, CPU-only router mode (`0 MiB` VRAM), and SSE mid-stream disconnect recovery.

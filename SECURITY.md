@@ -1,0 +1,36 @@
+# Security Policy
+
+## Security Architecture
+
+LLM Desktop is built for local-first execution with strict defense-in-depth defaults:
+
+- **Encrypted Secret Storage**: API keys are encrypted at rest via Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) and never returned in plaintext over Tauri IPC (masked sentinels only).
+- **Zero-Origin-Leak Credential Handling**: API keys are never forwarded to the Auto-Router endpoint or mismatched origins. HTTP auto-redirects are disabled (`Policy::none()`), and cloud metadata/SSRF targets (`169.254.169.254`, `0.0.0.0`) are blocked.
+- **Workspace Sandbox & Fail-Closed Command Execution**:
+  - Agent file tools (`list_files`, `read_file`, `search_files`, `write_file`) enforce canonical path boundaries, reject symlinks and Windows NTFS junctions escaping the workspace, block Win32 trailing dot/space bypasses, and redact/deny sensitive files (`.env`, `.git/config`, SSH/TLS keys).
+  - Shell execution defaults to `Off`. `AutoReview` uses a fail-closed static classifier that blocks shells, script blocks, chaining/redirection, UNC paths, environment expansion, and destructive commands.
+- **Strict Local Inference Launcher**:
+  - Only allowlisted inference binaries (`llama-server`, `server`, `koboldcpp`) and `.gguf` models are permitted.
+  - Bind host is strictly restricted to loopback (`127.0.0.1`, `localhost`, `::1`).
+  - Child processes are bound to a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) to prevent orphaned servers and VRAM leaks.
+- **WebView & Artifact Isolation**:
+  - Strict Content Security Policy (`connect-src 'self'`, `base-uri 'none'`, `object-src 'none'`, `form-action 'none'`).
+  - Markdown rendering blocks `javascript:`, `data:`, and external tracking images.
+  - HTML/SVG Artifacts render inside `<iframe sandbox="allow-scripts">` (without `allow-same-origin`) with a strict `default-src 'none'` CSP.
+
+## Supported Versions
+
+| Version | Supported |
+| --- | --- |
+| `2.9.x` | Yes |
+| `< 2.9.0` | No |
+
+## Reporting a Vulnerability
+
+Please **do not** open a public GitHub Issue for security vulnerabilities.
+
+Instead, report vulnerabilities privately via **GitHub Security Advisories** ("Security" tab -> "Report a vulnerability") with:
+
+1. Affected version and OS.
+2. Minimal reproduction steps or proof-of-concept.
+3. Expected vs. actual security impact.

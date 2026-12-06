@@ -1,0 +1,322 @@
+import { ArrowUp, Brain, Gauge, Square } from "lucide-react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import ReactMarkdown from "react-markdown";
+import rehypeSanitize from "rehype-sanitize";
+import remarkGfm from "remark-gfm";
+import { formatMetrics } from "../lib/exportMarkdown";
+import {
+  isAllowedMarkdownImageSrc,
+  sanitizeMarkdownLinkHref,
+} from "../lib/markdownSafety";
+import { useChatStore } from "../store/chatStore";
+
+export function CompareView() {
+  const config = useChatStore((s) => s.config);
+  const models = useChatStore((s) => s.models);
+  const compareResults = useChatStore((s) => s.compareResults);
+  const runCompare = useChatStore((s) => s.runCompare);
+  const abortCompare = useChatStore((s) => s.abortCompare);
+
+  const isLight = config?.ui.theme === "light";
+  const defaultModel = config?.defaultModel || models[0] || "";
+  const defaultParams = config?.defaultParams ?? {
+    temperature: 0.7,
+    topP: 0.9,
+    topK: null,
+    minP: null,
+    repeatPenalty: null,
+    maxTokens: 2048,
+    seed: null,
+    grammar: null,
+  };
+
+  const [leftModel, setLeftModel] = useState(defaultModel);
+  const [rightModel, setRightModel] = useState(models[1] || defaultModel);
+  const [leftTemp, setLeftTemp] = useState(0.3);
+  const [rightTemp, setRightTemp] = useState(0.9);
+  const [leftSys, setLeftSys] = useState(config?.systemPrompt ?? "");
+  const [rightSys, setRightSys] = useState(config?.systemPrompt ?? "");
+  const [prompt, setPrompt] = useState("");
+
+  useEffect(() => {
+    if (!leftModel && defaultModel) {
+      setLeftModel(defaultModel);
+    }
+    if (!rightModel && (models[1] || defaultModel)) {
+      setRightModel(models[1] || defaultModel);
+    }
+  }, [defaultModel, models, leftModel, rightModel]);
+
+  const sanitizeTemp = (raw: string, fallback: number): number => {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(2, Math.max(0, n));
+  };
+
+  const isRunning =
+    compareResults.left.isStreaming || compareResults.right.isStreaming;
+
+  const handleRun = async () => {
+    const trimmed = prompt.trim();
+    if (!trimmed || isRunning) return;
+    await runCompare(trimmed, [], [
+      {
+        slot: "left",
+        model: leftModel || defaultModel,
+        params: { ...defaultParams, temperature: leftTemp },
+        systemPrompt: leftSys,
+      },
+      {
+        slot: "right",
+        model: rightModel || defaultModel,
+        params: { ...defaultParams, temperature: rightTemp },
+        systemPrompt: rightSys,
+      },
+    ]);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void handleRun();
+    }
+  };
+
+  const inputCls = `rounded-lg border px-2 py-1 text-xs outline-none transition ${
+    isLight
+      ? "border-black/10 bg-white text-zinc-900 focus:border-black/25"
+      : "border-white/[0.08] bg-[#19191c] text-zinc-100 focus:border-white/25"
+  }`;
+
+  const renderSlot = (
+    slot: "left" | "right",
+    label: string,
+    modelVal: string,
+    setModelVal: (v: string) => void,
+    tempVal: number,
+    setTempVal: (v: number) => void,
+    sysVal: string,
+    setSysVal: (v: string) => void,
+  ) => {
+    const res = compareResults[slot];
+    const metricsStr = formatMetrics(res.metrics);
+
+    return (
+      <div
+        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div
+          className="space-y-2 border-b p-3"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-200">{label}</span>
+            <div className="flex items-center gap-2">
+              {models.length > 0 ? (
+                <select
+                  value={modelVal}
+                  onChange={(e) => setModelVal(e.target.value)}
+                  className={`${inputCls} max-w-[180px]`}
+                >
+                  {models.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={modelVal}
+                  onChange={(e) => setModelVal(e.target.value)}
+                  placeholder="Model ID"
+                  className={`${inputCls} w-36`}
+                />
+              )}
+              <label className="flex items-center gap-1 text-[11px] text-slate-400">
+                T:
+                <input
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.1}
+                  value={tempVal}
+                  onChange={(e) =>
+                    setTempVal(sanitizeTemp(e.target.value, tempVal))
+                  }
+                  className={`${inputCls} w-14`}
+                />
+              </label>
+            </div>
+          </div>
+          <input
+            type="text"
+            value={sysVal}
+            onChange={(e) => setSysVal(e.target.value)}
+            placeholder="System Prompt（スロット個別指定可）"
+            className={`${inputCls} w-full`}
+          />
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 text-sm">
+          {res.error && (
+            <p className="rounded-lg border border-rose-800 bg-rose-950/50 p-2.5 text-xs text-rose-300">
+              {res.error}
+            </p>
+          )}
+          {res.reasoning && (
+            <details className="mb-2.5 rounded-lg border border-slate-700/70 bg-slate-900/50 px-3 py-2 text-xs text-slate-400">
+              <summary className="flex cursor-pointer items-center gap-1.5 font-medium text-slate-300">
+                <Brain className="h-3.5 w-3.5 text-indigo-400" />
+                Thinking Process
+              </summary>
+              <div className="mt-2 whitespace-pre-wrap">{res.reasoning}</div>
+            </details>
+          )}
+          {res.content ? (
+            <div className="markdown-body">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                rehypePlugins={[rehypeSanitize]}
+                components={{
+                  a({ href, children }) {
+                    const safeHref = sanitizeMarkdownLinkHref(href);
+                    if (!safeHref) return <span>{children}</span>;
+                    return (
+                      <a
+                        href={safeHref}
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          void navigator.clipboard
+                            ?.writeText(safeHref)
+                            .catch(() => {});
+                        }}
+                        title={`クリックで URL をコピー: ${safeHref}`}
+                        className="cursor-pointer underline decoration-sky-400/60 underline-offset-2"
+                      >
+                        {children}
+                      </a>
+                    );
+                  },
+                  img({ src, alt }) {
+                    if (!isAllowedMarkdownImageSrc(src)) {
+                      return (
+                        <span className="inline-block rounded border border-white/10 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                          [外部画像をブロック: {alt || "image"}]
+                        </span>
+                      );
+                    }
+                    return (
+                      <img
+                        src={src}
+                        alt={alt ?? "image"}
+                        className="my-2 max-h-64 rounded-xl"
+                      />
+                    );
+                  },
+                }}
+              >
+                {res.content}
+              </ReactMarkdown>
+            </div>
+          ) : res.isStreaming ? (
+            <span className="streaming-caret" aria-label="生成中" />
+          ) : (
+            <p className="text-xs text-slate-500">
+              プロンプトを入力して並列比較を実行してください
+            </p>
+          )}
+        </div>
+
+        {metricsStr && (
+          <div
+            className="flex items-center justify-end gap-1 border-t px-3 py-1.5 font-mono text-[11px] text-slate-400"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <Gauge className="h-3 w-3 text-indigo-400" />
+            {metricsStr}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 gap-3 overflow-hidden p-3">
+        {renderSlot(
+          "left",
+          "Slot A",
+          leftModel,
+          setLeftModel,
+          leftTemp,
+          setLeftTemp,
+          leftSys,
+          setLeftSys,
+        )}
+        {renderSlot(
+          "right",
+          "Slot B",
+          rightModel,
+          setRightModel,
+          rightTemp,
+          setRightTemp,
+          rightSys,
+          setRightSys,
+        )}
+      </div>
+
+      <div className="px-4 pb-4 pt-1">
+        <div
+          className={`mx-auto flex max-w-4xl items-end gap-2 rounded-[10px] border p-2 ${
+            isLight
+              ? "border-black/10 bg-[#f4f4f6]"
+              : "border-white/10 bg-[#18191c]"
+          }`}
+        >
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={handleKeyDown}
+            rows={2}
+            disabled={isRunning}
+            placeholder="Slot A / B へ同時に投げるプロンプトを入力... (Enter で並列実行)"
+            className={`min-h-[44px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm outline-none disabled:opacity-50 ${
+              isLight
+                ? "text-zinc-900 placeholder-zinc-400"
+                : "text-zinc-100 placeholder-zinc-500"
+            }`}
+          />
+          {isRunning ? (
+            <button
+              type="button"
+              onClick={() => void abortCompare()}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-950 hover:bg-white"
+              title="Stop Both (Esc)"
+              aria-label="Stop Both"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleRun()}
+              disabled={!prompt.trim()}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white hover:bg-[#1d4ed8] disabled:bg-white/[0.08] disabled:text-zinc-500"
+              title="Compare (Enter)"
+              aria-label="Run Compare"
+            >
+              <ArrowUp className="h-4 w-4 stroke-[2.2]" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

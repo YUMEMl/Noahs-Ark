@@ -1,0 +1,179 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createSettingsHistory,
+  formatCompactCtx,
+  goBackSettingsHistory,
+  goForwardSettingsHistory,
+  maskServerLogLine,
+  notifyTurnCompletedIfBackground,
+  pushSettingsHistory,
+} from "../src/lib/settingsUtils";
+import { useChatStore } from "../src/store/chatStore";
+
+describe("v2.7.0 settings utilities & Bionic features", () => {
+  test("settings history supports push, back, forward, and branch truncation", () => {
+    let h = createSettingsHistory("general");
+    h = pushSettingsHistory(h, "appearance");
+    h = pushSettingsHistory(h, "agent");
+    // 同じタブへの連続遷移は重複追加しない
+    h = pushSettingsHistory(h, "agent");
+    expect(h.stack).toEqual(["general", "appearance", "agent"]);
+    expect(h.index).toBe(2);
+
+    h = goBackSettingsHistory(h);
+    expect(h.stack[h.index]).toBe("appearance");
+
+    // 戻った先から別タブへ遷移すると前方履歴を切り捨てる
+    h = pushSettingsHistory(h, "runtime");
+    expect(h.stack).toEqual(["general", "appearance", "runtime"]);
+    expect(h.index).toBe(2);
+
+    // 境界外移動は安全にクランプ
+    expect(goForwardSettingsHistory(h).index).toBe(2);
+    h = goBackSettingsHistory(goBackSettingsHistory(goBackSettingsHistory(h)));
+    expect(h.index).toBe(0);
+    expect(h.stack[h.index]).toBe("general");
+    h = goForwardSettingsHistory(h);
+    expect(h.stack[h.index]).toBe("appearance");
+  });
+
+  test("maskServerLogLine masks Bearer tokens, API keys, and prompt JSON payloads", () => {
+    const authLine = "POST /v1/chat/completions Authorization: Bearer sk-secret-123456";
+    const maskedAuth = maskServerLogLine(authLine);
+    expect(maskedAuth).not.toContain("sk-secret-123456");
+    expect(maskedAuth).toContain("Bearer [MASKED]");
+
+    const bodyLine = '{"model":"mimo","content":"極秘の設計メモ","prompt":"秘密質問"}';
+    const maskedBody = maskServerLogLine(bodyLine);
+    expect(maskedBody).not.toContain("極秘の設計メモ");
+    expect(maskedBody).not.toContain("秘密質問");
+    expect(maskedBody).toContain('"content":"[MASKED]"');
+    expect(maskedBody).toContain('"prompt":"[MASKED]"');
+
+    const safeLine = "slot print_timing: eval time = 24.8 ms / 8 tokens";
+    expect(maskServerLogLine(safeLine)).toBe(safeLine);
+  });
+
+  test("formatCompactCtx renders K suffixes cleanly", () => {
+    expect(formatCompactCtx(32768)).toBe("32K");
+    expect(formatCompactCtx(16384)).toBe("16K");
+    expect(formatCompactCtx(8192)).toBe("8K");
+    expect(formatCompactCtx(512)).toBe("512");
+  });
+
+  test("clearServerLogs empties log buffer while preserving running status", () => {
+    useChatStore.setState({
+      serverStatus: {
+        running: true,
+        pid: 4242,
+        url: "http://127.0.0.1:1235",
+        logs: ["line 1", "line 2"],
+      },
+    });
+    useChatStore.getState().clearServerLogs();
+    const st = useChatStore.getState().serverStatus;
+    expect(st.running).toBe(true);
+    expect(st.pid).toBe(4242);
+    expect(st.logs).toEqual([]);
+  });
+
+  test("notifyTurnCompletedIfBackground safely no-ops when disabled or without DOM", () => {
+    expect(notifyTurnCompletedIfBackground(false, "テスト")).toBe(false);
+    expect(notifyTurnCompletedIfBackground(undefined, "テスト")).toBe(false);
+    // Bun headless test environment has no document -> returns false without throwing
+    expect(notifyTurnCompletedIfBackground(true, "テスト")).toBe(false);
+  });
+
+  test("Auto-Router state stays single-source synchronized in chatStore across Chat and Settings", () => {
+    useChatStore.setState({
+      config: {
+        apiUrl: "http://127.0.0.1:1235",
+        apiKey: "",
+        defaultModel: "mimo-9b",
+        systemPrompt: "",
+        defaultParams: {
+          temperature: 0.7,
+          topP: 0.9,
+          topK: null,
+          minP: null,
+          repeatPenalty: null,
+          maxTokens: 2048,
+          seed: null,
+          grammar: null,
+        },
+        promptPresets: [],
+        profiles: [],
+        ui: {
+          theme: "dark",
+          accent: "blue",
+          fontSize: "md",
+          sidebarCollapsed: false,
+          rightDrawerOpen: false,
+          showStatusBar: false,
+        },
+        rag: { enabled: false, topK: 4, minScore: 0.15 },
+        server: {
+          binaryPath: "",
+          modelPath: "",
+          host: "127.0.0.1",
+          port: 1235,
+          ctxSize: 32768,
+          gpuLayers: 99,
+          kvCacheType: "q8_0",
+          flashAttn: true,
+        },
+        permissionLevel: "off",
+        workspaceDir: "",
+        agentMode: false,
+        webSearchEnabled: false,
+        router: {
+          enabled: true,
+          apiUrl: "http://127.0.0.1:1236",
+          model: "scratch-126m-v2",
+          timeoutMs: 1500,
+          codeDryMultiplier: 0.8,
+          autoEnableRag: true,
+          autoEnableAgent: true,
+        },
+      },
+    });
+    expect(useChatStore.getState().config?.router?.enabled).toBe(true);
+    useChatStore.setState((s) => ({
+      config: s.config
+        ? { ...s.config, router: { ...s.config.router!, enabled: false } }
+        : null,
+    }));
+    expect(useChatStore.getState().config?.router?.enabled).toBe(false);
+  });
+
+  test("handleServerStatus tracks 3-tier starting/ready/error lifecycle cleanly", () => {
+    const store = useChatStore.getState();
+    store.handleServerStatus({
+      running: true,
+      pid: 1234,
+      url: "http://127.0.0.1:1235",
+      logs: ["[launcher] started main"],
+      phase: "starting",
+      mainExternal: false,
+      routerRunning: true,
+      routerExternal: false,
+      routerPid: 5678,
+      routerUrl: "http://127.0.0.1:1236",
+      lastError: null,
+    });
+    expect(useChatStore.getState().serverStatus.phase).toBe("starting");
+    expect(useChatStore.getState().serverStatus.routerRunning).toBe(true);
+    expect(useChatStore.getState().serverStatus.routerPid).toBe(5678);
+
+    store.handleServerStatus({
+      running: false,
+      pid: null,
+      url: "http://127.0.0.1:1235",
+      logs: [],
+      phase: "error",
+      lastError: "port 1235 busy",
+    });
+    expect(useChatStore.getState().serverStatus.phase).toBe("error");
+    expect(useChatStore.getState().lastError).toBe("port 1235 busy");
+  });
+});

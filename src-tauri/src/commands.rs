@@ -1,0 +1,1022 @@
+use crate::config::{
+    extract_url_origin, validate_and_normalize_api_url, AppConfig, CompareSlotConfig,
+    ConnectionCheckResult, DbStats, DiscoveredServer, EndpointProfile, GgufModelEntry,
+    GpuTelemetry, ImageAttachment, MemoryItem, ModelParams, PermissionLevel, RagConfig,
+    RagIndexReport, RagSourceHit, RagSourceSummary, ServerLaunchConfig, ServerStatus, Session,
+    SessionSummary, SystemPromptPreset, UiPreferences, MAX_IMAGE_PAYLOADS_PER_MESSAGE,
+};
+use crate::metrics::query_gpu_telemetry;
+use crate::rag::{build_rag_augmented_system_prompt, prepare_rag_documents};
+use crate::router::{
+    apply_route_overrides, classify_intent, run_router_connection_test, AutoRouterConfig,
+    RouteDecision, RouterTestResult,
+};
+use crate::secret::{is_redacted_sentinel, parse_redacted_profile_id};
+use crate::server::{scan_gguf_models as scan_gguf_impl, SharedServer};
+use crate::shell::{
+    classify_command_risk_with_extra, execute_command_with_policy_and_extra, CommandRisk,
+    ShellExecResult,
+};
+use crate::state::{SharedState, TurnPreparation};
+use crate::stream::{
+    discover_local_servers as discover_servers_impl, fetch_models, stream_chat_completion,
+    stream_compare_slot, test_connection,
+};
+use crate::tools::{
+    list_workspace_files as list_ws_files_impl, read_workspace_file as read_ws_file_impl,
+    resolve_safe_workspace_path,
+};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::Emitter;
+use tokio::sync::oneshot;
+
+#[tauri::command]
+pub async fn get_config(state: tauri::State<'_, SharedState>) -> Result<AppConfig, String> {
+    let guard = state.lock().await;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_api_url(
+    state: tauri::State<'_, SharedState>,
+    api_url: String,
+) -> Result<AppConfig, String> {
+    let normalized = validate_and_normalize_api_url(&api_url)?;
+    let mut guard = state.lock().await;
+    if guard.config.api_url != normalized {
+        guard.detected_server_ctx = None;
+    }
+    guard.config.api_url = normalized;
+    guard.persist_config();
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_api_key(
+    state: tauri::State<'_, SharedState>,
+    api_key: String,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    let resolved = guard.config.resolve_api_key_input(&api_key);
+    guard.config.api_key = resolved;
+    guard.persist_config();
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn get_models(state: tauri::State<'_, SharedState>) -> Result<Vec<String>, String> {
+    let (client, api_url, api_key) = {
+        let guard = state.lock().await;
+        (
+            guard.http_client.clone(),
+            guard.config.api_url.clone(),
+            guard.config.api_key.clone(),
+        )
+    };
+    fetch_models(&client, &api_url, &api_key).await
+}
+
+#[tauri::command]
+pub async fn check_connection(
+    state: tauri::State<'_, SharedState>,
+    api_url: Option<String>,
+    api_key: Option<String>,
+) -> Result<ConnectionCheckResult, String> {
+    let (client, cfg_snapshot) = {
+        let guard = state.lock().await;
+        (guard.http_client.clone(), guard.config.clone())
+    };
+
+    let target_url = match api_url {
+        Some(u) => validate_and_normalize_api_url(&u)?,
+        None => cfg_snapshot.api_url.clone(),
+    };
+    // 別オリジンの URL テスト時に保存済み API キーを誤転送しない
+    let target_key = match api_key {
+        Some(ref k) if is_redacted_sentinel(k) => {
+            if extract_url_origin(&target_url) == extract_url_origin(&cfg_snapshot.api_url) {
+                cfg_snapshot.api_key.clone()
+            } else {
+                String::new()
+            }
+        }
+        Some(ref k) if parse_redacted_profile_id(k).is_some() => {
+            let pid = parse_redacted_profile_id(k).unwrap_or("");
+            cfg_snapshot
+                .profiles
+                .iter()
+                .find(|p| {
+                    p.id == pid
+                        && extract_url_origin(&target_url) == extract_url_origin(&p.api_url)
+                })
+                .map(|p| p.api_key.clone())
+                .unwrap_or_default()
+        }
+        Some(k) => k,
+        None if extract_url_origin(&target_url) == extract_url_origin(&cfg_snapshot.api_url) => {
+            cfg_snapshot.api_key.clone()
+        }
+        None => String::new(),
+    };
+
+    let res = test_connection(&client, &target_url, &target_key).await;
+    if res.ok && extract_url_origin(&target_url) == extract_url_origin(&cfg_snapshot.api_url) {
+        let mut guard = state.lock().await;
+        guard.detected_server_ctx = res.server_ctx_size;
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn list_sessions(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<SessionSummary>, String> {
+    let guard = state.lock().await;
+    Ok(guard.list_sessions())
+}
+
+#[tauri::command]
+pub async fn list_archived_sessions(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<SessionSummary>, String> {
+    let guard = state.lock().await;
+    Ok(guard.list_archived_sessions())
+}
+
+#[tauri::command]
+pub async fn archive_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    archived: bool,
+) -> Result<String, String> {
+    let mut guard = state.lock().await;
+    guard.archive_session(&session_id, archived)
+}
+
+#[tauri::command]
+pub async fn search_sessions(
+    state: tauri::State<'_, SharedState>,
+    query: String,
+) -> Result<Vec<SessionSummary>, String> {
+    let guard = state.lock().await;
+    Ok(guard.search_sessions(&query))
+}
+
+#[tauri::command]
+pub async fn get_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<Session, String> {
+    let guard = state.lock().await;
+    guard
+        .get_session(&session_id)
+        .ok_or_else(|| format!("Session not found: {}", session_id))
+}
+
+#[tauri::command]
+pub async fn create_session(state: tauri::State<'_, SharedState>) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    Ok(guard.create_session())
+}
+
+#[tauri::command]
+pub async fn create_temporary_session(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    Ok(guard.create_temporary_session())
+}
+
+#[tauri::command]
+pub async fn import_session(
+    state: tauri::State<'_, SharedState>,
+    session: Session,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    Ok(guard.import_session(session))
+}
+
+#[tauri::command]
+pub async fn rename_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    title: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.rename_session(&session_id, title)
+}
+
+#[tauri::command]
+pub async fn toggle_pin_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.toggle_pin_session(&session_id)
+}
+
+#[tauri::command]
+pub async fn delete_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<String, String> {
+    let mut guard = state.lock().await;
+    guard.delete_session(&session_id)
+}
+
+#[tauri::command]
+pub async fn clear_session_messages(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.clear_session_messages(&session_id)
+}
+
+#[tauri::command]
+pub async fn delete_message(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    message_id: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.delete_message(&session_id, &message_id)
+}
+
+#[tauri::command]
+pub async fn switch_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.switch_session(&session_id)
+}
+
+#[tauri::command]
+pub async fn switch_branch(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    target_message_id: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.switch_branch(&session_id, &target_message_id)
+}
+
+#[tauri::command]
+pub async fn set_model(
+    state: tauri::State<'_, SharedState>,
+    model_name: String,
+) -> Result<(), String> {
+    let mut guard = state.lock().await;
+    guard.set_model(model_name);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_params(
+    state: tauri::State<'_, SharedState>,
+    params: ModelParams,
+) -> Result<(), String> {
+    params.validate()?;
+    let mut guard = state.lock().await;
+    guard.set_params(params);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_system_prompt(
+    state: tauri::State<'_, SharedState>,
+    system_prompt: String,
+) -> Result<(), String> {
+    let mut guard = state.lock().await;
+    guard.config.system_prompt = system_prompt;
+    guard.persist_config();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_prompt_presets(
+    state: tauri::State<'_, SharedState>,
+    presets: Vec<SystemPromptPreset>,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_prompt_presets(presets);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn update_param_presets(
+    state: tauri::State<'_, SharedState>,
+    presets: Vec<crate::config::ParamPreset>,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_param_presets(presets)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn update_profiles(
+    state: tauri::State<'_, SharedState>,
+    mut profiles: Vec<EndpointProfile>,
+) -> Result<AppConfig, String> {
+    for p in &profiles {
+        validate_and_normalize_api_url(&p.api_url)?;
+    }
+    let mut guard = state.lock().await;
+    // マスクセンチネル（既存アクティブキー / 既存プロファイルキー）を安全に実キーへ解決してから保存
+    for p in &mut profiles {
+        p.api_key = guard.config.resolve_api_key_input(&p.api_key);
+    }
+    guard.set_profiles(profiles);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn scan_gguf_models(dir: Option<String>) -> Vec<GgufModelEntry> {
+    tokio::task::spawn_blocking(move || scan_gguf_impl(dir.as_deref()))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn update_ui_preferences(
+    state: tauri::State<'_, SharedState>,
+    ui: UiPreferences,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_ui_preferences(ui)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn update_rag_config(
+    state: tauri::State<'_, SharedState>,
+    rag: RagConfig,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_rag_config(rag)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn rag_index_path(
+    state: tauri::State<'_, SharedState>,
+    path: String,
+) -> Result<RagIndexReport, String> {
+    // ファイル走査・読み込み・チャンキングはロック外かつブロッキングスレッドで実行する
+    let target = PathBuf::from(path.trim());
+    let (docs, skipped) = tokio::task::spawn_blocking(move || prepare_rag_documents(&target))
+        .await
+        .map_err(|e| format!("RAG background task error: {}", e))??;
+
+    let mut guard = state.lock().await;
+    guard.rag_store_prepared_documents(docs, skipped)
+}
+
+#[tauri::command]
+pub async fn rag_list_sources(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<RagSourceSummary>, String> {
+    let guard = state.lock().await;
+    guard.rag_list_sources()
+}
+
+#[tauri::command]
+pub async fn rag_delete_source(
+    state: tauri::State<'_, SharedState>,
+    doc_path: String,
+) -> Result<(), String> {
+    let guard = state.lock().await;
+    guard.rag_delete_source(&doc_path)
+}
+
+#[tauri::command]
+pub async fn rag_clear_index(state: tauri::State<'_, SharedState>) -> Result<(), String> {
+    let guard = state.lock().await;
+    guard.rag_clear_index()
+}
+
+#[tauri::command]
+pub async fn rag_search(
+    state: tauri::State<'_, SharedState>,
+    query: String,
+    top_k: Option<usize>,
+) -> Result<Vec<RagSourceHit>, String> {
+    let guard = state.lock().await;
+    guard.rag_search(&query, top_k)
+}
+
+#[tauri::command]
+pub async fn update_server_config(
+    state: tauri::State<'_, SharedState>,
+    server_mgr: tauri::State<'_, SharedServer>,
+    server: ServerLaunchConfig,
+) -> Result<AppConfig, String> {
+    let auto_stop = server.auto_stop_on_exit;
+    let out = {
+        let mut guard = state.lock().await;
+        guard.set_server_config(server);
+        guard.config.redacted_for_ipc()
+    };
+    {
+        let mgr = server_mgr.lock().await;
+        mgr.set_auto_stop_on_exit(auto_stop);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
+    crate::server::detect_three_tier_preset()
+}
+
+#[tauri::command]
+pub async fn start_local_server(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    server_mgr: tauri::State<'_, SharedServer>,
+    config: Option<ServerLaunchConfig>,
+) -> Result<ServerStatus, String> {
+    let (launch_cfg, http_client) = match config {
+        Some(c) => {
+            let mut guard = state.lock().await;
+            guard.set_server_config(c.clone());
+            (c, guard.http_client.clone())
+        }
+        None => {
+            let guard = state.lock().await;
+            (guard.config.server.clone(), guard.http_client.clone())
+        }
+    };
+
+    crate::server::ServerManager::start_managed(
+        server_mgr.inner(),
+        &app,
+        &http_client,
+        &launch_cfg,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn stop_local_server(
+    app: tauri::AppHandle,
+    server_mgr: tauri::State<'_, SharedServer>,
+) -> Result<ServerStatus, String> {
+    let mut mgr = server_mgr.lock().await;
+    mgr.stop(Some(&app)).await
+}
+
+#[tauri::command]
+pub async fn get_server_status(
+    server_mgr: tauri::State<'_, SharedServer>,
+) -> Result<ServerStatus, String> {
+    let mut mgr = server_mgr.lock().await;
+    Ok(mgr.status().await)
+}
+
+fn spawn_stream_task(
+    app: tauri::AppHandle,
+    shared_state: SharedState,
+    session_id: String,
+    prep: TurnPreparation,
+) {
+    tauri::async_runtime::spawn(async move {
+        let mut system_prompt = prep.system_prompt;
+        let mut params = prep.params;
+        let mut agent_mode = prep.agent_mode;
+        let mut rag_sources = prep.rag_sources;
+        let mut abort_rx = prep.abort_rx;
+        let mut route_decision: Option<RouteDecision> = None;
+
+        // Auto-Router が ON の場合、メイン 9B 呼び出し直前に Abort 対応の意図分類を実行し
+        // 「その 1 ターン限りの実効設定」へ反映する（画像のみ送信時は無駄なルーター呼び出しをスキップ）
+        if prep.router_config.enabled
+            && crate::router::has_meaningful_router_text(
+                &prep.last_user_query,
+                prep.last_user_has_images,
+            )
+        {
+            let outcome_or_aborted = tokio::select! {
+                biased;
+                _ = &mut abort_rx => None,
+                outcome = classify_intent(&prep.http_client, &prep.router_config, &prep.last_user_query) => Some(outcome),
+            };
+
+            let Some(outcome) = outcome_or_aborted else {
+                {
+                    let mut guard = shared_state.lock().await;
+                    guard.finish_assistant_turn_full(
+                        &session_id,
+                        prep.assistant_message_id.clone(),
+                        prep.assistant_parent_id,
+                        String::new(),
+                        String::new(),
+                        None,
+                        rag_sources,
+                        Vec::new(),
+                        None,
+                        None,
+                    );
+                }
+                let _ = app.emit(
+                    crate::stream::STREAM_EVENT_NAME,
+                    &crate::config::StreamEvent::Aborted {
+                        session_id,
+                        message_id: prep.assistant_message_id,
+                    },
+                );
+                return;
+            };
+
+            let (mut decision, actions) = apply_route_overrides(
+                &prep.router_config,
+                &outcome,
+                &mut params,
+                &mut agent_mode,
+                prep.rag_already_enabled,
+                prep.has_rag_chunks,
+                &prep.workspace_dir,
+                prep.permission_level,
+            );
+
+            if actions.trigger_rag_search {
+                let rag_query = crate::router::extract_router_query(&prep.last_user_query);
+                let hits = {
+                    let guard = shared_state.lock().await;
+                    guard.rag_search(&rag_query, None).unwrap_or_default()
+                };
+                if !hits.is_empty() {
+                    system_prompt = build_rag_augmented_system_prompt(&system_prompt, &hits);
+                    rag_sources = hits;
+                } else {
+                    decision.applied_overrides.retain(|x| x != "RAG");
+                }
+            }
+
+            if actions.inject_agent_prompt {
+                crate::state::append_agent_mode_prompt(&mut system_prompt, &prep.workspace_dir);
+            }
+
+            let _ = app.emit(
+                crate::stream::STREAM_EVENT_NAME,
+                &crate::config::StreamEvent::RouteDecision {
+                    session_id: session_id.clone(),
+                    message_id: prep.assistant_message_id.clone(),
+                    route: decision.route,
+                    latency_ms: decision.latency_ms,
+                    applied_overrides: decision.applied_overrides.clone(),
+                    fallback_reason: decision.fallback_reason.clone(),
+                },
+            );
+            route_decision = Some(decision);
+        }
+
+        let outcome = stream_chat_completion(
+            &app,
+            &prep.http_client,
+            &prep.api_url,
+            &prep.api_key,
+            &prep.model,
+            &system_prompt,
+            &prep.history,
+            &prep.last_user_query,
+            &params,
+            prep.effective_ctx_size,
+            agent_mode,
+            prep.web_search_enabled,
+            &prep.workspace_dir,
+            prep.permission_level,
+            &prep.auto_review_extra_readonly_prefixes,
+            rag_sources.len(),
+            &session_id,
+            &prep.assistant_message_id,
+            abort_rx,
+        )
+        .await;
+
+        let terminal_event = outcome.terminal_event;
+        {
+            let mut guard = shared_state.lock().await;
+            guard.finish_assistant_turn_full(
+                &session_id,
+                prep.assistant_message_id,
+                prep.assistant_parent_id,
+                outcome.content,
+                outcome.reasoning,
+                outcome.metrics,
+                rag_sources,
+                outcome.tool_calls,
+                outcome.task_progress,
+                route_decision,
+            );
+        }
+        // Emit terminal event (Done/Aborted/Error) strictly AFTER AppState + SQLite commit so get_session never races
+        let _ = app.emit(crate::stream::STREAM_EVENT_NAME, &terminal_event);
+    });
+}
+
+#[tauri::command]
+pub async fn send_message(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    content: String,
+    images: Option<Vec<ImageAttachment>>,
+) -> Result<String, String> {
+    let prep = {
+        let mut guard = state.lock().await;
+        guard.begin_user_turn(&session_id, content, images.unwrap_or_default())?
+    };
+
+    let assistant_message_id = prep.assistant_message_id.clone();
+    spawn_stream_task(app, Arc::clone(state.inner()), session_id, prep);
+    Ok(assistant_message_id)
+}
+
+#[tauri::command]
+pub async fn run_compare(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    prompt: String,
+    images: Option<Vec<ImageAttachment>>,
+    slots: Vec<CompareSlotConfig>,
+) -> Result<(), String> {
+    let imgs = images.unwrap_or_default();
+    if imgs.len() > MAX_IMAGE_PAYLOADS_PER_MESSAGE {
+        return Err(format!(
+            "Maximum {} image frames",
+            MAX_IMAGE_PAYLOADS_PER_MESSAGE
+        ));
+    }
+    for img in &imgs {
+        img.validate()?;
+    }
+    if prompt.trim().is_empty() && imgs.is_empty() {
+        return Err("Prompt cannot be empty".to_string());
+    }
+    if slots.is_empty() || slots.len() > 2 {
+        return Err("Compare mode requires 1 or 2 slots".to_string());
+    }
+    for slot in &slots {
+        slot.params.validate()?;
+    }
+
+    let (client, api_url, api_key, default_model) = {
+        let guard = state.lock().await;
+        (
+            guard.http_client.clone(),
+            guard.config.api_url.clone(),
+            guard.config.api_key.clone(),
+            guard.config.default_model.clone(),
+        )
+    };
+
+    let mut senders = Vec::with_capacity(slots.len());
+    let mut jobs = Vec::with_capacity(slots.len());
+
+    for slot in slots {
+        let (tx, rx) = oneshot::channel();
+        senders.push(tx);
+        let model = if !slot.model.trim().is_empty() {
+            slot.model
+        } else if !default_model.trim().is_empty() {
+            default_model.clone()
+        } else {
+            "default".to_string()
+        };
+        jobs.push((slot.slot, model, slot.system_prompt, slot.params, rx));
+    }
+
+    {
+        let mut guard = state.lock().await;
+        guard.replace_compare_aborts(senders);
+    }
+
+    for (slot_id, model, system_prompt, params, rx) in jobs {
+        tauri::async_runtime::spawn(stream_compare_slot(
+            app.clone(),
+            client.clone(),
+            api_url.clone(),
+            api_key.clone(),
+            slot_id,
+            model,
+            system_prompt,
+            prompt.clone(),
+            imgs.clone(),
+            params,
+            rx,
+        ));
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn abort_compare(state: tauri::State<'_, SharedState>) -> Result<(), String> {
+    let mut guard = state.lock().await;
+    guard.abort_compare();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_gpu_telemetry() -> Option<GpuTelemetry> {
+    query_gpu_telemetry().await
+}
+
+#[tauri::command]
+pub async fn discover_local_servers(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<DiscoveredServer>, String> {
+    let client = {
+        let guard = state.lock().await;
+        guard.http_client.clone()
+    };
+    Ok(discover_servers_impl(&client).await)
+}
+
+#[tauri::command]
+pub async fn get_db_stats(state: tauri::State<'_, SharedState>) -> Result<DbStats, String> {
+    let guard = state.lock().await;
+    guard.db_stats()
+}
+
+#[tauri::command]
+pub async fn vacuum_db(state: tauri::State<'_, SharedState>) -> Result<DbStats, String> {
+    let guard = state.lock().await;
+    guard.vacuum_db()?;
+    guard.db_stats()
+}
+
+#[tauri::command]
+pub async fn update_permission_level(
+    state: tauri::State<'_, SharedState>,
+    permission_level: PermissionLevel,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_permission_level(permission_level);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn update_auto_review_config(
+    state: tauri::State<'_, SharedState>,
+    custom_prompt: String,
+    extra_readonly_prefixes: Vec<String>,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.update_auto_review_config(custom_prompt, extra_readonly_prefixes)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_vram_protection(
+    state: tauri::State<'_, SharedState>,
+    level: String,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_vram_protection(level)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_workspace_dir(
+    state: tauri::State<'_, SharedState>,
+    workspace_dir: String,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_workspace_dir(workspace_dir)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_agent_mode(
+    state: tauri::State<'_, SharedState>,
+    enabled: bool,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_agent_mode(enabled);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_web_search_enabled(
+    state: tauri::State<'_, SharedState>,
+    enabled: bool,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_web_search_enabled(enabled);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn list_workspace_files(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<String>, String> {
+    let ws = {
+        let guard = state.lock().await;
+        guard.config.workspace_dir.clone()
+    };
+    if ws.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    tokio::task::spawn_blocking(move || list_ws_files_impl(&ws))
+        .await
+        .map_err(|e| format!("Workspace scan task error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn read_workspace_file(
+    state: tauri::State<'_, SharedState>,
+    path: String,
+) -> Result<String, String> {
+    let ws = {
+        let guard = state.lock().await;
+        guard.config.workspace_dir.clone()
+    };
+    tokio::task::spawn_blocking(move || read_ws_file_impl(&ws, &path))
+        .await
+        .map_err(|e| format!("Workspace read task error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn list_memories(
+    state: tauri::State<'_, SharedState>,
+) -> Result<Vec<MemoryItem>, String> {
+    let guard = state.lock().await;
+    guard.list_memories()
+}
+
+#[tauri::command]
+pub async fn add_memory(
+    state: tauri::State<'_, SharedState>,
+    content: String,
+) -> Result<MemoryItem, String> {
+    let guard = state.lock().await;
+    guard.add_memory(content)
+}
+
+#[tauri::command]
+pub async fn delete_memory(
+    state: tauri::State<'_, SharedState>,
+    id: String,
+) -> Result<(), String> {
+    let guard = state.lock().await;
+    guard.delete_memory(&id)
+}
+
+#[tauri::command]
+pub async fn clear_memories(state: tauri::State<'_, SharedState>) -> Result<(), String> {
+    let guard = state.lock().await;
+    guard.clear_memories()
+}
+
+#[tauri::command]
+pub async fn fork_session_from_message(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    message_id: String,
+) -> Result<Session, String> {
+    let mut guard = state.lock().await;
+    guard.fork_session_from_message(&session_id, &message_id)
+}
+
+#[tauri::command]
+pub async fn classify_shell_command(
+    state: tauri::State<'_, SharedState>,
+    command: String,
+) -> Result<CommandRisk, String> {
+    let extra = {
+        let guard = state.lock().await;
+        guard.config.auto_review_extra_readonly_prefixes.clone()
+    };
+    Ok(classify_command_risk_with_extra(&command, &extra))
+}
+
+#[tauri::command]
+pub async fn execute_shell_command(
+    state: tauri::State<'_, SharedState>,
+    command: String,
+    approved_by_user: bool,
+    cwd: Option<String>,
+) -> Result<ShellExecResult, String> {
+    let (permission, default_cwd, extra_prefixes) = {
+        let guard = state.lock().await;
+        (
+            guard.config.permission_level,
+            guard.config.workspace_dir.clone(),
+            guard.config.auto_review_extra_readonly_prefixes.clone(),
+        )
+    };
+    let effective_cwd = match cwd.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        Some(custom) => {
+            if !default_cwd.trim().is_empty() {
+                // Workspace が紐付いている場合は任意 cwd によるワークスペース外脱出を禁止
+                let safe = resolve_safe_workspace_path(&default_cwd, &custom, false)?;
+                if !safe.is_dir() {
+                    return Err("指定された作業ディレクトリが存在しません".to_string());
+                }
+                Some(safe.to_string_lossy().to_string())
+            } else {
+                let canon = std::fs::canonicalize(&custom)
+                    .map_err(|e| format!("作業ディレクトリの解決に失敗しました: {}", e))?;
+                if !canon.is_dir() {
+                    return Err("指定された作業ディレクトリが存在しません".to_string());
+                }
+                Some(canon.to_string_lossy().to_string())
+            }
+        }
+        None => {
+            let t = default_cwd.trim();
+            if t.is_empty() {
+                None
+            } else {
+                Some(
+                    std::fs::canonicalize(t)
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_else(|_| t.to_string()),
+                )
+            }
+        }
+    };
+    execute_command_with_policy_and_extra(
+        permission,
+        &command,
+        approved_by_user,
+        effective_cwd.as_deref(),
+        &extra_prefixes,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn edit_message_and_resend(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+    message_id: String,
+    content: String,
+) -> Result<String, String> {
+    let prep = {
+        let mut guard = state.lock().await;
+        guard.begin_edit_and_resend(&session_id, &message_id, content)?
+    };
+
+    let assistant_message_id = prep.assistant_message_id.clone();
+    spawn_stream_task(app, Arc::clone(state.inner()), session_id, prep);
+    Ok(assistant_message_id)
+}
+
+#[tauri::command]
+pub async fn regenerate_last_response(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<String, String> {
+    let prep = {
+        let mut guard = state.lock().await;
+        guard.begin_regenerate(&session_id)?
+    };
+
+    let assistant_message_id = prep.assistant_message_id.clone();
+    spawn_stream_task(app, Arc::clone(state.inner()), session_id, prep);
+    Ok(assistant_message_id)
+}
+
+#[tauri::command]
+pub async fn abort_session(
+    state: tauri::State<'_, SharedState>,
+    session_id: String,
+) -> Result<(), String> {
+    let mut guard = state.lock().await;
+    guard.abort_session(&session_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_router_config(
+    state: tauri::State<'_, SharedState>,
+    router: AutoRouterConfig,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_router_config(router)?;
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn test_router_connection(
+    state: tauri::State<'_, SharedState>,
+    router: Option<AutoRouterConfig>,
+    sample_prompt: Option<String>,
+) -> Result<RouterTestResult, String> {
+    let (client, cfg) = {
+        let guard = state.lock().await;
+        (
+            guard.http_client.clone(),
+            router.unwrap_or_else(|| guard.config.router.clone()),
+        )
+    };
+    let prompt = sample_prompt.unwrap_or_default();
+    Ok(run_router_connection_test(&client, &cfg, &prompt).await)
+}

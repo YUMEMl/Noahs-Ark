@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run frontend unit & stress tests
+        run: bun test
+
+      - name: Typecheck and production Vite build
+        run: bun run build
+
+      - name: Run Rust unit, E2E & security tests
+        working-directory: src-tauri
+        run: cargo test --no-fail-fast
+
+      - name: Run Clippy with warnings denied
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
