@@ -1,0 +1,12 @@
+[package]
+name = "noahs-ark-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pipe-friendly headless CLI sharing Noah's Ark SQLite database, long-term memories, and local RAG index"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
+reqwest = { version = "0.12", features = ["json"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1.0"

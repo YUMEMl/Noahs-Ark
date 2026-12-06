@@ -28,7 +28,7 @@ use crate::tools::{
 };
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tokio::sync::oneshot;
 
 #[tauri::command]
@@ -1243,4 +1243,183 @@ pub async fn compact_session(
             Err(err)
         }
     }
+}
+
+// =========================================================================
+// v3.0.0 Commands: GGUF VRAM Fit, Model Hub Downloader, Native MCP Client
+// =========================================================================
+
+#[tauri::command]
+pub async fn inspect_gguf(
+    state: tauri::State<'_, SharedState>,
+    target: String,
+    requested_ctx: Option<u32>,
+    kv_cache_type: Option<String>,
+    available_vram_gb: Option<f64>,
+) -> Result<crate::gguf::VramFitReport, String> {
+    let trimmed = target.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Specify a local .gguf file path or Hugging Face GGUF URL.".to_string());
+    }
+    let client = {
+        let guard = state.lock().await;
+        guard.http_client.clone()
+    };
+
+    let metadata = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        crate::gguf::inspect_remote_gguf(&client, &trimmed).await?
+    } else {
+        let path_buf = std::path::PathBuf::from(&trimmed);
+        tokio::task::spawn_blocking(move || crate::gguf::inspect_local_gguf(&path_buf))
+            .await
+            .map_err(|e| format!("GGUF inspect task failed: {}", e))??
+    };
+
+    let detected_vram_gb = match available_vram_gb {
+        Some(v) if v.is_finite() && v > 0.0 => v,
+        _ => match query_gpu_telemetry().await {
+            Some(gpu) if gpu.vram_total_mb > 0 => (gpu.vram_total_mb as f64) / 1024.0,
+            _ => 12.0,
+        },
+    };
+    let ctx = requested_ctx.unwrap_or(16384);
+    let kv = kv_cache_type.unwrap_or_else(|| "q8_0".to_string());
+    Ok(crate::gguf::estimate_vram_fit(
+        metadata,
+        ctx,
+        &kv,
+        detected_vram_gb,
+    ))
+}
+
+#[tauri::command]
+pub async fn get_hub_catalog() -> Vec<crate::hub::HubCatalogItem> {
+    crate::hub::default_hub_catalog()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn download_hub_model(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    downloads: tauri::State<'_, crate::hub::SharedDownloads>,
+    id: String,
+    url: String,
+    filename: String,
+    dest_dir: Option<String>,
+    expected_sha256: Option<String>,
+) -> Result<String, String> {
+    let cancel_rx = {
+        let mut mgr = downloads.lock().await;
+        mgr.register(&id)?
+    };
+    let client = {
+        let guard = state.lock().await;
+        guard.http_client.clone()
+    };
+
+    let target_dir = if let Some(dir) = dest_dir.filter(|d| !d.trim().is_empty()) {
+        std::path::PathBuf::from(dir.trim())
+    } else {
+        app.path()
+            .app_data_dir()
+            .map(|d| d.join("models"))
+            .unwrap_or_else(|_| std::env::temp_dir().join("noahs-ark-models"))
+    };
+
+    let app_clone = app.clone();
+    let res = crate::hub::download_file_resumable(
+        &client,
+        &id,
+        &url,
+        &target_dir,
+        &filename,
+        expected_sha256.as_deref(),
+        cancel_rx,
+        move |ev| crate::hub::emit_download_progress(&app_clone, ev),
+    )
+    .await;
+
+    {
+        let mut mgr = downloads.lock().await;
+        mgr.finish(&id);
+    }
+
+    match res {
+        Ok((saved_path, _sha)) => Ok(saved_path.to_string_lossy().to_string()),
+        Err(err) => {
+            crate::hub::emit_download_progress(
+                &app,
+                crate::hub::DownloadProgressEvent {
+                    id,
+                    filename,
+                    downloaded_bytes: 0,
+                    total_bytes: 0,
+                    percent: 0.0,
+                    phase: "error".to_string(),
+                    saved_path: None,
+                    sha256: None,
+                    error: Some(err.clone()),
+                },
+            );
+            Err(err)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn cancel_hub_download(
+    downloads: tauri::State<'_, crate::hub::SharedDownloads>,
+    id: String,
+) -> Result<bool, String> {
+    let mut mgr = downloads.lock().await;
+    Ok(mgr.cancel(&id))
+}
+
+#[tauri::command]
+pub async fn update_mcp_servers(
+    state: tauri::State<'_, SharedState>,
+    servers: Vec<crate::config::McpServerConfig>,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_mcp_servers(servers)
+}
+
+#[tauri::command]
+pub async fn mcp_list_tools(
+    state: tauri::State<'_, SharedState>,
+    server_id: String,
+) -> Result<Vec<crate::mcp::McpToolInfo>, String> {
+    let srv = {
+        let guard = state.lock().await;
+        guard
+            .config
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == server_id)
+            .cloned()
+            .ok_or_else(|| format!("MCP server not found: {}", server_id))?
+    };
+    crate::mcp::list_mcp_server_tools(&srv).await
+}
+
+#[tauri::command]
+pub async fn mcp_call_tool(
+    state: tauri::State<'_, SharedState>,
+    server_id: String,
+    tool_name: String,
+    arguments: serde_json::Value,
+) -> Result<String, String> {
+    let (srv, permission) = {
+        let guard = state.lock().await;
+        let found = guard
+            .config
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == server_id)
+            .cloned()
+            .ok_or_else(|| format!("MCP server not found: {}", server_id))?;
+        (found, guard.config.permission_level)
+    };
+    crate::mcp::call_mcp_server_tool(&srv, &tool_name, arguments, permission).await
 }

@@ -3,6 +3,9 @@
 pub mod commands;
 pub mod config;
 pub mod db;
+pub mod gguf;
+pub mod hub;
+pub mod mcp;
 pub mod metrics;
 pub mod rag;
 pub mod router;
@@ -16,21 +19,110 @@ pub mod tools;
 #[cfg(test)]
 mod stress_tests;
 
+use hub::{DownloadManager, SharedDownloads};
 use server::{ServerManager, SharedServer};
 use state::{AppState, SharedState};
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
+
+pub const QUICK_ASK_EVENT_NAME: &str = "llm:quick-ask";
+
+fn reveal_main_window(app: &AppHandle, emit_quick_ask: bool) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    if emit_quick_ask {
+        let _ = app.emit(QUICK_ASK_EVENT_NAME, serde_json::json!({ "open": true }));
+    }
+}
+
+/// Windows ネイティブ Global Hotkey (`Alt+Shift+Space`) リスナー（外部プラグイン不要・IME 競合ゼロ）
+#[cfg(windows)]
+fn spawn_global_hotkey_listener(app: AppHandle) {
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    struct Msg {
+        hwnd: *mut core::ffi::c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: Point,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn RegisterHotKey(
+            hwnd: *mut core::ffi::c_void,
+            id: i32,
+            fs_modifiers: u32,
+            vk: u32,
+        ) -> i32;
+        fn UnregisterHotKey(hwnd: *mut core::ffi::c_void, id: i32) -> i32;
+        fn GetMessageW(
+            lp_msg: *mut Msg,
+            hwnd: *mut core::ffi::c_void,
+            w_msg_filter_min: u32,
+            w_msg_filter_max: u32,
+        ) -> i32;
+    }
+
+    const MOD_ALT: u32 = 0x0001;
+    const MOD_SHIFT: u32 = 0x0004;
+    const MOD_NOREPEAT: u32 = 0x4000;
+    const VK_SPACE: u32 = 0x20;
+    const WM_HOTKEY: u32 = 0x0312;
+    const HOTKEY_ID: i32 = 0x4E41; // 'NA'
+
+    std::thread::spawn(move || unsafe {
+        if RegisterHotKey(
+            std::ptr::null_mut(),
+            HOTKEY_ID,
+            MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            VK_SPACE,
+        ) == 0
+        {
+            return;
+        }
+        let mut msg = Msg {
+            hwnd: std::ptr::null_mut(),
+            message: 0,
+            wparam: 0,
+            lparam: 0,
+            time: 0,
+            pt: Point { x: 0, y: 0 },
+        };
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            if msg.message == WM_HOTKEY && msg.wparam == HOTKEY_ID as usize {
+                reveal_main_window(&app, true);
+            }
+        }
+        let _ = UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
+    });
+}
+
+#[cfg(not(windows))]
+fn spawn_global_hotkey_listener(_app: AppHandle) {}
 
 fn main() {
     let server_manager = ServerManager::new();
     let exit_handles = server_manager.exit_cleanup_handles();
     let shared_server: SharedServer = Arc::new(Mutex::new(server_manager));
     let shared_server_setup = Arc::clone(&shared_server);
+    let shared_downloads: SharedDownloads = Arc::new(Mutex::new(DownloadManager::new()));
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(shared_server)
+        .manage(shared_downloads)
         .setup(move |app| {
             let app_state = match app.path().app_data_dir() {
                 Ok(dir) => {
@@ -51,9 +143,68 @@ fn main() {
             let startup_http_client = app_state.http_client.clone();
 
             let shared_state: SharedState = Arc::new(Mutex::new(app_state));
+            let close_state = Arc::clone(&shared_state);
             app.manage(shared_state);
 
+            // v3.0.0: ネイティブシステムトレイ常駐メニュー（Show/Hide, Quick Ask, Quit）
+            if let (Ok(show_item), Ok(quick_item), Ok(quit_item)) = (
+                MenuItem::with_id(app, "tray_show", "Show / Hide Noah's Ark", true, None::<&str>),
+                MenuItem::with_id(app, "tray_quick_ask", "Quick Ask (Alt+Shift+Space)", true, None::<&str>),
+                MenuItem::with_id(app, "tray_quit", "Quit & Release VRAM", true, None::<&str>),
+            ) {
+                if let Ok(tray_menu) = Menu::with_items(app, &[&show_item, &quick_item, &quit_item]) {
+                    let mut builder = TrayIconBuilder::new()
+                        .tooltip("Noah's Ark")
+                        .menu(&tray_menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app_handle, event| match event.id().as_ref() {
+                            "tray_show" => {
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    if win.is_visible().unwrap_or(false) {
+                                        let _ = win.hide();
+                                    } else {
+                                        reveal_main_window(app_handle, false);
+                                    }
+                                }
+                            }
+                            "tray_quick_ask" => reveal_main_window(app_handle, true),
+                            "tray_quit" => app_handle.exit(0),
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                reveal_main_window(tray.app_handle(), false);
+                            }
+                        });
+                    if let Some(icon) = app.default_window_icon() {
+                        builder = builder.icon(icon.clone());
+                    }
+                    let _ = builder.build(app);
+                }
+            }
+
+            // v3.0.0: グローバルホットキー (Alt+Shift+Space) で OS どこからでも Quick Ask 起動
+            spawn_global_hotkey_listener(app.handle().clone());
+
             if let Some(window) = app.get_webview_window("main") {
+                let win_clone = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        let hide_to_tray = close_state
+                            .try_lock()
+                            .map(|g| g.config.ui.minimize_to_tray)
+                            .unwrap_or(false);
+                        if hide_to_tray {
+                            api.prevent_close();
+                            let _ = win_clone.hide();
+                        }
+                    }
+                });
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -150,6 +301,13 @@ fn main() {
             commands::abort_session,
             commands::revert_file_checkpoint,
             commands::compact_session,
+            commands::inspect_gguf,
+            commands::get_hub_catalog,
+            commands::download_hub_model,
+            commands::cancel_hub_download,
+            commands::update_mcp_servers,
+            commands::mcp_list_tools,
+            commands::mcp_call_tool,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

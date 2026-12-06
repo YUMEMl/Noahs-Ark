@@ -1469,6 +1469,27 @@ impl AppState {
         }
     }
 
+    /// MCP 外部 stdio サーバー定義を検証・保存する（v3.0.0）
+    pub fn set_mcp_servers(
+        &mut self,
+        servers: Vec<crate::config::McpServerConfig>,
+    ) -> Result<AppConfig, String> {
+        if servers.len() > 24 {
+            return Err("MCP servers are limited to 24 entries.".to_string());
+        }
+        for srv in &servers {
+            if srv.id.trim().is_empty() || srv.name.trim().is_empty() {
+                return Err("MCP server id and name must not be empty.".to_string());
+            }
+            if srv.command.trim().is_empty() || srv.command.chars().any(|c| c.is_control()) {
+                return Err(format!("Invalid MCP server command for '{}'", srv.name));
+            }
+        }
+        self.config.mcp_servers = servers;
+        self.persist_config();
+        Ok(self.config.redacted_for_ipc())
+    }
+
     /// 保存済みチェックポイントからファイルを安全に元へ戻し、該当メッセージの ToolCallRecord を更新する
     pub fn revert_file_checkpoint(&mut self, checkpoint_id: &str) -> Result<String, String> {
         let cp = if let Some(found) = self.checkpoints.get(checkpoint_id).cloned() {

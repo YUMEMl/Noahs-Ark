@@ -1,0 +1,12 @@
+[package]
+name = "noahs-ark-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Opt-in offline voice sidecar bridging whisper.cpp STT and VOICEVOX / Kokoro / Piper TTS over loopback HTTP"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "process", "time", "sync"] }
+reqwest = { version = "0.12", features = ["json"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

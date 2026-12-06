@@ -1,0 +1,460 @@
+//! noahs-ark-fit — GGUF ヘッダー事前 VRAM / KV キャッシュ診断 & ローカル推論ベンチマーク CLI
+//!
+//! 使い方:
+//!   noahs-ark-fit inspect <file.gguf | https://huggingface.co/.../model.gguf> [--ctx 16384] [--kv q8_0] [--vram-gb 12]
+//!   noahs-ark-fit scan <models-dir> [--ctx 16384] [--kv q8_0] [--vram-gb 12]
+//!   noahs-ark-fit bench --url http://127.0.0.1:1235 --model noahs-ark-9b
+
+use futures::StreamExt;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FitSummary {
+    pub name: String,
+    pub architecture: String,
+    pub quant: String,
+    pub layers: u32,
+    pub kv_heads: u32,
+    pub weights_gb: f64,
+    pub kv_cache_gb: f64,
+    pub total_vram_gb: f64,
+    pub available_vram_gb: f64,
+    pub verdict: String,
+    pub suggested_cmd: String,
+}
+
+fn read_u32(c: &mut Cursor<&[u8]>) -> Result<u32, String> {
+    let mut b = [0u8; 4];
+    c.read_exact(&mut b).map_err(|_| "EOF u32".to_string())?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn read_u64(c: &mut Cursor<&[u8]>) -> Result<u64, String> {
+    let mut b = [0u8; 8];
+    c.read_exact(&mut b).map_err(|_| "EOF u64".to_string())?;
+    Ok(u64::from_le_bytes(b))
+}
+
+fn read_str(c: &mut Cursor<&[u8]>) -> Result<String, String> {
+    let len = read_u64(c)?;
+    if len > 128 * 1024 {
+        return Err("GGUF string too large".to_string());
+    }
+    let mut buf = vec![0u8; len as usize];
+    c.read_exact(&mut buf).map_err(|_| "EOF str".to_string())?;
+    Ok(String::from_utf8_lossy(&buf).to_string())
+}
+
+fn skip_val(c: &mut Cursor<&[u8]>, t: u32) -> Result<(), String> {
+    let jump = match t {
+        0 | 1 | 7 => 1u64,
+        2 | 3 => 2,
+        4..=6 => 4,
+        10..=12 => 8,
+        8 => read_u64(c)?,
+        9 => {
+            let et = read_u32(c)?;
+            let cnt = read_u64(c)?;
+            let sz: u64 = match et {
+                0 | 1 | 7 => 1,
+                2 | 3 => 2,
+                4..=6 => 4,
+                10..=12 => 8,
+                _ => return Err("Non-scalar array boundary".to_string()),
+            };
+            cnt.saturating_mul(sz)
+        }
+        _ => return Err("Unknown GGUF type".to_string()),
+    };
+    let next = c.position().saturating_add(jump);
+    if next > c.get_ref().len() as u64 {
+        return Err("Header slice boundary".to_string());
+    }
+    c.set_position(next);
+    Ok(())
+}
+
+pub fn parse_and_fit(
+    bytes: &[u8],
+    file_size_bytes: u64,
+    ctx: u32,
+    kv_type: &str,
+    vram_gb: f64,
+) -> Result<FitSummary, String> {
+    if bytes.len() < 24 || &bytes[0..4] != b"GGUF" {
+        return Err("Not a valid GGUF binary".to_string());
+    }
+    let mut cur = Cursor::new(bytes);
+    cur.set_position(4);
+    let ver = read_u32(&mut cur)?;
+    if !(2..=3).contains(&ver) {
+        return Err(format!("Unsupported GGUF version {}", ver));
+    }
+    let _tensors = read_u64(&mut cur)?;
+    let kv_count = read_u64(&mut cur)?.min(4096);
+
+    let mut strings: HashMap<String, String> = HashMap::new();
+    let mut uints: HashMap<String, u32> = HashMap::new();
+
+    for _ in 0..kv_count {
+        let Ok(key) = read_str(&mut cur) else { break };
+        let Ok(vt) = read_u32(&mut cur) else { break };
+        if vt == 8
+            && (key == "general.architecture" || key == "general.name")
+        {
+            if let Ok(s) = read_str(&mut cur) {
+                strings.insert(key, s);
+            } else {
+                break;
+            }
+        } else if vt == 4
+            && (key == "general.file_type"
+                || key.ends_with(".block_count")
+                || key.ends_with(".embedding_length")
+                || key.ends_with(".attention.head_count")
+                || key.ends_with(".attention.head_count_kv")
+                || key.ends_with(".attention.key_length")
+                || key.ends_with(".attention.value_length"))
+        {
+            if let Ok(v) = read_u32(&mut cur) {
+                uints.insert(key, v);
+            } else {
+                break;
+            }
+        } else if skip_val(&mut cur, vt).is_err() {
+            break;
+        }
+    }
+
+    let arch = strings
+        .get("general.architecture")
+        .cloned()
+        .unwrap_or_else(|| "llama".to_string());
+    let name = strings
+        .get("general.name")
+        .cloned()
+        .unwrap_or_else(|| "GGUF Model".to_string());
+    let layers = uints.get(&format!("{}.block_count", arch)).copied().unwrap_or(32);
+    let embd = uints.get(&format!("{}.embedding_length", arch)).copied().unwrap_or(4096);
+    let heads = uints.get(&format!("{}.attention.head_count", arch)).copied().unwrap_or(32);
+    let kv_heads = uints
+        .get(&format!("{}.attention.head_count_kv", arch))
+        .copied()
+        .unwrap_or(heads.max(1));
+    let klen = uints
+        .get(&format!("{}.attention.key_length", arch))
+        .copied()
+        .unwrap_or((embd / heads.max(1)).max(64));
+    let vlen = uints
+        .get(&format!("{}.attention.value_length", arch))
+        .copied()
+        .unwrap_or(klen);
+    let quant = match uints.get("general.file_type").copied() {
+        Some(1) => "F16",
+        Some(7) => "Q8_0",
+        Some(15) => "Q4_K_M",
+        Some(17) => "Q5_K_M",
+        Some(18) => "Q6_K",
+        Some(26) => "IQ4_XS",
+        _ => "GGUF",
+    }
+    .to_string();
+
+    let bpe = match kv_type.to_ascii_lowercase().as_str() {
+        "q4_0" => 0.56,
+        "q8_0" => 1.06,
+        "f16" => 2.0,
+        _ => 1.06,
+    };
+    let gib = 1024.0 * 1024.0 * 1024.0;
+    let weights_gb = file_size_bytes as f64 / gib;
+    let kv_cache_gb =
+        (layers as f64 * ctx as f64 * kv_heads as f64 * (klen + vlen) as f64 * bpe) / gib;
+    let overhead = (0.55 + weights_gb * 0.05).clamp(0.55, 1.4);
+    let total = weights_gb + kv_cache_gb + overhead;
+    let verdict = if total <= vram_gb * 0.85 {
+        "FITS_COMFORTABLY"
+    } else if total <= vram_gb * 0.97 {
+        "TIGHT_FIT"
+    } else {
+        "OVERFLOW"
+    }
+    .to_string();
+
+    Ok(FitSummary {
+        name: name.clone(),
+        architecture: arch,
+        quant,
+        layers,
+        kv_heads,
+        weights_gb: (weights_gb * 100.0).round() / 100.0,
+        kv_cache_gb: (kv_cache_gb * 100.0).round() / 100.0,
+        total_vram_gb: (total * 100.0).round() / 100.0,
+        available_vram_gb: vram_gb,
+        verdict,
+        suggested_cmd: format!(
+            "llama-server -m \"{}\" -c {} -ngl 99 -fa on -ctk {} -ctv {} --jinja -np 1 --port 1235",
+            name.replace('"', ""),
+            ctx,
+            kv_type,
+            kv_type
+        ),
+    })
+}
+
+fn detect_nvidia_vram_gb() -> Option<f64> {
+    let out = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout);
+    let mb: f64 = s.lines().next()?.trim().parse().ok()?;
+    Some((mb / 1024.0 * 10.0).round() / 10.0)
+}
+
+pub async fn run_bench(url: &str, model: &str) -> Result<(u128, usize, f64), String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let endpoint = format!("{}/v1/chat/completions", url.trim_end_matches('/'));
+    let started = Instant::now();
+    let resp = client
+        .post(&endpoint)
+        .json(&json!({
+            "model": model,
+            "stream": true,
+            "max_tokens": 64,
+            "temperature": 0.0,
+            "messages": [{"role": "user", "content": "Count from 1 to 20 separated by spaces."}]
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Bench request failed: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("Bench HTTP {}", resp.status()));
+    }
+    let mut stream = resp.bytes_stream();
+    let mut ttft_ms: Option<u128> = None;
+    let mut chunks = 0usize;
+    while let Some(Ok(bytes)) = stream.next().await {
+        let s = String::from_utf8_lossy(&bytes);
+        for line in s.lines() {
+            if let Some(data) = line.strip_prefix("data: ") {
+                if data.trim() == "[DONE]" {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(data) {
+                    if v.pointer("/choices/0/delta/content")
+                        .and_then(|c| c.as_str())
+                        .map(|c| !c.is_empty())
+                        .unwrap_or(false)
+                    {
+                        if ttft_ms.is_none() {
+                            ttft_ms = Some(started.elapsed().as_millis());
+                        }
+                        chunks += 1;
+                    }
+                }
+            }
+        }
+    }
+    let total_secs = started.elapsed().as_secs_f64().max(0.001);
+    Ok((ttft_ms.unwrap_or(0), chunks, chunks as f64 / total_secs))
+}
+
+fn collect_ggufs(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                collect_ggufs(&p, out);
+            } else if p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("gguf"))
+                .unwrap_or(false)
+            {
+                out.push(p);
+            }
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
+        println!(
+            "noahs-ark-fit v{}\nCommands:\n  inspect <path-or-url> [--ctx 16384] [--kv q8_0] [--vram-gb 12]\n  scan <models-dir> [--ctx 16384] [--kv q8_0] [--vram-gb 12]\n  bench --url http://127.0.0.1:1235 --model noahs-ark-9b",
+            env!("CARGO_PKG_VERSION")
+        );
+        return;
+    }
+
+    let mut ctx = 16384u32;
+    let mut kv = "q8_0".to_string();
+    let mut vram_opt: Option<f64> = None;
+    let mut url = "http://127.0.0.1:1235".to_string();
+    let mut model = "noahs-ark-9b".to_string();
+
+    for i in 0..args.len() {
+        match args[i].as_str() {
+            "--ctx" if i + 1 < args.len() => ctx = args[i + 1].parse().unwrap_or(ctx),
+            "--kv" if i + 1 < args.len() => kv = args[i + 1].clone(),
+            "--vram-gb" if i + 1 < args.len() => vram_opt = args[i + 1].parse().ok(),
+            "--url" if i + 1 < args.len() => url = args[i + 1].clone(),
+            "--model" if i + 1 < args.len() => model = args[i + 1].clone(),
+            _ => {}
+        }
+    }
+    let vram_gb = vram_opt.or_else(detect_nvidia_vram_gb).unwrap_or(12.0);
+
+    match args[0].as_str() {
+        "inspect" => {
+            let Some(target) = args.get(1) else {
+                eprintln!("Usage: noahs-ark-fit inspect <path-or-url>");
+                std::process::exit(1);
+            };
+            let res = if target.starts_with("http://") || target.starts_with("https://") {
+                let client = reqwest::Client::builder().build().unwrap();
+                match client.get(target).header("Range", "bytes=0-262143").send().await {
+                    Ok(resp) => {
+                        let total = resp
+                            .headers()
+                            .get("content-range")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|s| s.rsplit('/').next())
+                            .and_then(|n| n.parse::<u64>().ok())
+                            .unwrap_or(0);
+                        let bytes = resp.bytes().await.unwrap_or_default();
+                        parse_and_fit(&bytes, total.max(bytes.len() as u64), ctx, &kv, vram_gb)
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            } else {
+                let p = Path::new(target);
+                let sz = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+                let mut f = File::open(p).expect("open gguf");
+                let mut buf = vec![0u8; (sz as usize).min(512 * 1024)];
+                f.read_exact(&mut buf).expect("read gguf header");
+                parse_and_fit(&buf, sz, ctx, &kv, vram_gb)
+            };
+            match res {
+                Ok(summary) => println!("{}", serde_json::to_string_pretty(&summary).unwrap()),
+                Err(err) => {
+                    eprintln!("Error: {}", err);
+                    std::process::exit(1);
+                }
+            }
+        }
+        "scan" => {
+            let Some(dir) = args.get(1) else {
+                eprintln!("Usage: noahs-ark-fit scan <models-dir>");
+                std::process::exit(1);
+            };
+            let mut files = Vec::new();
+            collect_ggufs(Path::new(dir), &mut files);
+            for path in files {
+                if let (Ok(meta), Ok(mut f)) = (std::fs::metadata(&path), File::open(&path)) {
+                    let mut buf = vec![0u8; (meta.len() as usize).min(512 * 1024)];
+                    if f.read_exact(&mut buf).is_ok() {
+                        if let Ok(fit) = parse_and_fit(&buf, meta.len(), ctx, &kv, vram_gb) {
+                            println!(
+                                "{:<16} {:>5.2}GB/{:.1}GB  {:<8} {}",
+                                fit.verdict,
+                                fit.total_vram_gb,
+                                fit.available_vram_gb,
+                                fit.quant,
+                                path.display()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        "bench" => match run_bench(&url, &model).await {
+            Ok((ttft, chunks, tps)) => {
+                println!(
+                    "TTFT: {} ms | Chunks: {} | Throughput: {:.1} chunks/s",
+                    ttft, chunks, tps
+                );
+            }
+            Err(err) => {
+                eprintln!("Benchmark failed: {}", err);
+                std::process::exit(1);
+            }
+        },
+        other => {
+            eprintln!("Unknown subcommand: {}", other);
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn fits_synthetic_gguf_header_on_12gb_vs_8gb_gpu() {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"GGUF");
+        raw.extend_from_slice(&3u32.to_le_bytes());
+        raw.extend_from_slice(&100u64.to_le_bytes());
+        raw.extend_from_slice(&4u64.to_le_bytes());
+        for (k, v) in [("general.architecture", "qwen3"), ("general.name", "Ark-9B")] {
+            raw.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            raw.extend_from_slice(k.as_bytes());
+            raw.extend_from_slice(&8u32.to_le_bytes());
+            raw.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            raw.extend_from_slice(v.as_bytes());
+        }
+        for (k, v) in [("qwen3.block_count", 32u32), ("qwen3.attention.head_count_kv", 8u32)] {
+            raw.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            raw.extend_from_slice(k.as_bytes());
+            raw.extend_from_slice(&4u32.to_le_bytes());
+            raw.extend_from_slice(&v.to_le_bytes());
+        }
+        let sz = 7u64 * 1024 * 1024 * 1024;
+        let fit12 = parse_and_fit(&raw, sz, 16384, "q8_0", 12.0).unwrap();
+        assert_eq!(fit12.verdict, "FITS_COMFORTABLY");
+        let fit8 = parse_and_fit(&raw, sz, 32768, "f16", 8.0).unwrap();
+        assert_eq!(fit8.verdict, "OVERFLOW");
+    }
+
+    #[tokio::test]
+    async fn e2e_bench_measures_streaming_sse_tokens() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut b = [0u8; 2048];
+            let _ = s.read(&mut b).await;
+            let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"1 \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"2 \"}}]}\n\ndata: [DONE]\n\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sse.len(),
+                sse
+            );
+            let _ = s.write_all(resp.as_bytes()).await;
+        });
+
+        let (_ttft, chunks, tps) = run_bench(&format!("http://127.0.0.1:{}", port), "m")
+            .await
+            .unwrap();
+        assert_eq!(chunks, 2);
+        assert!(tps > 0.0);
+    }
+}

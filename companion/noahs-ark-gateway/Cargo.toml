@@ -1,0 +1,13 @@
+[package]
+name = "noahs-ark-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lightweight Rust OpenAI/Anthropic reverse proxy with Noah's Ark 126M intent routing and Local-to-Cloud fallback"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+futures = "0.3"

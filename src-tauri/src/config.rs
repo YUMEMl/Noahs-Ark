@@ -396,6 +396,9 @@ pub struct UiPreferences {
     pub mask_server_logs: bool,
     #[serde(default)]
     pub auto_compact: bool,
+    /// ウィンドウを閉じた際にシステムトレイへ常駐させるか（v3.0.0）
+    #[serde(default)]
+    pub minimize_to_tray: bool,
     #[serde(default)]
     pub shortcuts: ShortcutMap,
 }
@@ -436,6 +439,7 @@ impl Default for UiPreferences {
             notify_on_complete: false,
             mask_server_logs: false,
             auto_compact: false,
+            minimize_to_tray: false,
             shortcuts: ShortcutMap::default(),
         }
     }
@@ -545,6 +549,22 @@ pub struct ServerLaunchConfig {
     /// 126M ルーターを完全 CPU (-ngl 0 --device none) で実行し VRAM 消費を 0 MiB にするか
     #[serde(default)]
     pub router_cpu_only: bool,
+    /// llama-server 公式ルーターモード（--models-dir による単一 GPU 複数モデル LRU 自動切替・v3.0.0）
+    #[serde(default)]
+    pub router_mode: bool,
+    /// 公式ルーターモードで自動検出する GGUF フォルダパス
+    #[serde(default)]
+    pub models_dir: String,
+    /// 公式ルーターモードの同時ロード上限（既定 1: 単一 GPU VRAM 保護）
+    #[serde(default = "default_models_max")]
+    pub models_max: u32,
+    /// 公式ルーターモードの任意プリセット INI ファイルパス（--models-preset）
+    #[serde(default)]
+    pub models_preset_path: String,
+}
+
+fn default_models_max() -> u32 {
+    1
 }
 
 fn default_server_host() -> String {
@@ -623,6 +643,10 @@ impl Default for ServerLaunchConfig {
             router_port: default_router_port(),
             router_alias: default_router_alias(),
             router_cpu_only: false,
+            router_mode: false,
+            models_dir: String::new(),
+            models_max: default_models_max(),
+            models_preset_path: String::new(),
         }
     }
 }
@@ -654,12 +678,32 @@ impl ServerLaunchConfig {
             ));
         }
 
-        let model_trimmed = self.model_path.trim();
-        if model_trimmed.is_empty() {
-            return Err("GGUF モデルファイルパスを指定してください".to_string());
-        }
-        if !model_trimmed.to_lowercase().ends_with(".gguf") {
-            return Err("モデルファイルは .gguf 形式を指定してください".to_string());
+        if self.router_mode {
+            let dir_trimmed = self.models_dir.trim();
+            if dir_trimmed.is_empty() {
+                return Err("ルーターモード時は GGUF モデルフォルダ (--models-dir) を指定してください".to_string());
+            }
+            if dir_trimmed.starts_with('-') || dir_trimmed.chars().any(|c| c.is_control()) {
+                return Err("modelsDir に不正な文字または先頭ハイフンは指定できません".to_string());
+            }
+            if self.models_max == 0 || self.models_max > 16 {
+                return Err("modelsMax は 1〜16 の範囲で指定してください".to_string());
+            }
+            let preset_trimmed = self.models_preset_path.trim();
+            if !preset_trimmed.is_empty()
+                && (preset_trimmed.starts_with('-')
+                    || preset_trimmed.chars().any(|c| c.is_control()))
+            {
+                return Err("modelsPresetPath に不正な文字は指定できません".to_string());
+            }
+        } else {
+            let model_trimmed = self.model_path.trim();
+            if model_trimmed.is_empty() {
+                return Err("GGUF モデルファイルパスを指定してください".to_string());
+            }
+            if !model_trimmed.to_lowercase().ends_with(".gguf") {
+                return Err("モデルファイルは .gguf 形式を指定してください".to_string());
+            }
         }
 
         // LAN 無認証公開 (0.0.0.0) を防ぐためループバックアドレスのみ許可
@@ -837,6 +881,21 @@ impl PermissionLevel {
     }
 }
 
+/// MCP (Model Context Protocol) 外部 stdio サーバー設定（v3.0.0）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerConfig {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::HashMap<String, String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
 /// アプリ全体設定
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -878,6 +937,9 @@ pub struct AppConfig {
     /// VRAM 保護プリセット（"off" | "relaxed" | "balanced" | "strict"、既定: "relaxed" = 32K）
     #[serde(default = "default_vram_protection")]
     pub vram_protection: String,
+    /// MCP stdio サーバー定義一覧（v3.0.0）
+    #[serde(default)]
+    pub mcp_servers: Vec<McpServerConfig>,
 }
 
 pub const MAX_AUTO_REVIEW_PROMPT_CHARS: usize = 2000;
@@ -1142,6 +1204,7 @@ impl Default for AppConfig {
             auto_review_custom_prompt: String::new(),
             auto_review_extra_readonly_prefixes: Vec::new(),
             vram_protection: default_vram_protection(),
+            mcp_servers: Vec::new(),
         }
     }
 }

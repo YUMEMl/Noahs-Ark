@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "noahs-ark-gateway",
+    "noahs-ark-fit",
+    "noahs-ark-cli",
+    "noahs-ark-voice",
+]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+license = "MIT"

@@ -53,6 +53,8 @@ import {
   type ThemeMode,
   type VramProtectionLevel,
 } from "../types/llm";
+import { McpServersPanel } from "./McpServersPanel";
+import { ModelHubPanel } from "./ModelHubPanel";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 export type SettingsTab =
@@ -1102,6 +1104,39 @@ export function SettingsModal({
                     )}
                   />
                 </div>
+                <div
+                  className="flex items-center justify-between gap-4 px-4 py-3"
+                  style={hairline}
+                >
+                  <div>
+                    <p className="text-xs font-medium">
+                      {tr(
+                        lang,
+                        "閉じるボタンでシステムトレイへ常駐",
+                        "Minimize to System Tray on Close",
+                      )}
+                    </p>
+                    <p
+                      className="mt-0.5 text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {tr(
+                        lang,
+                        "Alt+Shift+Space で OS のどこからでも Quick Ask を即座に呼び出せます",
+                        "Keep running in tray and summon Quick Ask anytime with Alt+Shift+Space",
+                      )}
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={Boolean(ui.minimizeToTray)}
+                    onChange={(v) => void patchUi({ minimizeToTray: v })}
+                    ariaLabel={tr(
+                      lang,
+                      "システムトレイへ常駐",
+                      "Minimize to System Tray",
+                    )}
+                  />
+                </div>
               </GroupSheet>
 
               <GroupSheet label={tr(lang, "テーマ・外観", "Theme & Appearance")}>
@@ -1881,6 +1916,17 @@ export function SettingsModal({
                   )}
                 </div>
               </GroupSheet>
+
+              <McpServersPanel
+                lang={lang}
+                servers={config.mcpServers ?? []}
+                onSaveServers={async (next) => {
+                  const updated = await tauriApi.updateMcpServers(next);
+                  useChatStore.setState({ config: updated });
+                  onSavedPulse();
+                }}
+                onToast={showToast}
+              />
             </>
           )}
 
@@ -3373,6 +3419,91 @@ export function SettingsModal({
                     )}
                   </div>
 
+                  {/* llama-server 公式ルーターモード (--models-dir) */}
+                  <div
+                    className="space-y-2.5 border-t pt-3"
+                    style={hairline}
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-medium">
+                          {tr(
+                            lang,
+                            "llama-server 公式ルーターモード（--models-dir 自動切替）",
+                            "llama-server Official Router Mode (--models-dir auto-switching)",
+                          )}
+                        </p>
+                        <p
+                          className="mt-0.5 text-[11px]"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          {tr(
+                            lang,
+                            "フォルダ内の複数 GGUF を単一 GPU のまま LRU で自動ロード・アンロードします",
+                            "On-demand LRU multi-GGUF switching on a single GPU without external proxies",
+                          )}
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(serverDraft.routerMode)}
+                        onChange={(v) => {
+                          const next = { ...serverDraft, routerMode: v };
+                          setServerDraft(next);
+                          void updateServerConfig(next);
+                          onSavedPulse();
+                        }}
+                        ariaLabel={tr(
+                          lang,
+                          "公式ルーターモード",
+                          "Official Router Mode",
+                        )}
+                      />
+                    </div>
+                    {serverDraft.routerMode && (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-medium">
+                            {tr(lang, "モデルフォルダ (--models-dir)", "Models Folder (--models-dir)")}
+                          </label>
+                          <input
+                            type="text"
+                            value={serverDraft.modelsDir ?? ""}
+                            onChange={(e) =>
+                              setServerDraft((s) => ({ ...s, modelsDir: e.target.value }))
+                            }
+                            onBlur={() => {
+                              void updateServerConfig(serverDraft);
+                              onSavedPulse();
+                            }}
+                            placeholder="C:\models"
+                            className={`${inputCls} font-mono`}
+                            style={inputStyle}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium">
+                            {tr(lang, "同時ロード上限 (--models-max)", "Max Loaded (--models-max)")}
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={16}
+                            value={serverDraft.modelsMax ?? 1}
+                            onChange={(e) => {
+                              const val = Math.max(1, Math.min(16, Number(e.target.value) || 1));
+                              const next = { ...serverDraft, modelsMax: val };
+                              setServerDraft(next);
+                              void updateServerConfig(next);
+                              onSavedPulse();
+                            }}
+                            className={`${inputCls} font-mono`}
+                            style={inputStyle}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* 126M ルーター同時起動 */}
                   <div
                     className="space-y-2.5 border-t pt-3"
@@ -3916,6 +4047,28 @@ export function SettingsModal({
                   )}
                 </div>
               </GroupSheet>
+
+              <ModelHubPanel
+                lang={lang}
+                gpuVramGb={
+                  gpuTelemetry && gpuTelemetry.vramTotalMb > 0
+                    ? gpuTelemetry.vramTotalMb / 1024
+                    : undefined
+                }
+                serverDraft={serverDraft}
+                onApplyDownloadedModel={(role, savedPath) => {
+                  const next =
+                    role === "router"
+                      ? { ...serverDraft, launchRouter: true, routerModelPath: savedPath }
+                      : role === "vision"
+                        ? { ...serverDraft, withVision: true, mmprojPath: savedPath }
+                        : { ...serverDraft, modelPath: savedPath };
+                  setServerDraft(next);
+                  void updateServerConfig(next);
+                  onSavedPulse();
+                }}
+                onToast={showToast}
+              />
             </>
           )}
         </div>

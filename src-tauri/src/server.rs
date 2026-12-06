@@ -226,7 +226,7 @@ pub async fn probe_llama_health(client: &reqwest::Client, base_url: &str) -> boo
     }
 }
 
-/// 主力 `llama-server` の CLI 引数を組み立てる（RTX 4070 Ti 12GB / RTX 2080 Ti 11GB 黄金配分準拠）
+/// 主力 `llama-server` の CLI 引数を組み立てる（単一モデル / 公式ルーターモード両対応）
 pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
     let host = if cfg.host.trim().is_empty() {
         "127.0.0.1"
@@ -235,18 +235,43 @@ pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
     };
     let effective_ctx = cfg.effective_main_ctx_size();
 
-    let mut args = vec![
-        "-m".to_string(),
-        cfg.model_path.trim().to_string(),
-        "--host".to_string(),
-        host.to_string(),
-        "--port".to_string(),
-        cfg.port.to_string(),
-        "-c".to_string(),
-        effective_ctx.to_string(),
-        "-ngl".to_string(),
-        cfg.gpu_layers.to_string(),
-    ];
+    let mut args = if cfg.router_mode {
+        let mut r = vec![
+            "--models-dir".to_string(),
+            cfg.models_dir.trim().to_string(),
+            "--models-max".to_string(),
+            cfg.models_max.clamp(1, 16).to_string(),
+        ];
+        let preset = cfg.models_preset_path.trim();
+        if !preset.is_empty() {
+            r.push("--models-preset".to_string());
+            r.push(preset.to_string());
+        }
+        r.extend([
+            "--host".to_string(),
+            host.to_string(),
+            "--port".to_string(),
+            cfg.port.to_string(),
+            "-c".to_string(),
+            effective_ctx.to_string(),
+            "-ngl".to_string(),
+            cfg.gpu_layers.to_string(),
+        ]);
+        r
+    } else {
+        vec![
+            "-m".to_string(),
+            cfg.model_path.trim().to_string(),
+            "--host".to_string(),
+            host.to_string(),
+            "--port".to_string(),
+            cfg.port.to_string(),
+            "-c".to_string(),
+            effective_ctx.to_string(),
+            "-ngl".to_string(),
+            cfg.gpu_layers.to_string(),
+        ]
+    };
 
     if !cfg.kv_cache_type.trim().is_empty() && cfg.kv_cache_type != "f16" {
         args.push("-ctk".to_string());
@@ -262,14 +287,16 @@ pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
     args.push("-np".to_string());
     args.push("1".to_string());
 
-    let alias = cfg.model_alias.trim();
-    if !alias.is_empty() {
-        args.push("--alias".to_string());
-        args.push(alias.to_string());
-    }
-    if cfg.with_vision && !cfg.mmproj_path.trim().is_empty() {
-        args.push("--mmproj".to_string());
-        args.push(cfg.mmproj_path.trim().to_string());
+    if !cfg.router_mode {
+        let alias = cfg.model_alias.trim();
+        if !alias.is_empty() {
+            args.push("--alias".to_string());
+            args.push(alias.to_string());
+        }
+        if cfg.with_vision && !cfg.mmproj_path.trim().is_empty() {
+            args.push("--mmproj".to_string());
+            args.push(cfg.mmproj_path.trim().to_string());
+        }
     }
     args
 }
@@ -477,6 +504,7 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
         router_port: 1236,
         router_alias: "noahs-ark-router-126m".to_string(),
         router_cpu_only: false,
+        ..Default::default()
     })
 }
 
@@ -659,18 +687,36 @@ impl ServerManager {
         if need_spawn_any && !bin.is_file() {
             return Err(format!("実行ファイルが見つかりません: {}", bin.display()));
         }
-        if !main_already_healthy && !Path::new(cfg.model_path.trim()).is_file() {
-            return Err(format!(
-                "GGUF モデルが見つかりません: {}",
-                cfg.model_path.trim()
-            ));
-        }
-        if !main_already_healthy && cfg.with_vision && !Path::new(cfg.mmproj_path.trim()).is_file()
-        {
-            return Err(format!(
-                "Vision mmproj ファイルが見つかりません: {}",
-                cfg.mmproj_path.trim()
-            ));
+        if !main_already_healthy {
+            if cfg.router_mode {
+                if !Path::new(cfg.models_dir.trim()).is_dir() {
+                    return Err(format!(
+                        "ルーターモードの GGUF モデルフォルダが見つかりません: {}",
+                        cfg.models_dir.trim()
+                    ));
+                }
+                if !cfg.models_preset_path.trim().is_empty()
+                    && !Path::new(cfg.models_preset_path.trim()).is_file()
+                {
+                    return Err(format!(
+                        "プリセット INI ファイルが見つかりません: {}",
+                        cfg.models_preset_path.trim()
+                    ));
+                }
+            } else {
+                if !Path::new(cfg.model_path.trim()).is_file() {
+                    return Err(format!(
+                        "GGUF モデルが見つかりません: {}",
+                        cfg.model_path.trim()
+                    ));
+                }
+                if cfg.with_vision && !Path::new(cfg.mmproj_path.trim()).is_file() {
+                    return Err(format!(
+                        "Vision mmproj ファイルが見つかりません: {}",
+                        cfg.mmproj_path.trim()
+                    ));
+                }
+            }
         }
         if cfg.launch_router
             && !router_already_healthy
@@ -1139,6 +1185,7 @@ mod tests {
             router_port: 1236,
             router_alias: "scratch-126m-v2".to_string(),
             router_cpu_only: false,
+            ..Default::default()
         };
         assert!(cfg.validate().is_ok());
         // Vision + GPU router auto-caps 32768 -> 24576 to preserve >1.2 GiB VRAM on 11GB GPU

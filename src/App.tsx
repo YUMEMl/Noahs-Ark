@@ -21,6 +21,7 @@ import { ArtifactPreview } from "./components/ArtifactPreview";
 import { ChatView } from "./components/ChatView";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompareView } from "./components/CompareView";
+import { QuickAskModal } from "./components/QuickAskModal";
 import { RightDrawer } from "./components/RightDrawer";
 import {
   SETTINGS_NAV_ENTRIES,
@@ -43,6 +44,7 @@ import {
   type SettingsHistoryState,
 } from "./lib/settingsUtils";
 import { matchesCtrlShortcut } from "./lib/shortcuts";
+import { tauriApi } from "./lib/tauri";
 import { useChatStore } from "./store/chatStore";
 import { DEFAULT_SHORTCUTS } from "./types/llm";
 
@@ -54,6 +56,7 @@ export default function App() {
   const [savedIndicator, setSavedIndicator] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickAskOpen, setQuickAskOpen] = useState(false);
   const [exported, setExported] = useState(false);
 
   const activeSettingsTab =
@@ -141,6 +144,22 @@ export default function App() {
       cleanup?.();
     };
   }, [init]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void tauriApi
+      .onQuickAsk(() => {
+        setSettingsOpen(false);
+        setQuickAskOpen(true);
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -702,6 +721,10 @@ export default function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onOpenSettings={() => openSettingsAt("general")}
+      />
+      <QuickAskModal
+        open={quickAskOpen}
+        onClose={() => setQuickAskOpen(false)}
       />
       <ToastBanner />
     </div>

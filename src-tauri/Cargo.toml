@@ -1,7 +1,7 @@
 [package]
 name = "llm-desktop"
-version = "2.11.1"
-description = "Noah's Ark — Native Local LLM Desktop GUI with 3-Tier Auto-Router, Local RAG, and Agentic Tool Calling"
+version = "3.0.0"
+description = "Noah's Ark — Native Local LLM Desktop GUI with 3-Tier Auto-Router, Model Hub, Hybrid RAG v2, MCP, and Agentic Tool Calling"
 license = "MIT"
 edition = "2021"
 
@@ -10,7 +10,7 @@ edition = "2021"
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -20,6 +20,9 @@ futures = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.11"
+flate2 = "1"
+quick-xml = "0.42"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

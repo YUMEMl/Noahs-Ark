@@ -1359,6 +1359,7 @@ fn v210_extended_model_params_presets_and_ui_preferences() {
             notify_on_complete: true,
             mask_server_logs: true,
             auto_compact: false,
+            minimize_to_tray: false,
             shortcuts: ShortcutMap {
                 palette: "p".to_string(),
                 ..Default::default()
@@ -2606,4 +2607,195 @@ fn v211_exp_legacy_migration_wal_recovery_and_security_matrix() {
         }
         let _ = fs::remove_dir_all(&root2);
     }
+}
+
+// =========================================================================
+// v3.0.0 統合テスト（Pure-Rust DOCX/PDF Hybrid RAG v2・Router Mode・HTTP Range GGUF）
+// =========================================================================
+
+#[test]
+fn v300_exp_hybrid_rag_pdf_docx_and_rrf_fusion() {
+    use crate::rag::{
+        extract_docx_text, extract_pdf_text, fuse_bm25_and_dense_rrf, prepare_rag_documents,
+    };
+    use flate2::write::{DeflateEncoder, ZlibEncoder};
+    use flate2::Compression;
+    use std::io::Write;
+
+    // 1) 合成 DOCX (Deflate 圧縮 word/document.xml) の Pure-Rust 抽出検証
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Noah's Ark v3.0.0 設計仕様</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Hybrid RAG supports DOCX and PDF natively.</w:t></w:r></w:p>
+  </w:body>
+</w:document>"#;
+    let mut deflater = DeflateEncoder::new(Vec::new(), Compression::default());
+    deflater.write_all(xml.as_bytes()).unwrap();
+    let comp = deflater.finish().unwrap();
+
+    let name = b"word/document.xml";
+    let mut zip_buf = Vec::new();
+    zip_buf.extend_from_slice(b"PK\x03\x04");
+    zip_buf.extend_from_slice(&20u16.to_le_bytes()); // version
+    zip_buf.extend_from_slice(&0u16.to_le_bytes()); // flags
+    zip_buf.extend_from_slice(&8u16.to_le_bytes()); // method = deflate
+    zip_buf.extend_from_slice(&0u16.to_le_bytes()); // mod time
+    zip_buf.extend_from_slice(&0u16.to_le_bytes()); // mod date
+    zip_buf.extend_from_slice(&0u32.to_le_bytes()); // crc32
+    zip_buf.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+    zip_buf.extend_from_slice(&(xml.len() as u32).to_le_bytes());
+    zip_buf.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    zip_buf.extend_from_slice(&0u16.to_le_bytes()); // extra len
+    zip_buf.extend_from_slice(name);
+    zip_buf.extend_from_slice(&comp);
+
+    let extracted_docx = extract_docx_text(&zip_buf).unwrap();
+    assert!(extracted_docx.contains("Noah's Ark v3.0.0 設計仕様"));
+    assert!(extracted_docx.contains("Hybrid RAG supports DOCX and PDF natively."));
+
+    // 2) 合成 FlateDecode PDF の Pure-Rust 抽出検証
+    let pdf_ops = b"BT /F1 12 Tf (Local LLM Hybrid RAG Specification) Tj ET";
+    let mut zlib = ZlibEncoder::new(Vec::new(), Compression::default());
+    zlib.write_all(pdf_ops).unwrap();
+    let pdf_comp = zlib.finish().unwrap();
+    let mut pdf_buf = Vec::new();
+    pdf_buf.extend_from_slice(b"%PDF-1.4\n1 0 obj << /Filter /FlateDecode >>\nstream\n");
+    pdf_buf.extend_from_slice(&pdf_comp);
+    pdf_buf.extend_from_slice(b"\nendstream\nendobj\n%%EOF");
+
+    let extracted_pdf = extract_pdf_text(&pdf_buf).unwrap();
+    assert!(extracted_pdf.contains("Local LLM Hybrid RAG Specification"));
+    assert!(extract_pdf_text(b"%PDF-1.4\n%%EOF").is_err());
+
+    // 3) ディスク配置からの prepare_rag_documents で .docx / .pdf が両方インデックスされること
+    let tmp = std::env::temp_dir().join(format!("noahs_ark_v300_rag_{}", Uuid::new_v4()));
+    fs::create_dir_all(&tmp).unwrap();
+    fs::write(tmp.join("spec.docx"), &zip_buf).unwrap();
+    fs::write(tmp.join("whitepaper.pdf"), &pdf_buf).unwrap();
+    let (docs, _skipped) = prepare_rag_documents(&tmp).unwrap();
+    assert_eq!(docs.len(), 2);
+    let _ = fs::remove_dir_all(&tmp);
+
+    // 4) RRF (BM25 + Dense Cosine Similarity) ハイブリッド統合検証
+    let chunks = vec![
+        StoredRagChunk {
+            doc_path: "a.md".to_string(),
+            doc_name: "a.md".to_string(),
+            chunk_index: 0,
+            content: "Unrelated cooking recipe".to_string(),
+        },
+        StoredRagChunk {
+            doc_path: "b.md".to_string(),
+            doc_name: "b.md".to_string(),
+            chunk_index: 0,
+            content: "Tauri 2 Rust desktop security architecture with DPAPI".to_string(),
+        },
+    ];
+    let q_emb = vec![0.1f32, 0.95, 0.2];
+    let c_embs = vec![vec![0.99f32, 0.0, 0.0], vec![0.12f32, 0.94, 0.18]];
+    let fused = fuse_bm25_and_dense_rrf(&chunks, "Tauri Rust DPAPI", &q_emb, &c_embs, 2);
+    assert!(!fused.is_empty());
+    assert_eq!(fused[0].doc_name, "b.md");
+}
+
+#[test]
+fn v300_exp_llama_server_router_mode_and_security_validation() {
+    use crate::server::build_main_server_args;
+
+    let valid_router = ServerLaunchConfig {
+        binary_path: "C:/llama/llama-server.exe".to_string(),
+        router_mode: true,
+        models_dir: "C:/models".to_string(),
+        models_max: 2,
+        models_preset_path: "C:/models/models.ini".to_string(),
+        port: 1235,
+        ctx_size: 16384,
+        ..Default::default()
+    };
+    assert!(valid_router.validate().is_ok());
+    let args = build_main_server_args(&valid_router);
+    assert!(args.windows(2).any(|w| w == ["--models-dir", "C:/models"]));
+    assert!(args.windows(2).any(|w| w == ["--models-max", "2"]));
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["--models-preset", "C:/models/models.ini"]));
+    assert!(!args.iter().any(|a| a == "-m"));
+
+    // 危険なフラグインジェクション・空パス・範囲外 models_max を拒否
+    assert!(ServerLaunchConfig {
+        models_dir: "-c evil".to_string(),
+        ..valid_router.clone()
+    }
+    .validate()
+    .is_err());
+    assert!(ServerLaunchConfig {
+        models_dir: "".to_string(),
+        ..valid_router.clone()
+    }
+    .validate()
+    .is_err());
+    assert!(ServerLaunchConfig {
+        models_max: 0,
+        ..valid_router
+    }
+    .validate()
+    .is_err());
+}
+
+#[tokio::test]
+async fn v300_exp_remote_gguf_http_range_inspect() {
+    use crate::gguf::{estimate_vram_fit, inspect_remote_gguf};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let mut hdr = Vec::new();
+    hdr.extend_from_slice(b"GGUF");
+    hdr.extend_from_slice(&3u32.to_le_bytes());
+    hdr.extend_from_slice(&250u64.to_le_bytes());
+    hdr.extend_from_slice(&4u64.to_le_bytes());
+    for (k, v) in [("general.architecture", "qwen3"), ("general.name", "Remote-9B")] {
+        hdr.extend_from_slice(&(k.len() as u64).to_le_bytes());
+        hdr.extend_from_slice(k.as_bytes());
+        hdr.extend_from_slice(&8u32.to_le_bytes());
+        hdr.extend_from_slice(&(v.len() as u64).to_le_bytes());
+        hdr.extend_from_slice(v.as_bytes());
+    }
+    for (k, v) in [("qwen3.block_count", 32u32), ("qwen3.attention.head_count_kv", 8u32)] {
+        hdr.extend_from_slice(&(k.len() as u64).to_le_bytes());
+        hdr.extend_from_slice(k.as_bytes());
+        hdr.extend_from_slice(&4u32.to_le_bytes());
+        hdr.extend_from_slice(&v.to_le_bytes());
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hdr_clone = hdr.clone();
+    let srv = tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let mut req = [0u8; 2048];
+        let _ = s.read(&mut req).await;
+        // 7 GiB ファイルの先頭レンジだけを 206 で返すモック
+        let total = 7u64 * 1024 * 1024 * 1024;
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes 0-{}/{}\r\nConnection: close\r\n\r\n",
+            hdr_clone.len(),
+            hdr_clone.len() - 1,
+            total
+        );
+        s.write_all(head.as_bytes()).await.unwrap();
+        s.write_all(&hdr_clone).await.unwrap();
+    });
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let meta = inspect_remote_gguf(&client, &format!("http://127.0.0.1:{}/model.gguf", port))
+        .await
+        .unwrap();
+    srv.await.unwrap();
+
+    assert_eq!(meta.name, "Remote-9B");
+    assert_eq!(meta.file_size_bytes, 7u64 * 1024 * 1024 * 1024);
+    let report = estimate_vram_fit(meta, 16384, "q8_0", 12.0);
+    assert_eq!(report.fit_status, "fits_comfortably");
+    assert_eq!(report.weights_gb, 7.0);
 }

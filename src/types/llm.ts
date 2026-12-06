@@ -86,6 +86,7 @@ export interface UiPreferences {
   notifyOnComplete?: boolean;
   maskServerLogs?: boolean;
   autoCompact?: boolean;
+  minimizeToTray?: boolean;
   shortcuts?: ShortcutMap;
 }
 
@@ -135,6 +136,10 @@ export interface ServerLaunchConfig {
   routerPort?: number;
   routerAlias?: string;
   routerCpuOnly?: boolean;
+  routerMode?: boolean;
+  modelsDir?: string;
+  modelsMax?: number;
+  modelsPresetPath?: string;
 }
 
 export type ServerPhase = "stopped" | "starting" | "ready" | "error";
@@ -228,6 +233,81 @@ export interface RouterTestResult {
   error: string | null;
 }
 
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  enabled: boolean;
+}
+
+export interface McpToolInfo {
+  serverId: string;
+  serverName: string;
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface GgufMetadata {
+  version: number;
+  tensorCount: number;
+  architecture: string;
+  name: string;
+  fileTypeLabel: string;
+  blockCount: number;
+  contextLength: number;
+  embeddingLength: number;
+  headCount: number;
+  headCountKv: number;
+  keyLength: number;
+  valueLength: number;
+  hasChatTemplate: boolean;
+  fileSizeBytes: number;
+}
+
+export interface VramFitReport {
+  metadata: GgufMetadata;
+  requestedCtx: number;
+  kvCacheType: string;
+  weightsGb: number;
+  kvCacheGb: number;
+  runtimeOverheadGb: number;
+  totalVramGb: number;
+  availableVramGb: number;
+  fitStatus: "fits_comfortably" | "tight_fit" | "overflow";
+  recommendedCtx: number;
+  recommendedKvType: string;
+  suggestedArgs: string;
+}
+
+export interface HubCatalogItem {
+  id: string;
+  name: string;
+  role: "main" | "router" | "vision" | string;
+  quantization: string;
+  sizeGb: number;
+  minVramGb: number;
+  filename: string;
+  url: string;
+  sha256: string | null;
+  descriptionJa: string;
+  descriptionEn: string;
+}
+
+export interface DownloadProgressEvent {
+  id: string;
+  filename: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  phase: "downloading" | "verifying" | "done" | "cancelled" | "error";
+  savedPath: string | null;
+  sha256: string | null;
+  error: string | null;
+}
+
 export interface AppConfig {
   apiUrl: string;
   apiKey: string;
@@ -248,6 +328,7 @@ export interface AppConfig {
   autoReviewCustomPrompt?: string;
   autoReviewExtraReadonlyPrefixes?: string[];
   vramProtection?: VramProtectionLevel;
+  mcpServers?: McpServerConfig[];
 }
 
 export interface MessageMetrics {

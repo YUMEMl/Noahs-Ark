@@ -9,10 +9,14 @@ import type {
   ConnectionCheckResult,
   DbStats,
   DiscoveredServer,
+  DownloadProgressEvent,
   EndpointProfile,
   GgufModelEntry,
   GpuTelemetry,
+  HubCatalogItem,
   ImageAttachment,
+  McpServerConfig,
+  McpToolInfo,
   MemoryItem,
   ModelParams,
   ParamPreset,
@@ -30,6 +34,7 @@ import type {
   StreamEvent,
   SystemPromptPreset,
   UiPreferences,
+  VramFitReport,
   VramProtectionLevel,
 } from "../types/llm";
 
@@ -37,6 +42,8 @@ export const STREAM_EVENT_NAME = "llm:stream";
 export const COMPARE_STREAM_EVENT_NAME = "llm:compare-stream";
 export const SERVER_LOG_EVENT_NAME = "llm:server-log";
 export const SERVER_STATUS_EVENT_NAME = "llm:server-status";
+export const DOWNLOAD_PROGRESS_EVENT_NAME = "llm:download-progress";
+export const QUICK_ASK_EVENT_NAME = "llm:quick-ask";
 
 export const tauriApi = {
   getConfig: () => invoke<AppConfig>("get_config"),
@@ -191,6 +198,42 @@ export const tauriApi = {
     invoke<string>("revert_file_checkpoint", { checkpointId }),
   compactSession: (sessionId: string, keepRecent?: number) =>
     invoke<Session>("compact_session", { sessionId, keepRecent }),
+  inspectGguf: (
+    target: string,
+    requestedCtx?: number,
+    kvCacheType?: string,
+    availableVramGb?: number,
+  ) =>
+    invoke<VramFitReport>("inspect_gguf", {
+      target,
+      requestedCtx,
+      kvCacheType,
+      availableVramGb,
+    }),
+  getHubCatalog: () => invoke<HubCatalogItem[]>("get_hub_catalog"),
+  downloadHubModel: (params: {
+    id: string;
+    url: string;
+    filename: string;
+    destDir?: string;
+    expectedSha256?: string;
+  }) => invoke<string>("download_hub_model", params),
+  cancelHubDownload: (id: string) =>
+    invoke<boolean>("cancel_hub_download", { id }),
+  updateMcpServers: (servers: McpServerConfig[]) =>
+    invoke<AppConfig>("update_mcp_servers", { servers }),
+  mcpListTools: (serverId: string) =>
+    invoke<McpToolInfo[]>("mcp_list_tools", { serverId }),
+  mcpCallTool: (
+    serverId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ) =>
+    invoke<string>("mcp_call_tool", {
+      serverId,
+      toolName,
+      arguments: args,
+    }),
 
   onStreamEvent: (handler: (event: StreamEvent) => void): Promise<UnlistenFn> =>
     listen<StreamEvent>(STREAM_EVENT_NAME, (ev) => {
@@ -212,5 +255,17 @@ export const tauriApi = {
   onServerStatus: (handler: (status: ServerStatus) => void): Promise<UnlistenFn> =>
     listen<ServerStatus>(SERVER_STATUS_EVENT_NAME, (ev) => {
       handler(ev.payload);
+    }),
+
+  onDownloadProgress: (
+    handler: (event: DownloadProgressEvent) => void,
+  ): Promise<UnlistenFn> =>
+    listen<DownloadProgressEvent>(DOWNLOAD_PROGRESS_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
+
+  onQuickAsk: (handler: () => void): Promise<UnlistenFn> =>
+    listen(QUICK_ASK_EVENT_NAME, () => {
+      handler();
     }),
 };

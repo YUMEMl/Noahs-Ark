@@ -2,6 +2,17 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.0.0] - 2026-12-07
+
+### Added
+- **Built-in Model & Runtime Hub + Pure-Rust GGUF VRAM/KV Calculator** (`gguf.rs`, `hub.rs`, `ModelHubPanel.tsx`): Inspect local `.gguf` files or remote Hugging Face URLs via bounded HTTP `Range` requests to compute exact weights + KV cache (`FP16`/`Q8_0`/`Q4_0`) VRAM fit before downloading; 1-click resumable streaming downloads with SHA-256 verification and strict HTTPS host allowlist.
+- **Native System Tray & Global Hotkey Quick Ask** (`main.rs`, `QuickAskModal.tsx`): Tauri 2 native `TrayIconBuilder` (`Show/Hide`, `Quick Ask`, `Quit & Release VRAM`), optional `minimizeToTray`, and Windows native global hotkey `Alt+Shift+Space` summoning Quick Ask with 1-click clipboard summarize/translate/review presets.
+- **`llama-server` Official Router Mode** (`server.rs`, `SettingsModal.tsx`): Opt-in `--models-dir` / `--models-max` / `--models-preset` multi-model LRU auto-switching on a single GPU without external proxies.
+- **Hybrid RAG v2 (Pure-Rust PDF / DOCX + RRF Fusion)** (`rag.rs`): Native `.docx` (ZIP + XML) and digital `.pdf` (`FlateDecode`) text extraction closing the `router.rs` PDF gap, plus Reciprocal Rank Fusion (`k = 60`) combining BM25 and cosine similarity.
+- **Native MCP (`stdio` JSON-RPC 2.0) Client** (`mcp.rs`, `McpServersPanel.tsx`): Connect external MCP servers (`initialize`, `tools/list`, `tools/call`) with Noah's Ark permission policy enforcement and tool discovery UI.
+- **Local ⇄ Cloud 1-Click Switcher** (`InputBar.tsx`): Switch between configured Local and Cloud API endpoint profiles directly from the composer bar.
+- **Noah's Ark Companion Suite (`companion/`)**: Standalone Rust workspace (`noahs-ark-gateway` 126M intent-routing Local⇄Cloud proxy, `noahs-ark-fit` GGUF VRAM & benchmark CLI, `noahs-ark-cli` SQLite-shared pipe CLI, `noahs-ark-voice` offline Whisper/VOICEVOX sidecar) plus Manifest V3 Chrome/Edge `web-clipper` extension.
+
 ## [2.11.1] - 2026-12-07
 
 ### Fixed

@@ -185,6 +185,7 @@ export function InputBar({ centered = false }: InputBarProps) {
   const compactSession = useChatStore((s) => s.compactSession);
   const compacting = useChatStore((s) => s.compacting);
   const setModel = useChatStore((s) => s.setModel);
+  const applyProfile = useChatStore((s) => s.applyProfile);
   const refreshModels = useChatStore((s) => s.refreshModels);
   const updateRagConfig = useChatStore((s) => s.updateRagConfig);
   const updatePermissionLevel = useChatStore((s) => s.updatePermissionLevel);
@@ -1560,6 +1561,42 @@ export function InputBar({ centered = false }: InputBarProps) {
             </div>
 
             <div className="ml-auto flex items-center gap-1.5">
+              {/* v3.0.0: Local ⇄ Cloud エンドポイントプロファイル 1 クリック切替 */}
+              {(config?.profiles?.length ?? 0) > 1 && (
+                <select
+                  value={
+                    config?.profiles.find(
+                      (p) =>
+                        p.apiUrl.replace(/\/+$/, "") ===
+                        (config.apiUrl ?? "").replace(/\/+$/, ""),
+                    )?.id ?? ""
+                  }
+                  onChange={(e) => {
+                    const prof = config?.profiles.find((p) => p.id === e.target.value);
+                    if (prof) void applyProfile(prof);
+                  }}
+                  className="h-6 max-w-[130px] truncate rounded-full border px-2 text-[11px] outline-none"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                  title={tr(
+                    lang,
+                    "ローカル / クラウド API プロファイルを 1 クリック切替",
+                    "1-click switch between Local and Cloud API profiles",
+                  )}
+                >
+                  <option value="" disabled>
+                    {tr(lang, "プロファイル", "Profile")}
+                  </option>
+                  {(config?.profiles ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <div
                 className="flex items-center gap-1.5 rounded-full border px-2 py-0.5"
                 style={{

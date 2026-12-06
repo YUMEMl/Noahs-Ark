@@ -5,14 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const MAX_RAG_FILES: usize = 500;
-pub const MAX_RAG_FILE_BYTES: u64 = 512 * 1024; // 512 KB
+pub const MAX_RAG_FILE_BYTES: u64 = 512 * 1024; // 512 KB (text/code)
+pub const MAX_RAG_BINARY_DOC_BYTES: u64 = 8 * 1024 * 1024; // 8 MB (PDF / DOCX)
+const MAX_DECOMPRESSED_DOC_BYTES: usize = 4 * 1024 * 1024; // 4 MB anti-zip-bomb cap
 pub const MAX_RAG_DEPTH: usize = 16;
 pub const DEFAULT_CHUNK_CHARS: usize = 800;
 pub const DEFAULT_CHUNK_OVERLAP: usize = 120;
 
 const ALLOWED_EXTENSIONS: &[&str] = &[
     "md", "txt", "rs", "ts", "tsx", "js", "jsx", "py", "c", "h", "cpp", "hpp", "cc", "json",
-    "toml", "yaml", "yml", "gbnf", "sql", "html", "css", "sh", "ps1",
+    "toml", "yaml", "yml", "gbnf", "sql", "html", "css", "sh", "ps1", "pdf", "docx",
 ];
 
 const IGNORED_DIRS: &[&str] = &[
@@ -191,7 +193,7 @@ pub fn prepare_rag_documents(root: &Path) -> Result<(Vec<PreparedRagDoc>, usize)
     let mut docs = Vec::with_capacity(files.len());
 
     for file in files {
-        let Ok(text) = fs::read_to_string(&file) else {
+        let Ok(text) = extract_document_text(&file) else {
             skipped += 1;
             continue;
         };
@@ -241,13 +243,439 @@ fn is_indexable_file(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
     };
-    if !ALLOWED_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
+    let ext_lower = ext.to_lowercase();
+    if !ALLOWED_EXTENSIONS.contains(&ext_lower.as_str()) {
         return false;
     }
+    let limit = if matches!(ext_lower.as_str(), "pdf" | "docx") {
+        MAX_RAG_BINARY_DOC_BYTES
+    } else {
+        MAX_RAG_FILE_BYTES
+    };
     match fs::metadata(path) {
-        Ok(meta) => meta.len() > 0 && meta.len() <= MAX_RAG_FILE_BYTES,
+        Ok(meta) => meta.len() > 0 && meta.len() <= limit,
         Err(_) => false,
     }
+}
+
+/// ファイル種別（テキスト / DOCX / デジタル生成 PDF）に応じて安全にテキストを抽出する
+pub fn extract_document_text(path: &Path) -> Result<String, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "docx" => {
+            let bytes = fs::read(path).map_err(|e| format!("Failed reading DOCX: {}", e))?;
+            extract_docx_text(&bytes)
+        }
+        "pdf" => {
+            let bytes = fs::read(path).map_err(|e| format!("Failed reading PDF: {}", e))?;
+            extract_pdf_text(&bytes)
+        }
+        _ => fs::read_to_string(path).map_err(|e| format!("Failed reading text file: {}", e)),
+    }
+}
+
+/// Pure-Rust DOCX テキスト抽出（ZIP ローカルヘッダー + flate2 + quick-xml、ZIP ボム 4MB 上限付き）
+pub fn extract_docx_text(zip_bytes: &[u8]) -> Result<String, String> {
+    use flate2::read::DeflateDecoder;
+    use quick_xml::events::Event;
+    use quick_xml::Reader;
+    use std::io::Read;
+
+    let mut pos = 0usize;
+    let mut doc_xml: Option<Vec<u8>> = None;
+
+    // ZIP Central Directory (End of Central Directory = PK\x05\x06) 優先で安全に word/document.xml を探索
+    if let Some(eocd_pos) = zip_bytes.windows(4).rposition(|w| w == [0x50, 0x4B, 0x05, 0x06]) {
+        if eocd_pos + 22 <= zip_bytes.len() {
+            let cd_size = u32::from_le_bytes([
+                zip_bytes[eocd_pos + 12],
+                zip_bytes[eocd_pos + 13],
+                zip_bytes[eocd_pos + 14],
+                zip_bytes[eocd_pos + 15],
+            ]) as usize;
+            let cd_offset = u32::from_le_bytes([
+                zip_bytes[eocd_pos + 16],
+                zip_bytes[eocd_pos + 17],
+                zip_bytes[eocd_pos + 18],
+                zip_bytes[eocd_pos + 19],
+            ]) as usize;
+            let mut cpos = cd_offset;
+            let cd_end = cd_offset.saturating_add(cd_size).min(zip_bytes.len());
+            while cpos + 46 <= cd_end && &zip_bytes[cpos..cpos + 4] == b"PK\x01\x02" {
+                let method = u16::from_le_bytes([zip_bytes[cpos + 10], zip_bytes[cpos + 11]]);
+                let comp_size = u32::from_le_bytes([
+                    zip_bytes[cpos + 20],
+                    zip_bytes[cpos + 21],
+                    zip_bytes[cpos + 22],
+                    zip_bytes[cpos + 23],
+                ]) as usize;
+                let name_len =
+                    u16::from_le_bytes([zip_bytes[cpos + 28], zip_bytes[cpos + 29]]) as usize;
+                let extra_len =
+                    u16::from_le_bytes([zip_bytes[cpos + 30], zip_bytes[cpos + 31]]) as usize;
+                let comment_len =
+                    u16::from_le_bytes([zip_bytes[cpos + 32], zip_bytes[cpos + 33]]) as usize;
+                let local_off = u32::from_le_bytes([
+                    zip_bytes[cpos + 42],
+                    zip_bytes[cpos + 43],
+                    zip_bytes[cpos + 44],
+                    zip_bytes[cpos + 45],
+                ]) as usize;
+                if cpos + 46 + name_len <= cd_end {
+                    let name = String::from_utf8_lossy(&zip_bytes[cpos + 46..cpos + 46 + name_len]);
+                    if name == "word/document.xml" && local_off + 30 <= zip_bytes.len() {
+                        let l_name_len = u16::from_le_bytes([
+                            zip_bytes[local_off + 26],
+                            zip_bytes[local_off + 27],
+                        ]) as usize;
+                        let l_extra_len = u16::from_le_bytes([
+                            zip_bytes[local_off + 28],
+                            zip_bytes[local_off + 29],
+                        ]) as usize;
+                        let data_start = local_off + 30 + l_name_len + l_extra_len;
+                        let data_end = data_start.saturating_add(comp_size);
+                        if data_end <= zip_bytes.len() {
+                            let raw = &zip_bytes[data_start..data_end];
+                            doc_xml = match method {
+                                0 => Some(raw.iter().take(MAX_DECOMPRESSED_DOC_BYTES).copied().collect()),
+                                8 => {
+                                    let dec = DeflateDecoder::new(raw);
+                                    let mut out = Vec::new();
+                                    let mut limited = dec.take(MAX_DECOMPRESSED_DOC_BYTES as u64);
+                                    if limited.read_to_end(&mut out).is_ok() {
+                                        Some(out)
+                                    } else {
+                                        None
+                                    }
+                                }
+                                _ => None,
+                            };
+                            break;
+                        }
+                    }
+                }
+                cpos = cpos.saturating_add(46 + name_len + extra_len + comment_len);
+            }
+        }
+    }
+
+    // Fallback: EOCD がない簡易 ZIP のローカルヘッダー走査
+    if doc_xml.is_none() {
+        while pos + 30 <= zip_bytes.len() {
+            if &zip_bytes[pos..pos + 4] != b"PK\x03\x04" {
+                break;
+            }
+            let method = u16::from_le_bytes([zip_bytes[pos + 8], zip_bytes[pos + 9]]);
+            let comp_size = u32::from_le_bytes([
+                zip_bytes[pos + 18],
+                zip_bytes[pos + 19],
+                zip_bytes[pos + 20],
+                zip_bytes[pos + 21],
+            ]) as usize;
+            let name_len = u16::from_le_bytes([zip_bytes[pos + 26], zip_bytes[pos + 27]]) as usize;
+            let extra_len = u16::from_le_bytes([zip_bytes[pos + 28], zip_bytes[pos + 29]]) as usize;
+            let data_start = pos + 30 + name_len + extra_len;
+            let data_end = data_start.saturating_add(comp_size);
+            if data_end > zip_bytes.len() {
+                break;
+            }
+            let name = String::from_utf8_lossy(&zip_bytes[pos + 30..pos + 30 + name_len]);
+            if name == "word/document.xml" {
+                let raw = &zip_bytes[data_start..data_end];
+                doc_xml = match method {
+                    0 => Some(raw.iter().take(MAX_DECOMPRESSED_DOC_BYTES).copied().collect()),
+                    8 => {
+                        let dec = DeflateDecoder::new(raw);
+                        let mut out = Vec::new();
+                        let mut limited = dec.take(MAX_DECOMPRESSED_DOC_BYTES as u64);
+                        if limited.read_to_end(&mut out).is_ok() {
+                            Some(out)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                break;
+            }
+            if comp_size == 0 {
+                break;
+            }
+            pos = data_end;
+        }
+    }
+
+    let xml_bytes = doc_xml.ok_or_else(|| "DOCX missing word/document.xml".to_string())?;
+    let mut reader = Reader::from_reader(xml_bytes.as_slice());
+    let mut buf = Vec::new();
+    let mut out = String::new();
+    let mut in_text = false;
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => {
+                let name = e.name();
+                let local = name.as_ref();
+                if local == "w:t" || local.ends_with(":t") {
+                    in_text = true;
+                }
+            }
+            Ok(Event::Text(t)) if in_text => {
+                let decoded = t.xml_content(Default::default());
+                out.push_str(&decoded);
+            }
+            Ok(Event::End(e)) => {
+                let name = e.name();
+                let local = name.as_ref();
+                if local == "w:t" || local.ends_with(":t") {
+                    in_text = false;
+                } else if local == "w:p" || local.ends_with(":p") {
+                    out.push('\n');
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+
+    let cleaned = out.trim().to_string();
+    if cleaned.is_empty() {
+        Err("DOCX contained no extractable text.".to_string())
+    } else {
+        Ok(cleaned)
+    }
+}
+
+/// Pure-Rust デジタル生成 PDF テキスト抽出（非圧縮 & FlateDecode ストリーム対応。スキャン画像 PDF は空エラー）
+pub fn extract_pdf_text(pdf_bytes: &[u8]) -> Result<String, String> {
+    use flate2::read::ZlibDecoder;
+    use std::io::Read;
+
+    if !pdf_bytes.starts_with(b"%PDF") {
+        return Err("Invalid PDF header.".to_string());
+    }
+
+    fn collect_pdf_text_ops(stream: &[u8], out: &mut String) {
+        let mut i = 0usize;
+        while i < stream.len() {
+            if stream[i] == b'(' {
+                i += 1;
+                let mut depth = 1usize;
+                let mut literal = Vec::new();
+                while i < stream.len() && depth > 0 {
+                    match stream[i] {
+                        b'\\' if i + 1 < stream.len() => {
+                            i += 1;
+                            match stream[i] {
+                                b'n' => literal.push(b'\n'),
+                                b'r' => literal.push(b'\r'),
+                                b't' => literal.push(b'\t'),
+                                b'(' | b')' | b'\\' => literal.push(stream[i]),
+                                other => literal.push(other),
+                            }
+                            i += 1;
+                        }
+                        b'(' => {
+                            depth += 1;
+                            literal.push(b'(');
+                            i += 1;
+                        }
+                        b')' => {
+                            depth -= 1;
+                            if depth > 0 {
+                                literal.push(b')');
+                            }
+                            i += 1;
+                        }
+                        b => {
+                            literal.push(b);
+                            i += 1;
+                        }
+                    }
+                }
+                // 直後に Tj / ' / " 等のテキスト描画命令または TJ 配列が来る箇所を抽出
+                let lookahead = &stream[i..stream.len().min(i + 24)];
+                if lookahead.windows(2).any(|w| w == b"Tj" || w == b"TJ")
+                    || lookahead.contains(&b']')
+                {
+                    let s = String::from_utf8_lossy(&literal);
+                    if s.chars().any(|c| !c.is_control()) {
+                        out.push_str(&s);
+                        out.push(' ');
+                    }
+                }
+            } else if stream[i] == b'<' && i + 1 < stream.len() && stream[i + 1] != b'<' {
+                let start = i + 1;
+                if let Some(end_rel) = stream[start..].iter().position(|&b| b == b'>') {
+                    let hex_slice = &stream[start..start + end_rel];
+                    let hex_clean: Vec<u8> = hex_slice
+                        .iter()
+                        .copied()
+                        .filter(|b| b.is_ascii_hexdigit())
+                        .collect();
+                    if hex_clean.len() >= 4 && hex_clean.len().is_multiple_of(2) {
+                        let mut raw = Vec::with_capacity(hex_clean.len() / 2);
+                        for pair in hex_clean.chunks(2) {
+                            if let Ok(s) = std::str::from_utf8(pair) {
+                                if let Ok(v) = u8::from_str_radix(s, 16) {
+                                    raw.push(v);
+                                }
+                            }
+                        }
+                        if raw.starts_with(&[0xFE, 0xFF]) && raw.len() >= 4 {
+                            let u16s: Vec<u16> = raw[2..]
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
+                                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                                .collect();
+                            let decoded = String::from_utf16_lossy(&u16s);
+                            if !decoded.trim().is_empty() {
+                                out.push_str(&decoded);
+                                out.push(' ');
+                            }
+                        }
+                    }
+                    i = start + end_rel + 1;
+                    continue;
+                }
+                i += 1;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    let mut extracted = String::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = pdf_bytes[cursor..].windows(6).position(|w| w == b"stream") {
+        let mut s_start = cursor + rel + 6;
+        if s_start < pdf_bytes.len() && pdf_bytes[s_start] == b'\r' {
+            s_start += 1;
+        }
+        if s_start < pdf_bytes.len() && pdf_bytes[s_start] == b'\n' {
+            s_start += 1;
+        }
+        let Some(end_rel) = pdf_bytes[s_start..]
+            .windows(9)
+            .position(|w| w == b"endstream")
+        else {
+            break;
+        };
+        let raw_stream = &pdf_bytes[s_start..s_start + end_rel];
+        // FlateDecode 展開を試行し、失敗時は生テキストストリームとして解析
+        let zdec = ZlibDecoder::new(raw_stream);
+        let mut inflated = Vec::new();
+        let mut limited = zdec.take(MAX_DECOMPRESSED_DOC_BYTES as u64);
+        if limited.read_to_end(&mut inflated).is_ok() && !inflated.is_empty() {
+            collect_pdf_text_ops(&inflated, &mut extracted);
+        } else {
+            collect_pdf_text_ops(raw_stream, &mut extracted);
+        }
+        if extracted.len() >= MAX_DECOMPRESSED_DOC_BYTES {
+            break;
+        }
+        cursor = s_start + end_rel + 9;
+    }
+
+    let cleaned = extracted.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        Err("PDF contained no extractable digital text (scanned image PDFs are not supported)."
+            .to_string())
+    } else {
+        Ok(cleaned)
+    }
+}
+
+/// Pure-Rust コサイン類似度（Hybrid RAG v2 用）
+pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f64 {
+    if a.is_empty() || a.len() != b.len() {
+        return 0.0;
+    }
+    let mut dot = 0.0f64;
+    let mut na = 0.0f64;
+    let mut nb = 0.0f64;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        let xf = x as f64;
+        let yf = y as f64;
+        dot += xf * yf;
+        na += xf * xf;
+        nb += yf * yf;
+    }
+    let denom = na.sqrt() * nb.sqrt();
+    if denom <= f64::EPSILON {
+        0.0
+    } else {
+        dot / denom
+    }
+}
+
+/// BM25 順位と Dense 埋め込みコサイン類似度順位を Reciprocal Rank Fusion (RRF, k=60) で統合する
+pub fn fuse_bm25_and_dense_rrf(
+    chunks: &[StoredRagChunk],
+    query: &str,
+    query_embedding: &[f32],
+    chunk_embeddings: &[Vec<f32>],
+    top_k: usize,
+) -> Vec<RagSourceHit> {
+    if chunks.is_empty() || top_k == 0 {
+        return Vec::new();
+    }
+    let bm25_hits = search_chunks(chunks, query, chunks.len().min(top_k * 4), 0.0);
+    let mut rrf_scores: HashMap<(String, usize), f64> = HashMap::new();
+    const K: f64 = 60.0;
+
+    for (rank, hit) in bm25_hits.iter().enumerate() {
+        let key = (hit.doc_path.clone(), hit.chunk_index);
+        *rrf_scores.entry(key).or_insert(0.0) += 1.0 / (K + (rank + 1) as f64);
+    }
+
+    if !query_embedding.is_empty() && chunk_embeddings.len() == chunks.len() {
+        let mut dense_scored: Vec<(usize, f64)> = chunk_embeddings
+            .iter()
+            .enumerate()
+            .map(|(idx, emb)| (idx, cosine_similarity(query_embedding, emb)))
+            .filter(|(_, s)| *s > 0.0)
+            .collect();
+        dense_scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (rank, (idx, _)) in dense_scored.into_iter().take(top_k * 4).enumerate() {
+            let c = &chunks[idx];
+            let key = (c.doc_path.clone(), c.chunk_index);
+            *rrf_scores.entry(key).or_insert(0.0) += 1.0 / (K + (rank + 1) as f64);
+        }
+    }
+
+    let mut ranked: Vec<(usize, f64)> = chunks
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, c)| {
+            let s = rrf_scores.get(&(c.doc_path.clone(), c.chunk_index))?;
+            Some((idx, *s))
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    ranked
+        .into_iter()
+        .take(top_k)
+        .map(|(idx, score)| {
+            let c = &chunks[idx];
+            RagSourceHit {
+                doc_name: c.doc_name.clone(),
+                doc_path: c.doc_path.clone(),
+                chunk_index: c.chunk_index,
+                score: (score * 10_000.0).round() / 10_000.0,
+                snippet: c.content.chars().take(260).collect(),
+                full_content: c.content.clone(),
+            }
+        })
+        .collect()
 }
 
 /// BM25 Top-K search optimized to allocate only fixed-size query-token frequency vectors per chunk.
