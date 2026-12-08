@@ -16,21 +16,43 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArtifactPreview } from "./components/ArtifactPreview";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ChatView } from "./components/ChatView";
-import { CommandPalette } from "./components/CommandPalette";
-import { CompareView } from "./components/CompareView";
-import { QuickAskModal } from "./components/QuickAskModal";
-import { RightDrawer } from "./components/RightDrawer";
-import {
-  SETTINGS_NAV_ENTRIES,
-  SettingsModal,
-  type SettingsTab,
-} from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { ToastBanner } from "./components/Toast";
+import { SETTINGS_NAV_ENTRIES, type SettingsTab } from "./lib/settingsNav";
+
+const ArtifactPreview = lazy(() =>
+  import("./components/ArtifactPreview").then((m) => ({
+    default: m.ArtifactPreview,
+  })),
+);
+const CommandPalette = lazy(() =>
+  import("./components/CommandPalette").then((m) => ({
+    default: m.CommandPalette,
+  })),
+);
+const CompareView = lazy(() =>
+  import("./components/CompareView").then((m) => ({
+    default: m.CompareView,
+  })),
+);
+const QuickAskModal = lazy(() =>
+  import("./components/QuickAskModal").then((m) => ({
+    default: m.QuickAskModal,
+  })),
+);
+const RightDrawer = lazy(() =>
+  import("./components/RightDrawer").then((m) => ({
+    default: m.RightDrawer,
+  })),
+);
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal").then((m) => ({
+    default: m.SettingsModal,
+  })),
+);
 import {
   formatSessionAsMarkdown,
   triggerTextDownload,
@@ -102,6 +124,7 @@ export default function App() {
   const compareMode = useChatStore((s) => s.compareMode);
   const setCompareMode = useChatStore((s) => s.setCompareMode);
   const compareResults = useChatStore((s) => s.compareResults);
+  const activeArtifact = useChatStore((s) => s.activeArtifact);
   const abortCompare = useChatStore((s) => s.abortCompare);
   const clearError = useChatStore((s) => s.clearError);
   const showToast = useChatStore((s) => s.showToast);
@@ -673,11 +696,13 @@ export default function App() {
       {/* メインワークスペース または 全画面設定ビュー */}
       {settingsOpen ? (
         <div className="flex min-h-0 flex-1 overflow-hidden select-text">
-          <SettingsModal
-            tab={activeSettingsTab}
-            onNavigate={navigateSettings}
-            onSavedPulse={triggerSavedPulse}
-          />
+          <Suspense fallback={<div className="flex-1" />}>
+            <SettingsModal
+              tab={activeSettingsTab}
+              onNavigate={navigateSettings}
+              onSavedPulse={triggerSavedPulse}
+            />
+          </Suspense>
         </div>
       ) : (
         <>
@@ -712,11 +737,25 @@ export default function App() {
                 </div>
               )}
 
-              {compareMode ? <CompareView /> : <ChatView />}
+              {compareMode ? (
+                <Suspense fallback={<div className="flex-1" />}>
+                  <CompareView />
+                </Suspense>
+              ) : (
+                <ChatView />
+              )}
             </main>
 
-            <ArtifactPreview />
-            {rightDrawerOpen && <RightDrawer />}
+            {activeArtifact && (
+              <Suspense fallback={null}>
+                <ArtifactPreview />
+              </Suspense>
+            )}
+            {rightDrawerOpen && (
+              <Suspense fallback={null}>
+                <RightDrawer />
+              </Suspense>
+            )}
           </div>
 
           <StatusBar
@@ -738,15 +777,23 @@ export default function App() {
         </>
       )}
 
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onOpenSettings={() => openSettingsAt("general")}
-      />
-      <QuickAskModal
-        open={quickAskOpen}
-        onClose={() => setQuickAskOpen(false)}
-      />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            onOpenSettings={() => openSettingsAt("general")}
+          />
+        </Suspense>
+      )}
+      {quickAskOpen && (
+        <Suspense fallback={null}>
+          <QuickAskModal
+            open={quickAskOpen}
+            onClose={() => setQuickAskOpen(false)}
+          />
+        </Suspense>
+      )}
       <ToastBanner />
     </div>
   );

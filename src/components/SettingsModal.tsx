@@ -1,8 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
-  Archive,
-  Bot,
-  Brain,
   Check,
   ChevronDown,
   ChevronRight,
@@ -11,15 +8,10 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
-  Gauge,
-  Keyboard,
   Play,
-  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
-  Settings,
-  Sliders,
   Square,
   Terminal,
   Trash2,
@@ -28,6 +20,12 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_VERSION, resolveLanguage, tr } from "../lib/i18n";
+import {
+  SETTINGS_NAV_ENTRIES,
+  SETTINGS_NAV_GROUPS as NAV_GROUPS,
+  type SettingsNavEntry,
+  type SettingsTab,
+} from "../lib/settingsNav";
 import {
   buildClaudeCodeBridgeSnippets,
   maskServerLogLine,
@@ -58,98 +56,7 @@ import { ModelHubPanel } from "./ModelHubPanel";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { SelectMenu } from "./ui/SelectMenu";
 
-export type SettingsTab =
-  | "general"
-  | "keybindings"
-  | "agent"
-  | "params"
-  | "memory"
-  | "sessions"
-  | "connection"
-  | "runtime";
-
-export interface SettingsNavEntry {
-  id: SettingsTab;
-  group: "アプリ" | "アシスタント" | "システム" | "ローカルモデル";
-  groupEn: "App" | "Assistant" | "System" | "Local Models";
-  label: string;
-  labelEn: string;
-  icon: typeof Settings;
-}
-
-export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
-  {
-    id: "general",
-    group: "アプリ",
-    groupEn: "App",
-    label: "一般",
-    labelEn: "General",
-    icon: Settings,
-  },
-  {
-    id: "keybindings",
-    group: "アプリ",
-    groupEn: "App",
-    label: "ショートカット",
-    labelEn: "Shortcuts",
-    icon: Keyboard,
-  },
-  {
-    id: "agent",
-    group: "アシスタント",
-    groupEn: "Assistant",
-    label: "エージェント",
-    labelEn: "Agent",
-    icon: Bot,
-  },
-  {
-    id: "params",
-    group: "アシスタント",
-    groupEn: "Assistant",
-    label: "モデル・推論",
-    labelEn: "Model & Sampling",
-    icon: Sliders,
-  },
-  {
-    id: "memory",
-    group: "アシスタント",
-    groupEn: "Assistant",
-    label: "メモリ",
-    labelEn: "Memory",
-    icon: Brain,
-  },
-  {
-    id: "sessions",
-    group: "システム",
-    groupEn: "System",
-    label: "セッション",
-    labelEn: "Sessions",
-    icon: Archive,
-  },
-  {
-    id: "connection",
-    group: "ローカルモデル",
-    groupEn: "Local Models",
-    label: "接続・API",
-    labelEn: "Connection & API",
-    icon: Plug,
-  },
-  {
-    id: "runtime",
-    group: "ローカルモデル",
-    groupEn: "Local Models",
-    label: "ランタイム",
-    labelEn: "Runtime",
-    icon: Gauge,
-  },
-];
-
-const NAV_GROUPS: { ja: SettingsNavEntry["group"]; en: SettingsNavEntry["groupEn"] }[] = [
-  { ja: "アプリ", en: "App" },
-  { ja: "アシスタント", en: "Assistant" },
-  { ja: "システム", en: "System" },
-  { ja: "ローカルモデル", en: "Local Models" },
-];
+export { SETTINGS_NAV_ENTRIES, type SettingsNavEntry, type SettingsTab };
 
 interface SettingsModalProps {
   tab: SettingsTab;

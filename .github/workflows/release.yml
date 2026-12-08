@@ -29,25 +29,43 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ./src-tauri -> target
+          workspaces: |
+            ./src-tauri -> target
+            ./companion -> target
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Run verification gates
-        shell: pwsh
-        run: |
-          bun test
-          bun run build
-          Push-Location src-tauri
-          cargo test --no-fail-fast
-          cargo clippy --all-targets -- -D warnings
-          Pop-Location
+      - name: Run frontend unit, UI smoke & stress tests
+        run: bun test
+
+      - name: Typecheck and production Vite build
+        run: bun run build
+
+      - name: Run Rust unit, E2E & security tests (main app)
+        working-directory: src-tauri
+        run: cargo test --no-fail-fast
+
+      - name: Run Clippy with warnings denied (main app)
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Companion Suite tests
+        working-directory: companion
+        run: cargo test --no-fail-fast
+
+      - name: Run Clippy with warnings denied (companion suite)
+        working-directory: companion
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Build Tauri NSIS installer & standalone executable
         run: bun run tauri:build
 
-      - name: Package portable ZIP and SHA256 checksums
+      - name: Build Companion Suite release binaries
+        working-directory: companion
+        run: cargo build --release
+
+      - name: Package portable ZIP, companion ZIP, and SHA256 checksums
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
@@ -70,7 +88,25 @@ jobs:
           Compress-Archive -Path "$portStage\*" -DestinationPath $zipPath -Force
           Remove-Item $portStage -Recurse -Force
 
-          # 3. Generate SHA256SUMS.txt
+          # 3. Build Companion Suite ZIP (gateway, fit, cli, voice + web-clipper)
+          $compStage = Join-Path $outDir "companion-stage"
+          New-Item -ItemType Directory -Force -Path $compStage | Out-Null
+          foreach ($bin in @("noahs-ark-gateway.exe", "noahs-ark-fit.exe", "noahs-ark-cli.exe", "noahs-ark-voice.exe")) {
+            $binPath = Join-Path "companion/target/release" $bin
+            if (-not (Test-Path -LiteralPath $binPath)) {
+              throw "Missing companion binary: $binPath"
+            }
+            Copy-Item $binPath -Destination $compStage
+          }
+          if (Test-Path -LiteralPath "companion/web-clipper") {
+            Copy-Item "companion/web-clipper" -Destination (Join-Path $compStage "web-clipper") -Recurse
+          }
+          Copy-Item "LICENSE", "SECURITY.md" -Destination $compStage
+          $compZip = Join-Path $outDir "Noahs-Ark-$tag-companion-windows-x64.zip"
+          Compress-Archive -Path "$compStage\*" -DestinationPath $compZip -Force
+          Remove-Item $compStage -Recurse -Force
+
+          # 4. Generate SHA256SUMS.txt
           $checksumLines = Get-ChildItem $outDir -File | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"

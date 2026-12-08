@@ -1,0 +1,289 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import React, { type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ChatView } from "../src/components/ChatView";
+import { CompareView } from "../src/components/CompareView";
+import { InputBar } from "../src/components/InputBar";
+import { RightDrawer } from "../src/components/RightDrawer";
+import { SettingsModal } from "../src/components/SettingsModal";
+import { Sidebar } from "../src/components/Sidebar";
+import { TaskProgressCard } from "../src/components/TaskProgressCard";
+import { ToggleSwitch } from "../src/components/ToggleSwitch";
+import { SelectMenu } from "../src/components/ui/SelectMenu";
+import { APP_VERSION } from "../src/lib/i18n";
+import { SETTINGS_NAV_ENTRIES } from "../src/lib/settingsNav";
+import { useChatStore } from "../src/store/chatStore";
+import {
+  DEFAULT_AUTO_ROUTER_CONFIG,
+  DEFAULT_SHORTCUTS,
+  type AppConfig,
+  type Session,
+} from "../src/types/llm";
+
+function buildFixtureConfig(language: "ja" | "en" = "ja"): AppConfig {
+  return {
+    apiUrl: "http://127.0.0.1:1235",
+    apiKey: "",
+    defaultModel: "noahs-ark-9b",
+    systemPrompt: "",
+    defaultParams: {
+      temperature: 0.6,
+      topP: 0.95,
+      maxTokens: 2048,
+    },
+    paramPresets: [
+      {
+        id: "p1",
+        name: "Balanced",
+        description: "Default",
+        params: { temperature: 0.6, topP: 0.95, maxTokens: 2048 },
+      },
+    ],
+    promptPresets: [
+      { id: "pp1", name: "Coding", content: "You are a senior engineer." },
+    ],
+    profiles: [
+      {
+        id: "prof-local",
+        name: "llama-server (1235)",
+        apiUrl: "http://127.0.0.1:1235",
+        apiKey: "",
+        defaultModel: "noahs-ark-9b",
+      },
+      {
+        id: "prof-cloud",
+        name: "OpenAI",
+        apiUrl: "https://api.openai.com/v1",
+        apiKey: "__REDACTED_KEEP_EXISTING__",
+        defaultModel: "gpt-4o",
+      },
+    ],
+    ui: {
+      theme: "dark",
+      accent: "blue",
+      fontSize: "md",
+      language,
+      sendKey: "enter",
+      showStatusBar: false,
+      showCodeLineNumbers: true,
+      shortcuts: DEFAULT_SHORTCUTS,
+    },
+    rag: { enabled: false, topK: 5, minScore: 0.15 },
+    server: {
+      binaryPath: "",
+      modelPath: "",
+      host: "127.0.0.1",
+      port: 1235,
+      ctxSize: 32768,
+      gpuLayers: 99,
+      kvCacheType: "q8_0",
+      flashAttn: true,
+    },
+    permissionLevel: "auto_review",
+    workspaceDir: "",
+    agentMode: false,
+    webSearchEnabled: false,
+    router: DEFAULT_AUTO_ROUTER_CONFIG,
+    mcpServers: [],
+  };
+}
+
+function buildFixtureSession(withMessages: boolean): Session {
+  return {
+    id: "sess-ui-1",
+    title: "UI Smoke Session",
+    model: "noahs-ark-9b",
+    systemPrompt: "",
+    params: { temperature: 0.6, topP: 0.95, maxTokens: 2048 },
+    messages: withMessages
+      ? [
+          {
+            id: "u1",
+            role: "user",
+            content: "Compare 32K vs 256K context.",
+            createdAt: "2026-12-08T00:00:00Z",
+          },
+          {
+            id: "a1",
+            role: "assistant",
+            content: "| Mode | Context |\n|---|---|\n| Daily | 32K |\n| Dev | 256K |",
+            createdAt: "2026-12-08T00:00:02Z",
+          },
+        ]
+      : [],
+    createdAt: "2026-12-08T00:00:00Z",
+    updatedAt: "2026-12-08T00:00:02Z",
+    pinned: false,
+    isStreaming: false,
+  };
+}
+
+const ORIG_STATE = useChatStore.getState();
+
+/**
+ * React 19's `renderToStaticMarkup` uses `useSyncExternalStore`'s 3rd arg
+ * (`getServerSnapshot`), which Zustand v5 binds to `api.getInitialState()`.
+ * Passing `getSnapshot` as the server snapshot lets SSR smoke tests verify
+ * live seeded store states without mutating Zustand internals or needing a DOM.
+ */
+function renderStatic(element: ReactElement): string {
+  const orig = React.useSyncExternalStore;
+  React.useSyncExternalStore = (<T,>(
+    subscribe: (onStoreChange: () => void) => () => void,
+    getSnapshot: () => T,
+  ) => orig(subscribe, getSnapshot, getSnapshot)) as typeof React.useSyncExternalStore;
+  try {
+    return renderToStaticMarkup(element);
+  } finally {
+    React.useSyncExternalStore = orig;
+  }
+}
+
+function seedStore(language: "ja" | "en", withMessages: boolean) {
+  const cfg = buildFixtureConfig(language);
+  const sess = buildFixtureSession(withMessages);
+  useChatStore.setState({
+    config: cfg,
+    currentSession: sess,
+    sessions: [
+      {
+        id: sess.id,
+        title: sess.title,
+        model: sess.model,
+        updatedAt: sess.updatedAt,
+        messageCount: sess.messages.length,
+        preview: "Compare 32K vs 256K context.",
+        pinned: false,
+        isStreaming: false,
+      },
+    ],
+    models: ["noahs-ark-9b", "gpt-4o"],
+    connectionStatus: "connected",
+    lastLatencyMs: 12,
+    pendingCommandApproval: null,
+    rightDrawerTab: "params",
+  });
+}
+
+afterAll(() => {
+  useChatStore.setState(ORIG_STATE, true);
+});
+
+describe("UI component render smoke & design-system invariants", () => {
+  test("primitives (SelectMenu, ToggleSwitch, TaskProgressCard) render cleanly without native <select>", () => {
+    const selectHtml = renderStatic(
+      <SelectMenu
+        value="262144"
+        onChange={() => {}}
+        options={[
+          { value: "32768", label: "32K ctx" },
+          { value: "262144", label: "256K ctx" },
+        ]}
+        ariaLabel="Context selector"
+      />,
+    );
+    expect(selectHtml).toContain("256K ctx");
+    expect(selectHtml).toContain('aria-haspopup="listbox"');
+    expect(selectHtml).not.toMatch(/<select\b/i);
+
+    const toggleHtml = renderStatic(
+      <ToggleSwitch checked onChange={() => {}} ariaLabel="Flash Attention" />,
+    );
+    expect(toggleHtml).toContain('role="switch"');
+    expect(toggleHtml).toContain('aria-checked="true"');
+
+    const progressHtml = renderStatic(
+      <TaskProgressCard
+        progress={{
+          focus: "Verifying 256K context",
+          steps: [
+            { title: "Inspect GGUF", status: "done" },
+            { title: "Run NIAH", status: "in_progress" },
+          ],
+        }}
+        isLight={false}
+        isStreaming
+      />,
+    );
+    expect(progressHtml).toContain("Verifying 256K context");
+    expect(progressHtml).toContain("Inspect GGUF");
+  });
+
+  test("Sidebar, ChatView empty hero (JA/EN), active messages, and approval banner render cleanly", () => {
+    seedStore("ja", false);
+    const sidebarHtml = renderStatic(
+      <Sidebar onOpenSettings={() => {}} />,
+    );
+    expect(sidebarHtml).toContain("w-[240px]");
+    expect(sidebarHtml).toContain(`v${APP_VERSION}`);
+
+    const emptyJa = renderStatic(<ChatView />);
+    expect(emptyJa).toContain("何をお手伝いしましょうか？");
+    expect(emptyJa).toContain("ui-composer-shell");
+    expect(emptyJa).toContain("noahs-ark-9b");
+    expect(emptyJa).not.toMatch(/<select\b/i);
+
+    seedStore("en", false);
+    const emptyEn = renderStatic(<ChatView />);
+    expect(emptyEn).toContain("What can I help you with?");
+
+    seedStore("en", true);
+    useChatStore.setState({
+      pendingCommandApproval: {
+        requestId: "req-1",
+        sessionId: "sess-ui-1",
+        command: "git status",
+        risk: "needs_approval",
+        cwd: "workspace",
+      },
+    });
+    const activeHtml = renderStatic(<ChatView />);
+    expect(activeHtml).toContain("<table>");
+    expect(activeHtml).toContain("git status");
+    expect(activeHtml).toContain("Allow &amp; Run");
+    expect(activeHtml).toContain("var(--accent-fg)");
+    useChatStore.setState({ pendingCommandApproval: null });
+  });
+
+  test("SettingsModal renders all 8 tabs in JA & EN with 240px rail, 256K presets, and zero native <select>", () => {
+    for (const lang of ["ja", "en"] as const) {
+      seedStore(lang, false);
+      for (const entry of SETTINGS_NAV_ENTRIES) {
+        const html = renderStatic(
+          <SettingsModal
+            tab={entry.id}
+            onNavigate={() => {}}
+            onSavedPulse={() => {}}
+          />,
+        );
+        expect(html).toContain("w-[240px]");
+        expect(html).not.toMatch(/<select\b/i);
+        if (entry.id === "connection") {
+          expect(html).toContain("256K");
+          expect(html).toContain("128K");
+        }
+      }
+    }
+  });
+
+  test("RightDrawer (all 4 tabs), InputBar, and CompareView render cleanly without legacy blue buttons or <select>", () => {
+    seedStore("en", true);
+    for (const tab of ["params", "rag", "memory", "server"] as const) {
+      useChatStore.setState({ rightDrawerTab: tab });
+      const html = renderStatic(<RightDrawer />);
+      expect(html).not.toMatch(/<select\b/i);
+      if (tab === "server") {
+        expect(html).toContain("256K");
+      }
+    }
+
+    const inputHtml = renderStatic(<InputBar />);
+    expect(inputHtml).toContain("ui-composer-shell");
+    expect(inputHtml).not.toMatch(/<select\b/i);
+
+    const compareHtml = renderStatic(<CompareView />);
+    expect(compareHtml).toContain("ui-composer-shell");
+    expect(compareHtml).not.toContain("#2563eb");
+    expect(compareHtml).not.toMatch(/<select\b/i);
+  });
+});

@@ -29,12 +29,14 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ./src-tauri -> target
+          workspaces: |
+            ./src-tauri -> target
+            ./companion -> target
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: Run frontend unit & stress tests
+      - name: Run frontend unit, UI smoke & stress tests
         run: bun test
 
       - name: Typecheck and production Vite build
@@ -44,6 +46,14 @@ jobs:
         working-directory: src-tauri
         run: cargo test --no-fail-fast
 
-      - name: Run Clippy with warnings denied
+      - name: Run Clippy with warnings denied (main app)
         working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Companion Suite tests
+        working-directory: companion
+        run: cargo test --no-fail-fast
+
+      - name: Run Clippy with warnings denied (companion suite)
+        working-directory: companion
         run: cargo clippy --all-targets -- -D warnings
