@@ -2,66 +2,93 @@
 
 > **Language:** English | [日本語](README.ja.md)
 
-A fast, security-hardened native desktop GUI and companion suite for local & cloud LLMs — built with **Tauri 2 + Rust + React 19 + TypeScript**.
+**One lightweight Windows desktop AI app for both offline local LLMs and cloud APIs like OpenAI & Google Gemini.**
 
-Connect seamlessly to **`llama-server` (llama.cpp)**, **LM Studio**, **Ollama**, or OpenAI-compatible cloud APIs (**OpenAI**, **OpenRouter**, **Google Gemini `/v1beta/openai`**, **Groq**, **DeepSeek**, **xAI**). Features native **256K long-context** support, **3-Tier Auto-Router** orchestration, built-in **Model Hub + hybrid GGUF VRAM calculator**, **System Tray + `Alt+Shift+Space` Quick Ask**, **Hybrid RAG v2 (PDF/DOCX + RRF)**, **native MCP `stdio` client**, autonomous Tool Calling with interactive shell approval, Vision, EN/JA switching, and non-destructive tree conversations in a single ~16 MB binary.
+Go from download to running local models (`llama-server.exe` + `.gguf`), searching your local documents, and editing code with an AI agent — all inside a single ~16 MB native binary.
 
----
-
-## Highlights (`v3.0.2`)
-
-- **Obsidian Monochrome Native UI (100% EN / JA)**:
-  - Pure neutral dark palette (`Dark` / `Midnight` / `Light`), seamless 44px frameless titlebar, unified `240px` sidebar & 8-page instant-auto-save Settings, zero native `<select>` elements (custom `SelectMenu` & floating popovers), left-aligned unified model/profile switcher with a right-side context & VRAM ring card, rounded Markdown tables, and zero-dependency XSS-safe syntax highlighting.
-- **Native 256K Context & Hybrid GGUF VRAM Calculator**:
-  - Pure-Rust GGUF v2/v3 header parser (local files or bounded remote HTTP `Range` requests) accurately calculates KV cache for hybrid SSM/Attention architectures (`qwen35` 8 active full-attention layers vs 32 total blocks) with `32K / 64K / 128K / 256K` 1-click presets across Settings, Inspector, Model Hub, and `start-3tier.ps1`.
-- **Built-in Model & Runtime Hub + Dual-Process 3-Tier Lifecycle**:
-  - **1-Click Official `llama-server.exe` Installer**: Downloads, SHA-256 checks, and securely extracts official `ggml-org/llama.cpp` Windows x64 binaries (NVIDIA CUDA 12 with matching `cudart` DLLs, Vulkan, or CPU) directly inside **Settings → Local Models → Runtime** with Zip Slip / Zip Bomb protection.
-  - Resumable `.gguf` streaming downloads from Hugging Face / GitHub Releases with SHA-256 verification, strict HTTPS host allowlist, and environment `HTTPS_PROXY`/`HTTP_PROXY` support.
-  - Auto-start your Main LLM (`:1235`) and optional 126M Intent Router (`:1236`) on launch — and guarantee VRAM cleanup on exit, crash, or force-kill via Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`).
-  - Supports `llama-server` official Router Mode (`--models-dir`/`--models-max`/`--models-preset`), Vision (`mmproj`), CPU-only Router mode (`0 MiB` VRAM), and copy-ready **Claude Code `/v1/messages`** bridge snippets.
-- **Seamless Local ⇄ Cloud API Switching & Quick Setup**:
-  - First-run Quick Setup bar when offline (1-click Runtime Hub install, Local Auto-Discover, or Cloud API jump) plus 1-click provider presets (**OpenAI**, **OpenRouter**, **Google Gemini `/v1beta/openai`**, **Groq**, **DeepSeek**, **xAI**, **llama-server**, **LM Studio**, **Ollama**) and 1-click Local/Cloud switching directly from the composer bar. Automatically strips `llama.cpp`-only sampler extensions (`min_p`, `repeat_penalty`, `dry_multiplier`, `mirostat`, `xtc_probability`, `grammar`) on remote cloud endpoints and resolves versioned OpenAI-compatible bases without duplicate `/v1` 404s.
-- **Autonomous Workspace Agent, MCP, Hybrid RAG v2 & Tray Quick Ask**:
-  - Multi-step `tool_calls` loop (`list_files`, `read_file`, `search_files`, `write_file`, `run_command`, opt-in `web_search`) with 4-tier shell permissions (`Off` / `Ask` / `AutoReview` / `AllowAll`), inline Allow/Deny command approval UI, UTF-8 PowerShell enforcement, **Unified Diff + 1-click Revert Checkpoints**, and manual (`/compact`) + automatic context compaction.
-  - **Native MCP (`stdio` JSON-RPC 2.0)** client with permission enforcement and DPAPI-encrypted `env` secrets.
-  - **Hybrid RAG v2** with Pure-Rust `.docx` and digital `.pdf` (`FlateDecode`) extraction + BM25/cosine Reciprocal Rank Fusion (`k = 60`), SQLite WAL storage, long-term Memory, and sandboxed HTML/SVG Artifact preview.
-  - **System Tray & Global Hotkey (`Alt+Shift+Space`)** Quick Ask overlay with 1-click clipboard summarize/translate/review presets.
-- **Noah's Ark Companion Suite (`companion/`)**:
-  - `noahs-ark-gateway` (126M intent-routing Local⇄Cloud OpenAI/Anthropic proxy on `:1240`), `noahs-ark-fit` (GGUF VRAM & SSE benchmark CLI), `noahs-ark-cli` (pipe-friendly read-only SQLite CLI), `noahs-ark-voice` (offline Whisper/VOICEVOX sidecar on `:1242`), and `web-clipper` (Manifest V3 Chrome/Edge extension).
-- **Defense-in-Depth Security**:
-  - Windows DPAPI encrypted API keys & MCP env secrets, masked IPC sentinels, loopback-only `llama-server` CORS, fail-closed `AutoReview`, NTFS junction/symlink escape prevention, strict CSP (`default-src 'self'`, zero external CDN/telemetry calls), and loopback proxy bypass. See [SECURITY.md](SECURITY.md) and [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+> [!NOTE]
+> **Privacy & Zero-Telemetry Guarantee**
+> **No personal information, chat history, API keys, or hardware/OS environment details are ever sent to the developer.**
+> Noah's Ark contains zero telemetry, zero analytics, and zero background beacons, and runs 100% offline with local models. See [Privacy & Security](#privacy--security) for full details.
 
 ---
 
-## Privacy & Zero-Telemetry Guarantee
+## Table of Contents
 
-- **No personal information, chat history, API keys, or hardware/OS environment details are ever sent to the developer.**
-- Noah's Ark contains **zero telemetry, zero analytics, zero crash reporting, and zero background update beacons**, and runs 100% offline with local models.
-- All conversations, settings, memories, RAG indices, and DPAPI-encrypted secrets remain strictly on your machine.
-- Outbound internet requests occur **only** to destinations you explicitly configure or trigger: your own cloud LLM API provider (if configured), Hugging Face / GitHub Releases when downloading models via Model Hub, or DuckDuckGo when opt-in Web Search is enabled.
+- [What You Can Do](#what-you-can-do)
+- [Quick Start (3 Minutes)](#quick-start-3-minutes)
+- [System Requirements & GPU VRAM Guide](#system-requirements--gpu-vram-guide)
+- [Key Features & Daily Workflow](#key-features--daily-workflow)
+- [Official Models & Real-Hardware Benchmarks](#official-models--real-hardware-benchmarks)
+- [Companion Suite (`companion/`)](#companion-suite-companion)
+- [Privacy & Security](#privacy--security)
+- [FAQ & Troubleshooting](#faq--troubleshooting)
+- [Build from Source & Architecture](#build-from-source--architecture)
+- [License & Contributing](#license--contributing)
 
 ---
 
-## Quick Start (Windows)
+## What You Can Do
 
-### Option 1: Installer, Portable App, or Companion Suite (Recommended)
+| Category | Capability |
+| :--- | :--- |
+| **Seamless Local ⇄ Cloud Switching** | Switch with 1 click right from the composer bar between local engines (`llama-server`, LM Studio, Ollama) and cloud APIs (OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, xAI). |
+| **1-Click Built-in Setup** | No manual runtime hunt required. Download and configure official `llama-server.exe` (NVIDIA CUDA 12 with `cudart` DLLs, Vulkan, or CPU) and `.gguf` models directly inside the app with SHA-256 verification. |
+| **Native 256K Long Context & Vision** | Load entire repositories or long documents, check VRAM/KV cache fit *before* downloading, and attach images or screenshots for multimodal Vision chat. |
+| **Local Document Search (RAG) & Agent** | Index code, Markdown, Word (`.docx`), and digital PDFs locally. Enable Agent Mode to search/edit files (with Unified Diff + 1-click Revert) and run shell commands with explicit approval policies. |
+| **Instant Quick Ask (`Alt+Shift+Space`)** | Lives quietly in the Windows System Tray. Press `Alt+Shift+Space` from any app to summarize, translate, or review your clipboard in 1 click. |
+| **Fast, Bilingual & Private** | Instant English / Japanese UI switching, non-destructive branching chat history, Windows DPAPI encrypted API keys, and zero external telemetry. |
 
-Download the latest release from [GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases):
+---
 
-- **Installer**: `Noahs Ark_*_x64-setup.exe` (NSIS per-user installer, no admin rights required)
-- **Portable**: `Noahs-Ark-v*-windows-x64-portable.zip` (extract and double-click `llm-desktop.exe`)
-- **Companion Suite**: `Noahs-Ark-v*-companion-windows-x64.zip` (`gateway`, `fit`, `cli`, `voice`, `web-clipper`)
+## Quick Start (3 Minutes)
 
-Verify integrity against `SHA256SUMS.txt`.
+### Step 1: Download & Launch
 
-### Option 2: Connect to an Existing Local or Cloud Server
+Download the latest Windows x64 release from [GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases):
 
-1. Start **LM Studio**, **Ollama**, or **`llama-server`** — or prepare an OpenAI / OpenRouter / Gemini / Groq API key.
-2. Open **Noah's Ark** and click **Auto-Discover**, or select/add a profile in **Settings → Local Models → Connection & API**.
+- **Installer (Recommended)**: `Noahs Ark_*_x64-setup.exe`
+  Per-user NSIS installer — no administrator rights required.
+- **Portable ZIP (No install)**: `Noahs-Ark-v*-windows-x64-portable.zip`
+  Extract anywhere and double-click `llm-desktop.exe`.
+- **Companion Suite (Optional)**: `Noahs-Ark-v*-companion-windows-x64.zip`
+  Includes standalone CLI tools, gateway proxy, voice sidecar, and Chrome/Edge Web Clipper.
 
-### Option 3: 3-Tier Local Launcher Profiles (`32K / 128K / 256K`)
+> **Verify Downloads (Recommended)**: Compare your download against `SHA256SUMS.txt` in PowerShell with `Get-FileHash -Algorithm SHA256 .\<filename>`.
 
-`start-3tier.ps1` auto-detects `llama-server.exe` and Noah's Ark `.gguf` models from `$env:LLM_DESKTOP_MODELS_DIR`, `%APPDATA%\io.github.yumeml.noahs-ark\models`, `..\noahs-ark-models`, or `~\models`:
+---
+
+### Step 2: Connect to an AI (Choose Option A, B, or C)
+
+When you first open Noah's Ark while offline, a **Quick Setup** bar appears right above the input box so you can jump straight to your preferred setup:
+
+#### Option A: First-Time Local AI Setup (Everything Inside the App)
+
+1. Click **Install Runtime & Model** on the Quick Setup bar (or open **Settings → Local Models → Runtime**).
+2. Under **1-Click Inference Runtime Installer**, choose your backend and click **Install llama-server.exe**:
+   - **NVIDIA GPUs**: `NVIDIA CUDA 12 (with cudart)`
+   - **AMD / Intel GPUs (or CUDA fallback)**: `Vulkan (AMD / Intel / Any GPU)`
+   - **No discrete GPU**: `CPU Only (No GPU required)`
+3. In the **Built-in Model Hub** below on the same page, click **Download** on a model that matches your GPU VRAM (see table below). When finished, it applies automatically.
+4. Go to **Settings → Local Models → Connection & API**, click **Start** under **Local Server (llama-server)**, and start chatting. Enable **Auto-Start on Launch** to automatically launch your server on startup and release all VRAM cleanly on exit.
+
+#### Option B: Connect a Cloud API (OpenAI, Gemini, OpenRouter, Groq, DeepSeek, xAI)
+
+1. Click **Connect Cloud API** on the Quick Setup bar (or open **Settings → Local Models → Connection & API**).
+2. Click any **1-Click Provider Preset** below the `API URL` field (`OpenAI`, `OpenRouter`, `Google Gemini`, `Groq`, `DeepSeek`, `xAI`) — the endpoint URL and default model fill automatically.
+3. Paste your API key (encrypted locally via Windows DPAPI) and click **Test**.
+   - Local-only `llama.cpp` sampler extensions are automatically stripped on remote cloud endpoints, and versioned bases such as Google Gemini's `/v1beta/openai` work without duplicate `/v1` errors.
+
+#### Option C: Connect an Existing Local Server (LM Studio / Ollama / `llama-server`)
+
+1. Start LM Studio, Ollama, or `llama-server`.
+2. Click **Auto-Discover** in Noah's Ark (or type `/discover` in the chat box) to detect and connect automatically.
+
+---
+
+### Power Users: 3-Tier Launcher Script (`start-3tier.ps1`)
+
+Use `start-3tier.ps1` to launch the Main 9B model (`:1235`), optional 126M Intent Router (`:1236`), and GUI together with context presets (`Daily32k`, `Dev128k`, `Dev256k`):
 
 ```powershell
 # Daily chat (32K ctx, Q6_K, Q8_0 KV)
@@ -73,29 +100,153 @@ powershell -ExecutionPolicy Bypass -File .\start-3tier.ps1 -Profile Dev128k
 # Large-Codebase 256K (IQ4_XS, Q4_0 KV, CPU router 0 MiB — ~9.0 GiB peak on 11 GB GPU)
 powershell -ExecutionPolicy Bypass -File .\start-3tier.ps1 -Profile Dev256k
 
-# Stop managed servers cleanly
+# Stop only servers started by this launcher
 powershell -ExecutionPolicy Bypass -File .\start-3tier.ps1 -Stop
 ```
 
-> **Portable Environment Variables (Optional)**
-> - `LLM_DESKTOP_LLAMA_SERVER`: Path to `llama-server.exe`
-> - `LLM_DESKTOP_MODELS_DIR`: Directory containing `.gguf` models
-> - `LLM_DESKTOP_MAIN_MODEL` / `LLM_DESKTOP_ROUTER_MODEL` / `LLM_DESKTOP_MMPROJ`: Explicit model file overrides
+| Optional Environment Variable | Purpose |
+| :--- | :--- |
+| `LLM_DESKTOP_LLAMA_SERVER` | Explicit path to `llama-server.exe` |
+| `LLM_DESKTOP_MODELS_DIR` | Directory containing `.gguf` models |
+| `LLM_DESKTOP_MAIN_MODEL` | Explicit main `.gguf` file path |
+| `LLM_DESKTOP_ROUTER_MODEL` | Explicit 126M router `.gguf` file path |
+| `LLM_DESKTOP_MMPROJ` | Explicit Vision `mmproj` file path |
 
 ---
 
-## 3-Tier Models (**Noah's Ark** Series · Native 256K)
+## System Requirements & GPU VRAM Guide
 
-Large `.gguf` weights are hosted on **Hugging Face Hub** under the MIT License (and can be downloaded directly inside **Settings → Runtime → Model Hub**):
+- **OS**: Windows 10 / 11 (64-bit, with WebView2 Runtime)
+- **Disk Space**: ~16 MB for the app binary (+ 5–8 GB if downloading local 9B models)
 
-- **Tier 1 — [Noah's Ark 9B (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)** (`noahs-ark-9b`): 9B hybrid Gated DeltaNet + Attention coding/agentic model (`Q6_K` / `IQ4_XS` + optional `Noahs-Ark-9B-mmproj-F16.gguf`) with native **262,144 (256K)** context. Measured on RTX 2080 Ti (11 GB):
-  - `Q6_K` @ `128K` (`q8_0` KV): **10,219 MiB** peak, **57.8 tok/s**, **104K code NIAH PASS**.
-  - `IQ4_XS` @ `256K` (`q4_0` KV): **9,183 MiB** peak (2.0+ GiB free), **80.4 tok/s**, **104K & 227K code NIAH PASS**.
-- **Tier 2 — [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** (`noahs-ark-router-126m`): Full-scratch 125.86M 4-class JSON intent router (`F16` / `Q8_0`, 96.7% held-out accuracy, ~20 ms GPU / `0 MiB` CPU mode). Reproducible full-scratch training pipeline included in [`training/router-126m/`](training/router-126m/README.md).
+You can check exact VRAM + KV cache usage *before downloading* using the built-in **GGUF Header VRAM & KV Cache Fit Calculator**.
+
+| GPU VRAM | Recommended Setup / Model | Runtime Backend | Recommended Context |
+| :--- | :--- | :--- | :--- |
+| **No GPU / < 6 GB** | Cloud API, or smaller models on CPU | Cloud API / `CPU` | Provider max / 4K–8K |
+| **8 GB GPU** | `Noah's Ark 9B (IQ4_XS)` (~5.0 GB) | `CUDA 12` or `Vulkan` | `16K`–`32K` (`q8_0` / `q4_0` KV) |
+| **11–12 GB GPU** | Daily/Coding: `Q6_K` (~7.0 GB)<br>Full 256K: `IQ4_XS` (~5.0 GB) | `CUDA 12` or `Vulkan` | `Q6_K`: `32K`–`128K` (`q8_0`)<br>`IQ4_XS`: up to **`256K`** (`q4_0`) |
+| **16 GB+ GPU** | `Noah's Ark 9B (Q6_K)` + Vision (`mmproj`) | `CUDA 12` or `Vulkan` | up to **`256K`** (`q8_0`) |
 
 ---
 
-## Build from Source
+## Key Features & Daily Workflow
+
+### Shortcuts & Composer Power Tools
+
+All app shortcuts can be customized in **Settings → App → Shortcuts** (IME-safe on Windows).
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Alt+Shift+Space` | Global **Quick Ask** overlay from any window (1-click clipboard summarize/translate/review) |
+| `Ctrl+K` | Open Command Palette |
+| `Ctrl+N` | Start a new chat |
+| `Ctrl+B` | Toggle left sidebar |
+| `Ctrl+.` | Toggle right inspector (Params, RAG, Memory, Server) |
+| `Ctrl+,` | Open Settings |
+
+In the chat composer you can also use:
+
+- **`@filename` Mentions**: Reference files directly from your selected workspace folder.
+- **Slash Commands**: `/new`, `/temp` (ephemeral chat, never saved), `/compact` (summarize & compress long context), `/agent`, `/web`, `/rag`, `/auto`, `/compare` (side-by-side comparison), `/discover`, `/export`, `/model:...`, `/preset:...`.
+- **Non-Destructive Tree Conversations**: Edit or regenerate any earlier message without losing history; navigate branches with `< 1/2 >` or fork into a new session.
+
+---
+
+### Autonomous Workspace Agent & 4-Tier Shell Permissions
+
+When **Agent Mode** is enabled for a workspace folder, the model can list/read/search/write files (showing a **Unified Diff** with **1-click Revert Checkpoints**) and optionally execute shell commands under your chosen permission policy:
+
+| Permission Level | Behavior | Recommended For |
+| :--- | :--- | :--- |
+| **Off** | Never executes shell commands | Everyday chat and writing |
+| **Ask Every Time** | Shows an inline **Allow / Deny** approval banner before every command | Full manual control |
+| **Auto-Review** | Auto-runs safe read-only commands (e.g., `git status`); prompts before writes or risky operations | Day-to-day coding |
+| **Allow All** | Executes agent shell commands without prompting | Isolated test workspaces only |
+
+---
+
+### Hybrid RAG v2, Long-Term Memory & Native MCP
+
+- **Hybrid RAG v2**: Index code, Markdown, plain text, Word (`.docx`), and digital `.pdf` files locally with BM25 + vector Reciprocal Rank Fusion (`k = 60`).
+- **Long-Term Memory**: Store persistent preferences/facts that are automatically injected into regular chats (skipped in `/temp` chats).
+- **Native MCP (`stdio`)**: Register MCP servers under **Settings → Assistant → Agent** with permission enforcement and DPAPI-encrypted `env` secrets.
+- **Sandboxed HTML / SVG Artifacts**: Preview generated HTML/SVG live inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`default-src 'none'`).
+
+---
+
+## Official Models & Real-Hardware Benchmarks
+
+MIT-licensed models tuned for Noah's Ark are hosted on Hugging Face and available via 1-click download in **Settings → Local Models → Runtime → Built-in Model Hub**:
+
+- **Tier 1 — [Noah's Ark 9B (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)** (`noahs-ark-9b`): Hybrid Gated DeltaNet + Full Attention 9B model with native **262,144 (256K)** context (`Q6_K`, `IQ4_XS`, plus optional `Noahs-Ark-9B-mmproj-F16.gguf` Vision projector).
+- **Tier 2 — [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** (`noahs-ark-router-126m`): Full-scratch 125.86M 4-class intent router (`chat` / `code` / `rag` / `agent`, 96.7% held-out accuracy, ~20 ms GPU or `0 MiB` VRAM on CPU). Full reproducible training code is included in [`training/router-126m/`](training/router-126m/README.md).
+
+#### Measured on RTX 2080 Ti (11 GB VRAM)
+
+| Quantization | Context | KV Cache | Peak VRAM | Generation Speed | Long-Context Recall (Code NIAH) |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`Q6_K`** | `128K` | `q8_0` | 10,219 MiB (1.0+ GiB free) | **57.8 tok/s** | **104K tokens PASS** |
+| **`IQ4_XS`** | **`256K`** | `q4_0` | 9,183 MiB (2.0+ GiB free) | **80.4 tok/s** | **104K & 227K tokens PASS** |
+
+---
+
+## Companion Suite (`companion/`)
+
+Five optional standalone tools extend Noah's Ark without bloating the desktop binary (see [`companion/README.md`](companion/README.md) for CLI flags and security options):
+
+| Tool | Purpose |
+| :--- | :--- |
+| **`noahs-ark-gateway`** | OpenAI/Anthropic reverse proxy (`:1240`) with 126M intent routing and automatic Local ⇄ Cloud fallback |
+| **`noahs-ark-fit`** | GGUF header VRAM/KV calculator (`inspect` / `scan`) and live SSE throughput benchmarker (`bench`) |
+| **`noahs-ark-cli`** | Pipe-friendly headless CLI (`git diff \| noahs-ark-cli ask "..."`) sharing Noah's Ark SQLite data in read-only mode |
+| **`noahs-ark-voice`** | Opt-in offline voice sidecar (`:1242`) bridging `whisper-cli` STT and `VOICEVOX` TTS |
+| **`web-clipper`** | Manifest V3 Chrome/Edge extension (loopback-only) for 1-click webpage summary & translation |
+
+---
+
+## Privacy & Security
+
+### Zero Data Ever Sent to the Developer
+
+- **No personal information, conversation history, attached files, API keys, or hardware/OS environment details are ever sent to the developer.**
+- All chats, settings, memories, RAG indices, and DPAPI-encrypted secrets stay strictly on your machine inside `%APPDATA%\io.github.yumeml.noahs-ark`.
+- Outbound internet requests occur **only** when explicitly configured or triggered by you:
+
+| Action Triggering Network Access | Destination | Default State |
+| :--- | :--- | :---: |
+| Sending a message to a cloud API you configured | Your configured API provider (e.g., OpenAI) | **OFF** (defaults to local `127.0.0.1`) |
+| Downloading a model or `llama-server.exe` in Model / Runtime Hub | Hugging Face / GitHub Releases (strict allowlist) | Only when clicked |
+| Enabling Web Search and sending a query | DuckDuckGo HTML search | **OFF** |
+
+### Defense-in-Depth Architecture
+
+- **Encrypted Secrets**: Windows DPAPI encryption at rest with masked IPC sentinels (API keys and MCP `env` vars never return in plaintext to WebView).
+- **Workspace Sandbox**: Canonical path boundaries blocking directory traversal, NTFS junction escapes, and sensitive secret files (`.env`, SSH/TLS keys).
+- **Strict WebView Isolation**: Strict CSP (`default-src 'self'`), zero external CDN/fonts/analytics, external tracking images blocked.
+- **Guaranteed Cleanup**: Managed `llama-server` processes are bound to a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so VRAM is always freed on exit or crash.
+
+See [SECURITY.md](SECURITY.md) and [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for full details.
+
+---
+
+## FAQ & Troubleshooting
+
+**Q. Windows Defender SmartScreen warns "Windows protected your PC" on first launch.**
+A. Unsigned builds published prior to SignPath Foundation OSS code signing activation trigger SmartScreen. Verify the binary against `SHA256SUMS.txt` on [GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases), then click **More info → Run anyway** (or build directly from source below).
+
+**Q. The CUDA `llama-server.exe` build fails to start.**
+A. Your NVIDIA driver may be older or you may be using an AMD/Intel GPU. In **Settings → Local Models → Runtime**, switch the backend to **`Vulkan`** (or `CPU`) and reinstall with 1 click.
+
+**Q. Local connections break when a VPN or corporate proxy is enabled.**
+A. Noah's Ark automatically bypasses `HTTP_PROXY` / `HTTPS_PROXY` for loopback hosts (`127.0.0.1`, `localhost`, `::1`) while still honoring proxy settings for external cloud APIs and Model Hub downloads.
+
+**Q. Where is my data stored, and how do I back up or completely remove it?**
+A. Everything (SQLite DB, config, downloaded models, and managed runtimes) lives in `%APPDATA%\io.github.yumeml.noahs-ark`. Back up that folder to migrate machines, or delete it after uninstalling to remove all traces.
+
+---
+
+## Build from Source & Architecture
 
 ### Prerequisites
 
@@ -103,56 +254,49 @@ Large `.gguf` weights are hosted on **Hugging Face Hub** under the MIT License (
 - **Bun** (`>= 1.2`)
 - **Windows**: WebView2 Runtime & Visual Studio Build Tools (MSVC)
 
-### Commands
+### Commands (Windows PowerShell)
 
 ```powershell
-# Install frontend dependencies
+# Install frontend dependencies, run tests, typecheck & build
 bun install
-
-# Run frontend unit, UI render smoke & 5,500-case adversarial tests
 bun test
-
-# Typecheck & production frontend bundle (0 warnings)
 bun run build
 
-# Run main Rust unit, E2E & security tests + Clippy
-cd src-tauri
+# Main Rust tests & Clippy (zero warnings required)
+Set-Location src-tauri
 cargo test --no-fail-fast
 cargo clippy --all-targets -- -D warnings
-cd ..
+Set-Location ..
 
-# Run Companion Suite tests + Clippy
-cd companion
+# Companion Suite tests & Clippy
+Set-Location companion
 cargo test --no-fail-fast
 cargo clippy --all-targets -- -D warnings
-cd ..
+Set-Location ..
 
 # Build standalone executable & Windows NSIS installer
 bun run tauri:build
 ```
 
-Outputs:
-- Standalone binary: `src-tauri/target/release/llm-desktop.exe`
+Build outputs:
+- Standalone executable: `src-tauri/target/release/llm-desktop.exe`
 - Windows NSIS installer: `src-tauri/target/release/bundle/nsis/`
-- Companion CLIs: `companion/target/release/noahs-ark-{gateway,fit,cli,voice}.exe`
+- Companion binaries (`cargo build --release`): `companion/target/release/noahs-ark-{gateway,fit,cli,voice}.exe`
 
----
-
-## Architecture
+### Architecture (78 Tauri IPC Commands)
 
 ```text
 +----------------------------------------------------------------------+
-|  Noah's Ark (Tauri 2 Native Window · React 19 · Zustand · EN/JA)     |
+|  Noah's Ark UI (Tauri 2 + React 19 + TypeScript + Zustand · EN/JA)   |
 |  - 44px Titlebar · Obsidian UI · Tree Chat · Model Hub · Quick Ask   |
 +----------------------------------+-----------------------------------+
                                    | Tauri IPC (78 commands, redacted)
 +----------------------------------v-----------------------------------+
-|  Rust Core (tokio · rusqlite WAL · proxy-aware loopback-direct HTTP) |
+|  Rust Core (tokio · rusqlite 0.41 WAL · loopback-direct proxy HTTP)  |
 |  - ServerManager (Main + Router dual spawn + Win32 Job Object)       |
-|  - Hybrid GGUF VRAM Engine (256K) + Resumable SHA-256 Model Hub      |
-|  - Auto-Router Engine + Cloud/Local Parameter Normalizer             |
-|  - Agent Sandbox + Interactive Shell Approval + MCP stdio Client     |
-|  - Hybrid RAG v2 (PDF/DOCX + BM25/RRF) + DPAPI Secret Store          |
+|  - Runtime/Model Hub (Secure llama.cpp ZIP + SHA-256 GGUF downloads) |
+|  - Hybrid GGUF VRAM Engine (256K) + Cloud/Local Parameter Normalizer |
+|  - Agent Sandbox + Shell Approval + MCP stdio + Hybrid RAG v2 + DPAPI|
 +----------------+----------------------------------+------------------+
                  | Local HTTP / Cloud HTTPS         | Local HTTP
 +----------------v---------------+  +---------------v------------------+
@@ -164,6 +308,7 @@ Outputs:
 
 ---
 
-## License
+## License & Contributing
 
-Released under the [MIT License](LICENSE).
+- License: [MIT License](LICENSE)
+- Contributing & quality gates: [CONTRIBUTING.md](CONTRIBUTING.md)
