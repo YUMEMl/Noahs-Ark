@@ -32,7 +32,7 @@ Go from download to running local models (`llama-server.exe` + `.gguf`), searchi
 
 | Category | Capability |
 | :--- | :--- |
-| **Seamless Local ⇄ Cloud Switching** | Switch with 1 click right from the composer bar between local engines (`llama-server`, LM Studio, Ollama) and cloud APIs (OpenAI, OpenRouter, Google Gemini, Grok, DeepSeek, xAI). |
+| **Seamless Local ⇄ Cloud Switching** | Switch with 1 click right from the composer bar between local engines (`llama-server`, LM Studio, Ollama) and cloud APIs (OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, xAI). |
 | **1-Click Built-in Setup** | No manual runtime hunt required. Download and configure official `llama-server.exe` (NVIDIA CUDA 12 with `cudart` DLLs, Vulkan, or CPU) and `.gguf` models directly inside the app with SHA-256 verification. |
 | **Native 256K Long Context & Vision** | Load entire repositories or long documents, check VRAM/KV cache fit *before* downloading, and attach images or screenshots for multimodal Vision chat. |
 | **Local Document Search (RAG) & Agent** | Index code, Markdown, Word (`.docx`), and digital PDFs locally. Enable Agent Mode to search/edit files (with Unified Diff + 1-click Revert) and run shell commands with explicit approval policies. |
