@@ -65,6 +65,44 @@ jobs:
         working-directory: companion
         run: cargo build --release
 
+      - name: Stage raw unsigned Windows binaries for optional SignPath code signing
+        shell: pwsh
+        run: |
+          $rawDir = "unsigned-binaries"
+          New-Item -ItemType Directory -Force -Path $rawDir | Out-Null
+          Copy-Item "src-tauri/target/release/llm-desktop.exe" -Destination $rawDir
+          $nsisFiles = Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          foreach ($f in $nsisFiles) {
+            Copy-Item $f.FullName -Destination (Join-Path $rawDir $f.Name)
+          }
+          foreach ($bin in @("noahs-ark-gateway.exe", "noahs-ark-fit.exe", "noahs-ark-cli.exe", "noahs-ark-voice.exe")) {
+            $binPath = Join-Path "companion/target/release" $bin
+            if (-not (Test-Path -LiteralPath $binPath)) {
+              throw "Missing companion binary: $binPath"
+            }
+            Copy-Item $binPath -Destination $rawDir
+          }
+
+      - name: Upload unsigned Windows binaries artifact
+        id: upload-unsigned-binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-binaries
+          path: unsigned-binaries/*.exe
+
+      - name: Sign Windows binaries via SignPath OSS (when enabled)
+        if: vars.SIGNPATH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'noahs-ark' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'windows-binaries' }}
+          github-artifact-id: ${{ steps.upload-unsigned-binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-binaries
+
       - name: Package portable ZIP, companion ZIP, and SHA256 checksums
         shell: pwsh
         run: |
@@ -73,8 +111,12 @@ jobs:
           $outDir = "release-artifacts"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
+          # Prefer SignPath-signed binaries when available, otherwise fall back to unsigned staging
+          $binSource = if (Test-Path -LiteralPath "signed-binaries") { "signed-binaries" } else { "unsigned-binaries" }
+          Write-Output "Packaging binaries from: $binSource"
+
           # 1. Copy NSIS installer(s)
-          $nsisFiles = Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          $nsisFiles = Get-ChildItem $binSource -Filter "*-setup.exe" -ErrorAction SilentlyContinue
           foreach ($f in $nsisFiles) {
             Copy-Item $f.FullName -Destination (Join-Path $outDir $f.Name)
           }
@@ -82,8 +124,8 @@ jobs:
           # 2. Build portable ZIP (single exe + docs + launcher scripts)
           $portStage = Join-Path $outDir "portable-stage"
           New-Item -ItemType Directory -Force -Path $portStage | Out-Null
-          Copy-Item "src-tauri/target/release/llm-desktop.exe" -Destination $portStage
-          Copy-Item "README.md", "README.ja.md", "LICENSE", "SECURITY.md", "start-3tier.ps1", "create-desktop-shortcut.ps1" -Destination $portStage
+          Copy-Item (Join-Path $binSource "llm-desktop.exe") -Destination $portStage
+          Copy-Item "README.md", "README.ja.md", "LICENSE", "SECURITY.md", "CODE_SIGNING_POLICY.md", "start-3tier.ps1", "create-desktop-shortcut.ps1" -Destination $portStage
           $zipPath = Join-Path $outDir "Noahs-Ark-$tag-windows-x64-portable.zip"
           Compress-Archive -Path "$portStage\*" -DestinationPath $zipPath -Force
           Remove-Item $portStage -Recurse -Force
@@ -92,7 +134,7 @@ jobs:
           $compStage = Join-Path $outDir "companion-stage"
           New-Item -ItemType Directory -Force -Path $compStage | Out-Null
           foreach ($bin in @("noahs-ark-gateway.exe", "noahs-ark-fit.exe", "noahs-ark-cli.exe", "noahs-ark-voice.exe")) {
-            $binPath = Join-Path "companion/target/release" $bin
+            $binPath = Join-Path $binSource $bin
             if (-not (Test-Path -LiteralPath $binPath)) {
               throw "Missing companion binary: $binPath"
             }
@@ -101,7 +143,7 @@ jobs:
           if (Test-Path -LiteralPath "companion/web-clipper") {
             Copy-Item "companion/web-clipper" -Destination (Join-Path $compStage "web-clipper") -Recurse
           }
-          Copy-Item "LICENSE", "SECURITY.md" -Destination $compStage
+          Copy-Item "LICENSE", "SECURITY.md", "CODE_SIGNING_POLICY.md" -Destination $compStage
           $compZip = Join-Path $outDir "Noahs-Ark-$tag-companion-windows-x64.zip"
           Compress-Archive -Path "$compStage\*" -DestinationPath $compZip -Force
           Remove-Item $compStage -Recurse -Force

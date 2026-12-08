@@ -1368,6 +1368,72 @@ pub async fn cancel_hub_download(
 }
 
 #[tauri::command]
+pub async fn check_llama_runtime_release(
+    backend: String,
+) -> Result<crate::runtime_hub::RuntimeReleaseInfo, String> {
+    crate::runtime_hub::fetch_latest_llama_cpp_release(
+        crate::runtime_hub::LLAMA_CPP_LATEST_RELEASE_API,
+        &backend,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn install_llama_runtime(
+    app: tauri::AppHandle,
+    downloads: tauri::State<'_, crate::hub::SharedDownloads>,
+    backend: String,
+) -> Result<crate::runtime_hub::RuntimeInstallResult, String> {
+    let dl_id = crate::runtime_hub::RUNTIME_DOWNLOAD_ID.to_string();
+    let cancel_rx = {
+        let mut mgr = downloads.lock().await;
+        mgr.register(&dl_id)?
+    };
+
+    let runtime_root = app
+        .path()
+        .app_data_dir()
+        .map(|d| d.join("runtime").join("llama-cpp"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("noahs-ark-runtime"));
+
+    let app_clone = app.clone();
+    let res = crate::runtime_hub::install_llama_runtime_from_api(
+        crate::runtime_hub::LLAMA_CPP_LATEST_RELEASE_API,
+        &backend,
+        &runtime_root,
+        cancel_rx,
+        move |ev| crate::hub::emit_download_progress(&app_clone, ev),
+    )
+    .await;
+
+    {
+        let mut mgr = downloads.lock().await;
+        mgr.finish(&dl_id);
+    }
+
+    match res {
+        Ok(installed) => Ok(installed),
+        Err(err) => {
+            crate::hub::emit_download_progress(
+                &app,
+                crate::hub::DownloadProgressEvent {
+                    id: dl_id,
+                    filename: format!("llama.cpp ({})", backend),
+                    downloaded_bytes: 0,
+                    total_bytes: 0,
+                    percent: 0.0,
+                    phase: "error".to_string(),
+                    saved_path: None,
+                    sha256: None,
+                    error: Some(err.clone()),
+                },
+            );
+            Err(err)
+        }
+    }
+}
+
+#[tauri::command]
 pub async fn update_mcp_servers(
     state: tauri::State<'_, SharedState>,
     servers: Vec<crate::config::McpServerConfig>,

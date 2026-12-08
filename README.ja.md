@@ -14,8 +14,9 @@
   - ニュートラル暗色パレット（`Dark` / `Midnight` / `Light`）、44px シームレスタイトルバー、`240px` 統一サイドバー＆即時オートセーブ 8 ページ設定、ネイティブ `<select>` 全廃（カスタム `SelectMenu`・浮遊ポップオーバー）、左寄せ統合モデル／プロファイルピッカー＋右展開 Usage リングカード、角丸 Markdown テーブル、ゼロ依存 XSS 安全シンタックスハイライト。
 - **ネイティブ 256K コンテキスト ＆ ハイブリッド GGUF VRAM 診断**:
   - Pure-Rust GGUF v2/v3 ヘッダーパーサー（ローカルファイル／リモート HTTP `Range` 先読み）により、`qwen35` 等のハイブリッド SSM＋Attention 構造（Full Attention 8 層のみ）を正確に計算し、設定・右インスペクタ・Model Hub・`start-3tier.ps1` で `32K / 64K / 128K / 256K` を 1 クリック切替できます。
-- **内蔵 Model Hub ＆ 3 層ランタイム自動管理**:
-  - Hugging Face / GitHub Releases からのレジューム対応ストリーミング取得・SHA-256 検証・許可ホスト制限・企業プロキシ（`HTTPS_PROXY` / `HTTP_PROXY`）対応。
+- **内蔵 Model & Runtime Hub ＆ 3 層ランタイム自動管理**:
+  - **公式 `llama-server.exe` 1 クリック導入**: **設定 → ローカルモデル → ランタイム** から公式 `ggml-org/llama.cpp` Windows x64 バイナリ（NVIDIA CUDA 12 + 対応 `cudart` DLL 同梱 / Vulkan / CPU）を SHA-256 検証＆Zip Slip/Zip Bomb 防御付きで安全展開し、そのまま自動構成します。
+  - Hugging Face / GitHub Releases からの `.gguf` レジューム対応ストリーミング取得・SHA-256 検証・許可ホスト制限・企業プロキシ（`HTTPS_PROXY` / `HTTP_PROXY`）対応。
   - アプリ起動時に主力モデル（`:1235`）と 126M ルーター（`:1236`）を自動起動し、終了・クラッシュ・強制終了時も Win32 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）で管理下サーバーのみ確実停止して VRAM を解放します。
   - `llama-server` 公式ルーターモード（`--models-dir` / `--models-max` / `--models-preset`）、Vision（`mmproj`）、CPU ルーター（VRAM `0 MiB`）、**Claude Code `/v1/messages` 接続スニペット** に対応。
 - **ローカル ⇄ クラウド API シームレス切替**:
@@ -28,7 +29,7 @@
 - **コンパニオンスイート（`companion/`）**:
   - `noahs-ark-gateway`（126M 意図分類 Local⇄Cloud プロキシ `:1240`）、`noahs-ark-fit`（GGUF VRAM 診断＆ベンチ CLI）、`noahs-ark-cli`（SQLite 共有・パイプ対応 CLI）、`noahs-ark-voice`（オフライン Whisper/VOICEVOX サイドカー `:1242`）、`web-clipper`（Manifest V3 Chrome/Edge 拡張機能）。
 - **多層防御セキュリティ**:
-  - Windows DPAPI 暗号化保存・IPC シークレットマスク・危険環境変数遮断・ループバック限定 `llama-server` CORS・fail-closed `AutoReview`・NTFS ジャンクション脱出防止・厳格 CSP（外部 CDN・テレメトリ 0 件・完全オフライン動作対応）。詳細は [SECURITY.md](SECURITY.md) を参照してください。
+  - Windows DPAPI 暗号化保存・IPC シークレットマスク・危険環境変数遮断・ループバック限定 `llama-server` CORS・fail-closed `AutoReview`・NTFS ジャンクション脱出防止・厳格 CSP（外部 CDN・テレメトリ 0 件・完全オフライン動作対応）。詳細は [SECURITY.md](SECURITY.md) および [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) を参照してください。
 
 ---
 

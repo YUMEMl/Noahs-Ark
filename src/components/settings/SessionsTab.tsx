@@ -1,0 +1,263 @@
+import { RefreshCw, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { resolveLanguage, tr } from "../../lib/i18n";
+import { tauriApi } from "../../lib/tauri";
+import { useChatStore } from "../../store/chatStore";
+import type { DbStats, Session } from "../../types/llm";
+import {
+  GroupSheet,
+  HAIRLINE_STYLE as hairline,
+  SECONDARY_BTN_CLS as secondaryBtnCls,
+} from "./shared";
+
+export function SessionsTab() {
+  const config = useChatStore((s) => s.config);
+  const archivedSessions = useChatStore((s) => s.archivedSessions);
+  const refreshArchivedSessions = useChatStore(
+    (s) => s.refreshArchivedSessions,
+  );
+  const archiveSession = useChatStore((s) => s.archiveSession);
+  const deleteSession = useChatStore((s) => s.deleteSession);
+  const importSession = useChatStore((s) => s.importSession);
+  const showToast = useChatStore((s) => s.showToast);
+
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [dbStats, setDbStats] = useState<DbStats | null>(null);
+  const [vacuuming, setVacuuming] = useState(false);
+
+  useEffect(() => {
+    void tauriApi.getDbStats().then(setDbStats).catch(() => {});
+    void refreshArchivedSessions();
+  }, [refreshArchivedSessions]);
+
+  if (!config) return null;
+  const lang = resolveLanguage(config.ui.language);
+
+  const handleVacuum = async () => {
+    setVacuuming(true);
+    try {
+      const next = await tauriApi.vacuumDb();
+      setDbStats(next);
+      showToast(tr(lang, "データベースを最適化しました", "Database vacuumed"));
+    } finally {
+      setVacuuming(false);
+    }
+  };
+
+  const handleImportJsonFile = async (file: File) => {
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw) as Session;
+      await importSession(parsed);
+      showToast(
+        tr(
+          lang,
+          `「${parsed.title || file.name}」をインポートしました`,
+          `Imported "${parsed.title || file.name}"`,
+        ),
+      );
+    } catch (err) {
+      showToast(
+        tr(
+          lang,
+          `インポート失敗: ${err instanceof Error ? err.message : String(err)}`,
+          `Import failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+        "info",
+      );
+    }
+  };
+
+  return (
+  <>
+    <input
+      ref={importInputRef}
+      type="file"
+      accept="application/json,.json"
+      className="hidden"
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (f) void handleImportJsonFile(f);
+        e.target.value = "";
+      }}
+    />
+    <GroupSheet
+      label={`${tr(lang, "アーカイブ済みチャット", "Archived Chats")} (${archivedSessions.length})`}
+      action={
+        <button
+          type="button"
+          onClick={() => void refreshArchivedSessions()}
+          className={secondaryBtnCls}
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <RefreshCw className="h-3 w-3" />
+          {tr(lang, "更新", "Refresh")}
+        </button>
+      }
+    >
+      {archivedSessions.length === 0 ? (
+        <p
+          className="px-4 py-6 text-center text-xs"
+          style={{ color: "var(--text-muted)" }}
+        >
+          {tr(
+            lang,
+            "アーカイブされたチャットはありません",
+            "No archived chats",
+          )}
+        </p>
+      ) : (
+        archivedSessions.map((sess) => (
+          <div
+            key={sess.id}
+            className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+            style={hairline}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{sess.title}</p>
+              <p
+                className="mt-0.5 truncate font-mono text-[10.5px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {sess.messageCount} msgs
+                {sess.model ? ` · ${sess.model}` : ""}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void archiveSession(sess.id, false);
+                  showToast(
+                    tr(
+                      lang,
+                      `「${sess.title}」を復元しました`,
+                      `Restored "${sess.title}"`,
+                    ),
+                  );
+                }}
+                className={secondaryBtnCls}
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                {tr(lang, "復元", "Restore")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void deleteSession(sess.id);
+                  showToast(
+                    tr(
+                      lang,
+                      `「${sess.title}」を削除しました`,
+                      `Deleted "${sess.title}"`,
+                    ),
+                    "info",
+                  );
+                }}
+                className="rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
+              >
+                {tr(lang, "削除", "Delete")}
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+    </GroupSheet>
+
+    <GroupSheet
+      label={tr(lang, "データ管理", "Data Management")}
+      action={
+        <button
+          type="button"
+          onClick={() => void handleVacuum()}
+          disabled={vacuuming}
+          className={secondaryBtnCls}
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          {vacuuming
+            ? tr(lang, "最適化中...", "Vacuuming...")
+            : tr(lang, "DB 最適化", "Vacuum DB")}
+        </button>
+      }
+    >
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <div>
+          <p className="text-xs font-medium">
+            {tr(lang, "会話を JSON からインポート", "Import Chat from JSON")}
+          </p>
+          <p
+            className="mt-0.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {tr(
+              lang,
+              "書き出した会話ファイルを復元します",
+              "Restore a previously exported session JSON file",
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => importInputRef.current?.click()}
+          className={secondaryBtnCls}
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <Upload className="h-3.5 w-3.5" />
+          {tr(lang, "JSON を選択", "Select JSON")}
+        </button>
+      </div>
+      {dbStats && (
+        <div
+          className="grid grid-cols-4 divide-x py-3 text-center"
+          style={hairline}
+        >
+          <div>
+            <p
+              className="text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(lang, "会話数", "Sessions")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-medium">
+              {dbStats.sessionCount}
+            </p>
+          </div>
+          <div style={hairline}>
+            <p
+              className="text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(lang, "メッセージ", "Messages")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-medium">
+              {dbStats.messageCount}
+            </p>
+          </div>
+          <div style={hairline}>
+            <p
+              className="text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(lang, "RAG チャンク", "RAG Chunks")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-medium">
+              {dbStats.ragChunkCount}
+            </p>
+          </div>
+          <div style={hairline}>
+            <p
+              className="text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(lang, "DB サイズ", "DB Size")}
+            </p>
+            <p className="mt-0.5 font-mono text-sm font-medium">
+              {Math.max(1, Math.round(dbStats.dbSizeBytes / 1024))} KB
+            </p>
+          </div>
+        </div>
+      )}
+    </GroupSheet>
+  </>
+  );
+}

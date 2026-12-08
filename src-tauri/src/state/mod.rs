@@ -1,0 +1,224 @@
+mod compaction;
+mod config_ops;
+mod sessions;
+#[cfg(test)]
+mod tests;
+mod turns;
+
+pub use compaction::CompactionPreparation;
+pub use sessions::resolve_session_view;
+pub use turns::{append_agent_mode_prompt, TurnPreparation};
+
+use crate::config::{AppConfig, FileCheckpoint, Session};
+use crate::db::Database;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{oneshot, Mutex};
+
+/// 1メッセージ本文の最大バイト数（巨大入力による OOM / UI フリーズ DoS 防止: 2 MiB）
+const MAX_MESSAGE_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+/// JSON インポート時の最大ノード数（OOM DoS 防止）
+const MAX_IMPORT_NODES: usize = 5_000;
+/// JSON インポート時の 1 メッセージあたり最大文字数
+const MAX_IMPORT_MESSAGE_CHARS: usize = 512 * 1024;
+
+/// 全 Tauri コマンド間で共有する非同期状態型
+pub type SharedState = Arc<Mutex<AppState>>;
+
+/// アプリ全体の共有状態（SQLite 永続化＋ツリー会話＋ローカル RAG 統合）
+pub struct AppState {
+    pub config: AppConfig,
+    pub current_session_id: String,
+    sessions: HashMap<String, Session>,
+    session_order: Vec<String>,
+    abort_senders: HashMap<String, (String, oneshot::Sender<()>)>,
+    active_stream_ids: HashMap<String, String>,
+    compare_abort_senders: Vec<oneshot::Sender<()>>,
+    pub detected_server_ctx: Option<u32>,
+    pub http_client: reqwest::Client,
+    checkpoints: HashMap<String, FileCheckpoint>,
+    compacting_sessions: HashSet<String>,
+    db: Option<Database>,
+    db_path: Option<PathBuf>,
+}
+
+/// リダイレクト禁止 ＋ ループバック (127.0.0.1 / localhost / ::1) プロキシバイパス付き HTTP クライアントを構築する
+///
+/// VPN / Clash / 企業プロキシ等で `HTTP_PROXY` / `HTTPS_PROXY` が設定されていても、
+/// ローカル `llama-server` (:1235 / :1236) や LM Studio / Ollama への直結が絶対に阻害されないようにする。
+pub fn build_app_http_client() -> reqwest::Client {
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy();
+
+    let env_http = std::env::var("HTTP_PROXY")
+        .or_else(|_| std::env::var("http_proxy"))
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let env_https = std::env::var("HTTPS_PROXY")
+        .or_else(|_| std::env::var("https_proxy"))
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+
+    if env_http.is_some() || env_https.is_some() {
+        builder = builder.proxy(reqwest::Proxy::custom(move |url| {
+            let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+            if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]") {
+                return None;
+            }
+            match url.scheme() {
+                "https" => env_https.clone().or_else(|| env_http.clone()),
+                "http" => env_http.clone(),
+                _ => None,
+            }
+        }));
+    }
+
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self::build(None, None)
+    }
+
+    /// SQLite DB を開き、旧 `state.json` があれば自動マイグレーションして初期化する
+    pub fn with_sqlite(db_path: PathBuf, legacy_json_path: Option<PathBuf>) -> Self {
+        let mut db = match Database::open(&db_path) {
+            Ok(d) => Some(d),
+            Err(err) => {
+                eprintln!("[llm-desktop] SQLite open failed, using memory: {}", err);
+                None
+            }
+        };
+
+        if let (Some(ref mut database), Some(ref legacy)) = (&mut db, &legacy_json_path) {
+            if let Err(err) = database.migrate_from_legacy_json(legacy) {
+                eprintln!("[llm-desktop] legacy json migration warning: {}", err);
+            }
+        }
+
+        Self::build(db, Some(db_path))
+    }
+
+    #[cfg(test)]
+    pub fn with_in_memory_db() -> Self {
+        let db = Database::open_in_memory().expect("in-memory sqlite");
+        Self::build(Some(db), None)
+    }
+
+    fn build(db: Option<Database>, db_path: Option<PathBuf>) -> Self {
+        let http_client = build_app_http_client();
+
+        if let Some(database) = db {
+            let config = database.load_config().unwrap_or_default();
+            let saved_current = database.load_current_session_id();
+            let (loaded_sessions, loaded_order) =
+                database.load_all_sessions().unwrap_or_default();
+
+            let mut sessions = HashMap::new();
+            for s in loaded_sessions {
+                let resolved = resolve_session_view(&s);
+                sessions.insert(resolved.id.clone(), resolved);
+            }
+
+            let mut state = Self {
+                config,
+                current_session_id: saved_current.unwrap_or_default(),
+                sessions,
+                session_order: loaded_order,
+                abort_senders: HashMap::new(),
+                active_stream_ids: HashMap::new(),
+                compare_abort_senders: Vec::new(),
+                detected_server_ctx: None,
+                http_client,
+                checkpoints: HashMap::new(),
+                compacting_sessions: HashSet::new(),
+                db: Some(database),
+                db_path,
+            };
+
+            let current_valid_active = state
+                .sessions
+                .get(&state.current_session_id)
+                .map(|s| !s.archived)
+                .unwrap_or(false);
+            if !current_valid_active {
+                if let Some(first_active) = state
+                    .session_order
+                    .iter()
+                    .find(|id| state.sessions.get(*id).map(|s| !s.archived).unwrap_or(false))
+                    .cloned()
+                {
+                    state.current_session_id = first_active;
+                } else {
+                    let initial = state.create_session();
+                    state.current_session_id = initial.id;
+                    state.persist_config();
+                }
+            }
+            return state;
+        }
+
+        let mut state = Self {
+            config: AppConfig::default(),
+            current_session_id: String::new(),
+            sessions: HashMap::new(),
+            session_order: Vec::new(),
+            abort_senders: HashMap::new(),
+            active_stream_ids: HashMap::new(),
+            compare_abort_senders: Vec::new(),
+            detected_server_ctx: None,
+            http_client,
+            checkpoints: HashMap::new(),
+            compacting_sessions: HashSet::new(),
+            db: None,
+            db_path: None,
+        };
+        let initial = state.create_session();
+        state.current_session_id = initial.id;
+        state
+    }
+
+    pub fn persist_config(&self) {
+        if let Some(ref db) = self.db {
+            if let Err(err) = db.save_config(&self.config) {
+                eprintln!("[llm-desktop] save_config error: {}", err);
+            }
+            let is_current_temp = self
+                .sessions
+                .get(&self.current_session_id)
+                .map(|s| s.temporary)
+                .unwrap_or(false);
+            if !is_current_temp {
+                if let Err(err) = db.save_current_session_id(&self.current_session_id) {
+                    eprintln!("[llm-desktop] save_current_session_id error: {}", err);
+                }
+            }
+        }
+    }
+
+    pub fn persist_session(&mut self, session_id: &str) {
+        let Some(session) = self.sessions.get(session_id).cloned() else {
+            return;
+        };
+        // 一時チャット（ChatGPT Temporary Chat 相当）は SQLite へ一切書き込まない
+        if session.temporary {
+            return;
+        }
+        if let Some(ref mut db) = self.db {
+            if let Err(err) = db.upsert_session(&session) {
+                eprintln!("[llm-desktop] upsert_session error: {}", err);
+            }
+            let _ = db.save_current_session_id(&self.current_session_id);
+        }
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}

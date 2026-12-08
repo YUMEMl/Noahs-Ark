@@ -27,6 +27,9 @@ import type {
   RagSourceHit,
   RagSourceSummary,
   RouterTestResult,
+  RuntimeBackend,
+  RuntimeInstallResult,
+  RuntimeReleaseInfo,
   ServerLaunchConfig,
   ServerStatus,
   Session,
@@ -222,6 +225,10 @@ export const tauriApi = {
   }) => invoke<string>("download_hub_model", params),
   cancelHubDownload: (id: string) =>
     invoke<boolean>("cancel_hub_download", { id }),
+  checkLlamaRuntimeRelease: (backend: RuntimeBackend) =>
+    invoke<RuntimeReleaseInfo>("check_llama_runtime_release", { backend }),
+  installLlamaRuntime: (backend: RuntimeBackend) =>
+    invoke<RuntimeInstallResult>("install_llama_runtime", { backend }),
   updateMcpServers: (servers: McpServerConfig[]) =>
     invoke<AppConfig>("update_mcp_servers", { servers }),
   mcpListTools: (serverId: string) =>

@@ -14,8 +14,9 @@ Connect seamlessly to **`llama-server` (llama.cpp)**, **LM Studio**, **Ollama**,
   - Pure neutral dark palette (`Dark` / `Midnight` / `Light`), seamless 44px frameless titlebar, unified `240px` sidebar & 8-page instant-auto-save Settings, zero native `<select>` elements (custom `SelectMenu` & floating popovers), left-aligned unified model/profile switcher with a right-side context & VRAM ring card, rounded Markdown tables, and zero-dependency XSS-safe syntax highlighting.
 - **Native 256K Context & Hybrid GGUF VRAM Calculator**:
   - Pure-Rust GGUF v2/v3 header parser (local files or bounded remote HTTP `Range` requests) accurately calculates KV cache for hybrid SSM/Attention architectures (`qwen35` 8 active full-attention layers vs 32 total blocks) with `32K / 64K / 128K / 256K` 1-click presets across Settings, Inspector, Model Hub, and `start-3tier.ps1`.
-- **Built-in Model Hub + Dual-Process 3-Tier Lifecycle**:
-  - Resumable streaming downloads from Hugging Face / GitHub Releases with SHA-256 verification, strict HTTPS host allowlist, and environment `HTTPS_PROXY`/`HTTP_PROXY` support.
+- **Built-in Model & Runtime Hub + Dual-Process 3-Tier Lifecycle**:
+  - **1-Click Official `llama-server.exe` Installer**: Downloads, SHA-256 checks, and securely extracts official `ggml-org/llama.cpp` Windows x64 binaries (NVIDIA CUDA 12 with matching `cudart` DLLs, Vulkan, or CPU) directly inside **Settings → Local Models → Runtime** with Zip Slip / Zip Bomb protection.
+  - Resumable `.gguf` streaming downloads from Hugging Face / GitHub Releases with SHA-256 verification, strict HTTPS host allowlist, and environment `HTTPS_PROXY`/`HTTP_PROXY` support.
   - Auto-start your Main LLM (`:1235`) and optional 126M Intent Router (`:1236`) on launch — and guarantee VRAM cleanup on exit, crash, or force-kill via Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`).
   - Supports `llama-server` official Router Mode (`--models-dir`/`--models-max`/`--models-preset`), Vision (`mmproj`), CPU-only Router mode (`0 MiB` VRAM), and copy-ready **Claude Code `/v1/messages`** bridge snippets.
 - **Seamless Local ⇄ Cloud API Switching**:
@@ -28,7 +29,7 @@ Connect seamlessly to **`llama-server` (llama.cpp)**, **LM Studio**, **Ollama**,
 - **Noah's Ark Companion Suite (`companion/`)**:
   - `noahs-ark-gateway` (126M intent-routing Local⇄Cloud OpenAI/Anthropic proxy on `:1240`), `noahs-ark-fit` (GGUF VRAM & SSE benchmark CLI), `noahs-ark-cli` (pipe-friendly read-only SQLite CLI), `noahs-ark-voice` (offline Whisper/VOICEVOX sidecar on `:1242`), and `web-clipper` (Manifest V3 Chrome/Edge extension).
 - **Defense-in-Depth Security**:
-  - Windows DPAPI encrypted API keys & MCP env secrets, masked IPC sentinels, loopback-only `llama-server` CORS, fail-closed `AutoReview`, NTFS junction/symlink escape prevention, strict CSP (`default-src 'self'`, zero external CDN/telemetry calls), and loopback proxy bypass. See [SECURITY.md](SECURITY.md).
+  - Windows DPAPI encrypted API keys & MCP env secrets, masked IPC sentinels, loopback-only `llama-server` CORS, fail-closed `AutoReview`, NTFS junction/symlink escape prevention, strict CSP (`default-src 'self'`, zero external CDN/telemetry calls), and loopback proxy bypass. See [SECURITY.md](SECURITY.md) and [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ---
 
@@ -144,7 +145,7 @@ Outputs:
 |  Noah's Ark (Tauri 2 Native Window · React 19 · Zustand · EN/JA)     |
 |  - 44px Titlebar · Obsidian UI · Tree Chat · Model Hub · Quick Ask   |
 +----------------------------------+-----------------------------------+
-                                   | Tauri IPC (75 commands, redacted)
+                                   | Tauri IPC (78 commands, redacted)
 +----------------------------------v-----------------------------------+
 |  Rust Core (tokio · rusqlite WAL · proxy-aware loopback-direct HTTP) |
 |  - ServerManager (Main + Router dual spawn + Win32 Job Object)       |

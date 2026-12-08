@@ -1,6 +1,6 @@
-# Contributing to LLM Desktop
+# Contributing to Noah's Ark
 
-Thank you for your interest in contributing to LLM Desktop.
+Thank you for your interest in contributing to Noah's Ark.
 
 ## Prerequisites
 
@@ -22,7 +22,10 @@ Before opening a Pull Request, ensure every gate passes cleanly:
 ```powershell
 bun test
 bun run build
-cd src-tauri
+Set-Location src-tauri
+cargo test --no-fail-fast
+cargo clippy --all-targets -- -D warnings
+Set-Location ..\companion
 cargo test --no-fail-fast
 cargo clippy --all-targets -- -D warnings
 ```

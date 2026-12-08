@@ -1,0 +1,603 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { resolveLanguage, tr } from "../../lib/i18n";
+import { useChatStore } from "../../store/chatStore";
+import type { ModelParams, ReasoningEffort } from "../../types/llm";
+import { SelectMenu } from "../ui/SelectMenu";
+import {
+  DEFAULT_MODEL_PARAMS,
+  GroupSheet,
+  HAIRLINE_STYLE as hairline,
+  INPUT_CLS as inputCls,
+  INPUT_STYLE as inputStyle,
+  parseOptFloat,
+  parseOptInt,
+  SECONDARY_BTN_CLS as secondaryBtnCls,
+  type SettingsTabProps,
+} from "./shared";
+
+export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
+  const config = useChatStore((s) => s.config);
+  const currentSession = useChatStore((s) => s.currentSession);
+  const updateParams = useChatStore((s) => s.updateParams);
+  const setSystemPrompt = useChatStore((s) => s.setSystemPrompt);
+  const updatePromptPresets = useChatStore((s) => s.updatePromptPresets);
+  const updateParamPresets = useChatStore((s) => s.updateParamPresets);
+
+  const activeParams =
+    currentSession?.params ?? config?.defaultParams ?? DEFAULT_MODEL_PARAMS;
+
+  const [systemPromptDraft, setSystemPromptDraft] = useState(
+    config?.systemPrompt ?? "",
+  );
+  const [newPresetName, setNewPresetName] = useState("");
+  const [newParamPresetName, setNewParamPresetName] = useState("");
+  const [showAdvancedSamplers, setShowAdvancedSamplers] = useState(false);
+  const [tempDraft, setTempDraft] = useState(activeParams.temperature);
+  const [topPDraft, setTopPDraft] = useState(activeParams.topP);
+  const [stopDraft, setStopDraft] = useState(
+    (activeParams.stop ?? []).join("\n"),
+  );
+  const [grammarDraft, setGrammarDraft] = useState(activeParams.grammar ?? "");
+
+  useEffect(() => {
+    if (!config) return;
+    setSystemPromptDraft(config.systemPrompt);
+  }, [config]);
+
+  useEffect(() => {
+    setTempDraft(activeParams.temperature);
+    setTopPDraft(activeParams.topP);
+    setStopDraft((activeParams.stop ?? []).join("\n"));
+    setGrammarDraft(activeParams.grammar ?? "");
+  }, [activeParams]);
+
+  if (!config) return null;
+  const lang = resolveLanguage(config.ui.language);
+
+  const patchParams = async (patch: Partial<ModelParams>) => {
+    await updateParams({ ...activeParams, ...patch });
+    onSavedPulse();
+  };
+
+  const handleAddParamPreset = async () => {
+    const name = newParamPresetName.trim();
+    if (!name) return;
+    const p = activeParams;
+    await updateParamPresets([
+      ...(config.paramPresets ?? []),
+      {
+        id: `pp-${Date.now()}`,
+        name,
+        description: `T:${p.temperature.toFixed(2)} · P:${p.topP.toFixed(2)}${p.dryMultiplier ? ` · DRY:${p.dryMultiplier}` : ""}`,
+        params: p,
+      },
+    ]);
+    setNewParamPresetName("");
+    onSavedPulse();
+  };
+
+  const handleAddPromptPreset = async () => {
+    const name = newPresetName.trim();
+    const content = systemPromptDraft.trim();
+    if (!name || !content) return;
+    await updatePromptPresets([
+      ...config.promptPresets,
+      { id: `custom-${Date.now()}`, name, content },
+    ]);
+    setNewPresetName("");
+    onSavedPulse();
+  };
+
+  return (
+  <>
+    <GroupSheet
+      label={tr(lang, "プリセット", "Presets")}
+      action={
+        <button
+          type="button"
+          onClick={() => {
+            void updateParams(DEFAULT_MODEL_PARAMS);
+            onSavedPulse();
+          }}
+          className={secondaryBtnCls}
+          style={{
+            borderColor: "var(--border-subtle)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <RotateCcw className="h-3 w-3" />
+          {tr(lang, "初期値", "Defaults")}
+        </button>
+      }
+    >
+      <div className="space-y-3 p-3.5">
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {(config.paramPresets ?? []).map((pp) => {
+            const isBuiltIn = pp.id.startsWith("preset-");
+            const isActive =
+              Math.abs(
+                pp.params.temperature - activeParams.temperature,
+              ) < 0.005 &&
+              Math.abs(pp.params.topP - activeParams.topP) < 0.005 &&
+              (pp.params.dryMultiplier ?? null) ===
+                (activeParams.dryMultiplier ?? null);
+            return (
+              <div
+                key={pp.id}
+                className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
+                style={{
+                  backgroundColor: isActive
+                    ? "var(--nav-active-bg)"
+                    : "transparent",
+                  borderColor: isActive
+                    ? "var(--accent-border)"
+                    : "var(--border-subtle)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    void updateParams(pp.params);
+                    onSavedPulse();
+                  }}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-xs font-medium">
+                      {pp.name}
+                    </p>
+                    {isActive && (
+                      <Check
+                        className="h-3 w-3 shrink-0"
+                        style={{ color: "var(--accent)" }}
+                      />
+                    )}
+                  </div>
+                  <p
+                    className="mt-0.5 line-clamp-1 text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {pp.description}
+                  </p>
+                </button>
+                {!isBuiltIn && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateParamPresets(
+                        (config.paramPresets ?? []).filter(
+                          (x) => x.id !== pp.id,
+                        ),
+                      )
+                    }
+                    className="rounded p-1 hover:text-rose-400"
+                    style={{ color: "var(--text-muted)" }}
+                    aria-label={tr(
+                      lang,
+                      `${pp.name} を削除`,
+                      `Delete ${pp.name}`,
+                    )}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newParamPresetName}
+            onChange={(e) => setNewParamPresetName(e.target.value)}
+            placeholder={tr(
+              lang,
+              "現在の設定を新規プリセット名で保存...",
+              "Save current settings as a new preset...",
+            )}
+            className={`${inputCls} flex-1`}
+            style={inputStyle}
+          />
+          <button
+            type="button"
+            onClick={() => void handleAddParamPreset()}
+            disabled={!newParamPresetName.trim()}
+            className={secondaryBtnCls}
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {tr(lang, "追加", "Add")}
+          </button>
+        </div>
+      </div>
+    </GroupSheet>
+
+    <GroupSheet label={tr(lang, "サンプリング", "Sampling")}>
+      <div className="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="font-medium">Temperature</span>
+            <span className="font-mono text-[11px]">
+              {tempDraft.toFixed(2)}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={2}
+            step={0.01}
+            value={tempDraft}
+            onChange={(e) => setTempDraft(Number(e.target.value))}
+            onMouseUp={() =>
+              void patchParams({ temperature: tempDraft })
+            }
+            onKeyUp={() =>
+              void patchParams({ temperature: tempDraft })
+            }
+            className="w-full"
+          />
+        </div>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="font-medium">Top-P</span>
+            <span className="font-mono text-[11px]">
+              {topPDraft.toFixed(2)}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.01}
+            max={1}
+            step={0.01}
+            value={topPDraft}
+            onChange={(e) => setTopPDraft(Number(e.target.value))}
+            onMouseUp={() => void patchParams({ topP: topPDraft })}
+            onKeyUp={() => void patchParams({ topP: topPDraft })}
+            className="w-full"
+          />
+        </div>
+      </div>
+
+      <div
+        className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3"
+        style={hairline}
+      >
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Max Tokens
+          </label>
+          <input
+            type="number"
+            min={1}
+            defaultValue={activeParams.maxTokens ?? ""}
+            key={`mt-${activeParams.maxTokens ?? "auto"}`}
+            onBlur={(e) => {
+              const v = parseOptInt(e.target.value);
+              void patchParams({
+                maxTokens: v && v > 0 ? v : null,
+              });
+            }}
+            placeholder={tr(lang, "自動", "Auto")}
+            className={`${inputCls} font-mono`}
+            style={inputStyle}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Reasoning Effort
+          </label>
+          <SelectMenu
+            value={activeParams.reasoningEffort ?? ""}
+            onChange={(v) => {
+              void patchParams({
+                reasoningEffort:
+                  v === "low" || v === "medium" || v === "high"
+                    ? (v as ReasoningEffort)
+                    : null,
+              });
+            }}
+            className="w-full"
+            options={[
+              { value: "", label: tr(lang, "自動", "Auto") },
+              { value: "low", label: "low" },
+              { value: "medium", label: "medium" },
+              { value: "high", label: "high" },
+            ]}
+            ariaLabel="Reasoning effort"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Context Limit
+          </label>
+          <input
+            type="number"
+            min={512}
+            step={1024}
+            defaultValue={activeParams.contextLimit ?? ""}
+            key={`ctx-${activeParams.contextLimit ?? "auto"}`}
+            onBlur={(e) => {
+              const v = parseOptInt(e.target.value);
+              void patchParams({
+                contextLimit: v && v >= 512 ? v : null,
+              });
+            }}
+            placeholder={tr(lang, "自動", "Auto")}
+            className={`${inputCls} font-mono`}
+            style={inputStyle}
+          />
+        </div>
+      </div>
+
+      <div className="p-4" style={hairline}>
+        <button
+          type="button"
+          onClick={() => setShowAdvancedSamplers((v) => !v)}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <span className="text-xs font-medium">
+            {tr(
+              lang,
+              "詳細サンプラー（Top-K / Min-P / DRY / Mirostat / XTC / GBNF）",
+              "Advanced Samplers (Top-K / Min-P / DRY / Mirostat / XTC / GBNF)",
+            )}
+          </span>
+          {showAdvancedSamplers ? (
+            <ChevronDown
+              className="h-4 w-4"
+              style={{ color: "var(--text-muted)" }}
+            />
+          ) : (
+            <ChevronRight
+              className="h-4 w-4"
+              style={{ color: "var(--text-muted)" }}
+            />
+          )}
+        </button>
+        <div
+          className="accordion-grid"
+          data-open={showAdvancedSamplers}
+        >
+          <div className="accordion-inner">
+            <div className="mt-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {(
+                  [
+                    {
+                      label: "Top-K",
+                      field: "topK",
+                      ph: "40",
+                      isInt: true,
+                    },
+                    {
+                      label: "Min-P",
+                      field: "minP",
+                      ph: "0.05",
+                      isInt: false,
+                    },
+                    {
+                      label: "Repeat Pen.",
+                      field: "repeatPenalty",
+                      ph: "1.06",
+                      isInt: false,
+                    },
+                    {
+                      label: "DRY Mult.",
+                      field: "dryMultiplier",
+                      ph: "0.8",
+                      isInt: false,
+                    },
+                    {
+                      label: "Presence",
+                      field: "presencePenalty",
+                      ph: "0.0",
+                      isInt: false,
+                    },
+                    {
+                      label: "Frequency",
+                      field: "frequencyPenalty",
+                      ph: "0.0",
+                      isInt: false,
+                    },
+                    {
+                      label: "XTC Prob.",
+                      field: "xtcProbability",
+                      ph: "0.0",
+                      isInt: false,
+                    },
+                    {
+                      label: "Seed",
+                      field: "seed",
+                      ph: tr(lang, "自動", "Auto"),
+                      isInt: true,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <div key={item.field}>
+                    <label className="mb-1 block text-[11px] font-medium">
+                      {item.label}
+                    </label>
+                    <input
+                      type="number"
+                      step={item.isInt ? 1 : 0.05}
+                      defaultValue={activeParams[item.field] ?? ""}
+                      key={`${item.field}-${activeParams[item.field] ?? "empty"}`}
+                      onBlur={(e) => {
+                        const val = item.isInt
+                          ? parseOptInt(e.target.value)
+                          : parseOptFloat(e.target.value);
+                        void patchParams({ [item.field]: val });
+                      }}
+                      placeholder={item.ph}
+                      className={`${inputCls} font-mono`}
+                      style={inputStyle}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium">
+                    {tr(
+                      lang,
+                      "Stop Sequences (1行1件)",
+                      "Stop Sequences (one per line)",
+                    )}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={stopDraft}
+                    onChange={(e) => setStopDraft(e.target.value)}
+                    onBlur={() =>
+                      void patchParams({
+                        stop: stopDraft
+                          .split(/\r?\n/)
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                          .slice(0, 16),
+                      })
+                    }
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium">
+                    GBNF Grammar
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={grammarDraft}
+                    onChange={(e) => setGrammarDraft(e.target.value)}
+                    onBlur={() =>
+                      void patchParams({
+                        grammar: grammarDraft.trim()
+                          ? grammarDraft
+                          : null,
+                      })
+                    }
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </GroupSheet>
+
+    <GroupSheet label={tr(lang, "システムプロンプト", "System Prompt")}>
+      <div className="space-y-3 p-4">
+        <textarea
+          rows={4}
+          value={systemPromptDraft}
+          onChange={(e) => setSystemPromptDraft(e.target.value)}
+          onBlur={() => {
+            if (systemPromptDraft !== config.systemPrompt) {
+              void setSystemPrompt(systemPromptDraft);
+              onSavedPulse();
+            }
+          }}
+          className={inputCls}
+          style={inputStyle}
+        />
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newPresetName}
+            onChange={(e) => setNewPresetName(e.target.value)}
+            placeholder={tr(
+              lang,
+              "テンプレート名で保存...",
+              "Save as template name...",
+            )}
+            className={`${inputCls} flex-1`}
+            style={inputStyle}
+          />
+          <button
+            type="button"
+            onClick={() => void handleAddPromptPreset()}
+            disabled={
+              !newPresetName.trim() || !systemPromptDraft.trim()
+            }
+            className={secondaryBtnCls}
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {tr(lang, "追加", "Add")}
+          </button>
+        </div>
+      </div>
+      {config.promptPresets.map((preset) => {
+        const active =
+          config.systemPrompt.trim() === preset.content.trim();
+        return (
+          <div
+            key={preset.id}
+            className="flex items-center justify-between gap-2 px-3 py-2"
+            style={hairline}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setSystemPromptDraft(preset.content);
+                void setSystemPrompt(preset.content);
+                onSavedPulse();
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+            >
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: active
+                    ? "var(--accent)"
+                    : "transparent",
+                }}
+              />
+              <div className="min-w-0 flex-1">
+                <span className="text-xs font-medium">
+                  {preset.name}
+                </span>
+                <p
+                  className="truncate text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {preset.content}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void updatePromptPresets(
+                  config.promptPresets.filter(
+                    (p) => p.id !== preset.id,
+                  ),
+                )
+              }
+              className="rounded p-1.5 hover:text-rose-400"
+              style={{ color: "var(--text-muted)" }}
+              aria-label={tr(
+                lang,
+                `${preset.name} を削除`,
+                `Delete ${preset.name}`,
+              )}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </GroupSheet>
+  </>
+  );
+}

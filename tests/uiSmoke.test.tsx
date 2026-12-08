@@ -262,6 +262,10 @@ describe("UI component render smoke & design-system invariants", () => {
           expect(html).toContain("256K");
           expect(html).toContain("128K");
         }
+        if (entry.id === "runtime") {
+          expect(html).toContain("llama-server.exe");
+          expect(html).toContain("Vulkan");
+        }
       }
     }
   });

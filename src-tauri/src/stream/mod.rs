@@ -1,0 +1,971 @@
+mod compare;
+mod discovery;
+mod filters;
+mod payload;
+mod sse;
+#[cfg(test)]
+mod tests;
+
+pub use compare::stream_compare_slot;
+pub use discovery::{discover_local_servers, fetch_models, probe_server_props_ctx, test_connection};
+pub use filters::{
+    strip_raw_tool_call_tags, strip_think_blocks_for_history, ProgressTracker,
+    MIN_PROGRESS_REASONING_CHARS,
+};
+pub use payload::should_fallback_without_tools;
+pub use sse::{SseDelta, SseLineParser, StreamOutcome};
+
+use filters::ToolCallStreamFilter;
+use payload::{apply_model_params_to_payload, build_openai_message};
+use sse::{build_metrics, truncate_chars, MAX_ERROR_BODY_CHARS};
+use crate::config::{
+    ChatMessage, FileCheckpoint, ModelParams, PermissionLevel, StreamEvent, ToolCallRecord,
+};
+#[cfg(test)]
+use crate::config::ImageAttachment;
+use crate::shell::{
+    classify_command_risk_with_extra, CommandApprovalRequest, CommandRisk, SharedCommandApprovals,
+    COMMAND_APPROVAL_EVENT_NAME,
+};
+use crate::tools::{
+    build_openai_tool_schemas, dispatch_agent_tool_detailed_with_approval,
+    format_web_results_for_prompt, parse_update_plan_args, search_web_ddg, summarize_tool_activity,
+};
+use futures::StreamExt;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Instant;
+use tauri::{Emitter, Manager};
+use tokio::sync::oneshot;
+
+const MAX_AGENT_STEPS: usize = 8;
+
+/// フロントエンドが購読するイベント名
+pub const STREAM_EVENT_NAME: &str = "llm:stream";
+pub const COMPARE_STREAM_EVENT_NAME: &str = "llm:compare-stream";
+
+/// 通常チャット＋エージェント Tool Calling ループ＋オプトイン Web 検索対応 SSE ストリーミング
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_chat_completion(
+    app: &tauri::AppHandle,
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    last_user_query: &str,
+    params: &ModelParams,
+    effective_ctx_size: u32,
+    agent_mode: bool,
+    web_search_enabled: bool,
+    workspace_dir: &str,
+    permission_level: PermissionLevel,
+    extra_readonly_prefixes: &[String],
+    rag_source_count: usize,
+    session_id: &str,
+    message_id: &str,
+    abort_rx: oneshot::Receiver<()>,
+) -> StreamOutcome {
+    let approvals = app
+        .try_state::<SharedCommandApprovals>()
+        .map(|s| Arc::clone(s.inner()));
+    let app_for_approval = app.clone();
+    stream_chat_completion_with_sink_and_approval(
+        |ev| {
+            let _ = app.emit(STREAM_EVENT_NAME, &ev);
+        },
+        approvals,
+        move |req| {
+            let _ = app_for_approval.emit(COMMAND_APPROVAL_EVENT_NAME, &req);
+        },
+        client,
+        api_url,
+        api_key,
+        model,
+        system_prompt,
+        history,
+        last_user_query,
+        params,
+        effective_ctx_size,
+        agent_mode,
+        web_search_enabled,
+        workspace_dir,
+        permission_level,
+        extra_readonly_prefixes,
+        rag_source_count,
+        session_id,
+        message_id,
+        abort_rx,
+    )
+    .await
+}
+
+/// イベントシンク抽象化付き SSE ストリーミング本体（実 TCP 切断テストからも直接検証可能）
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_chat_completion_with_sink<F>(
+    emit_event: F,
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    last_user_query: &str,
+    params: &ModelParams,
+    effective_ctx_size: u32,
+    agent_mode: bool,
+    web_search_enabled: bool,
+    workspace_dir: &str,
+    permission_level: PermissionLevel,
+    extra_readonly_prefixes: &[String],
+    rag_source_count: usize,
+    session_id: &str,
+    message_id: &str,
+    abort_rx: oneshot::Receiver<()>,
+) -> StreamOutcome
+where
+    F: Fn(StreamEvent),
+{
+    stream_chat_completion_with_sink_and_approval(
+        emit_event,
+        None,
+        |_| {},
+        client,
+        api_url,
+        api_key,
+        model,
+        system_prompt,
+        history,
+        last_user_query,
+        params,
+        effective_ctx_size,
+        agent_mode,
+        web_search_enabled,
+        workspace_dir,
+        permission_level,
+        extra_readonly_prefixes,
+        rag_source_count,
+        session_id,
+        message_id,
+        abort_rx,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_chat_completion_with_sink_and_approval<F, A>(
+    emit_event: F,
+    approval_broker: Option<SharedCommandApprovals>,
+    emit_approval: A,
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    last_user_query: &str,
+    params: &ModelParams,
+    effective_ctx_size: u32,
+    agent_mode: bool,
+    web_search_enabled: bool,
+    workspace_dir: &str,
+    permission_level: PermissionLevel,
+    extra_readonly_prefixes: &[String],
+    rag_source_count: usize,
+    session_id: &str,
+    message_id: &str,
+    mut abort_rx: oneshot::Receiver<()>,
+) -> StreamOutcome
+where
+    F: Fn(StreamEvent),
+    A: Fn(CommandApprovalRequest),
+{
+    let started_at = Instant::now();
+    let url = crate::config::build_openai_endpoint(api_url, "chat/completions");
+    let include_local_extensions = crate::config::is_local_llm_endpoint(api_url);
+
+    let mut content_acc = String::new();
+    let mut reasoning_acc = String::new();
+    let mut tool_records: Vec<ToolCallRecord> = Vec::new();
+    let mut file_checkpoints: Vec<FileCheckpoint> = Vec::new();
+    let mut tracker = ProgressTracker::new(rag_source_count);
+    let mut ttft_ms: Option<u64> = None;
+    let mut prompt_tokens: Option<u32> = None;
+    let mut completion_tokens: Option<u32> = None;
+    let mut server_tps: Option<f64> = None;
+
+    let emit_plan = |tracker: &ProgressTracker| {
+        if let Some(progress) = tracker.snapshot() {
+            emit_event(StreamEvent::PlanUpdate {
+                session_id: session_id.to_string(),
+                message_id: message_id.to_string(),
+                progress,
+            });
+        }
+    };
+    emit_plan(&tracker);
+
+    // 非エージェントモードで Web 検索トグルが ON の場合、事前に検索して System Prompt へ注入
+    let mut effective_system = system_prompt.to_string();
+    if web_search_enabled && !agent_mode && !last_user_query.trim().is_empty() {
+        let web_step_idx = tracker.start_auto_step(
+            summarize_tool_activity(
+                "web_search",
+                &serde_json::json!({ "query": last_user_query }),
+            ),
+            "Web 検索で最新情報を収集中...".to_string(),
+        );
+        emit_plan(&tracker);
+        let search_res = tokio::select! {
+            _ = &mut abort_rx => {
+                return StreamOutcome {
+                    content: content_acc,
+                    reasoning: reasoning_acc,
+                    metrics: None,
+                    tool_calls: tool_records,
+                    file_checkpoints,
+                    task_progress: tracker.into_option(),
+                    terminal_event: StreamEvent::Aborted {
+                        session_id: session_id.to_string(),
+                        message_id: message_id.to_string(),
+                    },
+                };
+            }
+            res = search_web_ddg(client, last_user_query, 5) => res,
+        };
+        let web_ok = search_res.is_ok();
+        let record = match search_res {
+            Ok(hits) => {
+                let formatted = format_web_results_for_prompt(&hits);
+                if !formatted.is_empty() {
+                    if !effective_system.trim().is_empty() {
+                        effective_system.push_str("\n\n");
+                    }
+                    effective_system.push_str(&formatted);
+                }
+                ToolCallRecord::simple(
+                    format!("web-{}", uuid::Uuid::new_v4()),
+                    "web_search".to_string(),
+                    serde_json::json!({ "query": last_user_query }).to_string(),
+                    if hits.is_empty() {
+                        "検索結果なし".to_string()
+                    } else {
+                        hits.iter()
+                            .map(|h| format!("- {} ({})", h.title, h.url))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    },
+                    true,
+                )
+            }
+            Err(err) => ToolCallRecord::simple(
+                format!("web-{}", uuid::Uuid::new_v4()),
+                "web_search".to_string(),
+                serde_json::json!({ "query": last_user_query }).to_string(),
+                err,
+                false,
+            ),
+        };
+        tracker.finish_auto_step(web_step_idx, web_ok);
+        emit_plan(&tracker);
+        emit_event(StreamEvent::ToolActivity {
+            session_id: session_id.to_string(),
+            message_id: message_id.to_string(),
+            record: record.clone(),
+        });
+        tool_records.push(record);
+    }
+
+    // 会話メッセージ列を JSON Value として構築（マルチステップ Tool Calling で role: "tool" を追記可能にする）
+    let mut conversation: Vec<serde_json::Value> = Vec::with_capacity(history.len() + 4);
+    if !effective_system.trim().is_empty() {
+        conversation.push(
+            serde_json::to_value(build_openai_message("system", &effective_system, &[]))
+                .unwrap_or_default(),
+        );
+    }
+    for msg in history {
+        if msg.role == "assistant" {
+            let cleaned = strip_think_blocks_for_history(&msg.content);
+            conversation.push(
+                serde_json::to_value(build_openai_message(&msg.role, &cleaned, &msg.images))
+                    .unwrap_or_default(),
+            );
+        } else {
+            conversation.push(
+                serde_json::to_value(build_openai_message(&msg.role, &msg.content, &msg.images))
+                    .unwrap_or_default(),
+            );
+        }
+    }
+
+    let grammar = params
+        .grammar
+        .as_deref()
+        .map(str::trim)
+        .filter(|g| !g.is_empty());
+
+    // GBNF grammar 明示時は llama-server の grammar+tools 競合 (HTTP 400) を防ぐため tools を付与しない
+    let tools_schema = if agent_mode && grammar.is_none() {
+        build_openai_tool_schemas(
+            !workspace_dir.trim().is_empty(),
+            permission_level,
+            web_search_enabled,
+        )
+    } else {
+        Vec::new()
+    };
+
+    let mut finish_reason: Option<String> = None;
+    let mut tools_disabled_fallback = false;
+    let mut wrapup_injected = false;
+    let mut empty_tool_tag_fallback_used = false;
+    let mut failed_tool_sigs: std::collections::HashMap<(String, String), usize> =
+        std::collections::HashMap::new();
+    let mut repeated_fail_total: usize = 0;
+    let mut max_steps = if agent_mode && !tools_schema.is_empty() {
+        MAX_AGENT_STEPS
+    } else {
+        1
+    };
+
+    let mut step = 0usize;
+    while step < max_steps {
+        let allow_tools_this_step =
+            !tools_disabled_fallback && !tools_schema.is_empty() && (step + 1 < max_steps);
+        if (step > 0 || empty_tool_tag_fallback_used) && !allow_tools_this_step && !wrapup_injected
+        {
+            wrapup_injected = true;
+            conversation.push(serde_json::json!({
+                "role": "system",
+                "content": "Tool calling is now disabled for this final step. Do NOT emit `<tool_call>` tags or function JSON. Give a concise final answer directly to the user based on the results gathered so far."
+            }));
+        }
+        let mut payload = serde_json::json!({
+            "model": model,
+            "messages": conversation,
+            "stream": true,
+            "stream_options": { "include_usage": true },
+            "temperature": params.temperature,
+            "top_p": params.top_p,
+        });
+        if let Some(obj) = payload.as_object_mut() {
+            apply_model_params_to_payload(obj, params, grammar, include_local_extensions);
+            if allow_tools_this_step {
+                obj.insert("tools".to_string(), serde_json::json!(tools_schema));
+                obj.insert("tool_choice".to_string(), serde_json::json!("auto"));
+            }
+        }
+
+        let mut req = client.post(&url).json(&payload);
+        if !api_key.trim().is_empty() {
+            req = req.bearer_auth(api_key.trim());
+        }
+
+        let response = tokio::select! {
+            _ = &mut abort_rx => {
+                return StreamOutcome {
+                    content: content_acc,
+                    reasoning: reasoning_acc,
+                    metrics: None,
+                    tool_calls: tool_records,
+                    file_checkpoints,
+                    task_progress: tracker.into_option(),
+                    terminal_event: StreamEvent::Aborted {
+                        session_id: session_id.to_string(),
+                        message_id: message_id.to_string(),
+                    },
+                };
+            }
+            res = req.send() => {
+                match res {
+                    Ok(r) => r,
+                    Err(e) => {
+                        return StreamOutcome {
+                            content: content_acc,
+                            reasoning: reasoning_acc,
+                            metrics: None,
+                            tool_calls: tool_records,
+                            file_checkpoints,
+                            task_progress: tracker.into_option(),
+                            terminal_event: StreamEvent::Error {
+                                session_id: session_id.to_string(),
+                                message_id: message_id.to_string(),
+                                message: format!("Connection error: {}", e),
+                            },
+                        };
+                    }
+                }
+            }
+        };
+
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let body = truncate_chars(
+                &response.text().await.unwrap_or_default(),
+                MAX_ERROR_BODY_CHARS,
+            );
+            // llama-server (--jinja 未指定) 等で tools 送信が拒否された場合、通常応答へ自動フォールバック
+            if allow_tools_this_step
+                && step == 0
+                && !tools_disabled_fallback
+                && should_fallback_without_tools(status, &body)
+            {
+                tools_disabled_fallback = true;
+                let record = ToolCallRecord::simple(
+                    format!("fallback-{}", uuid::Uuid::new_v4()),
+                    "agent_fallback".to_string(),
+                    "{}".to_string(),
+                    format!(
+                        "サーバーが tools 呼び出しを拒否 (HTTP {}) したため、ツールなしで自動再試行します（llama-server 利用時は --jinja オプションが必要です）。",
+                        status
+                    ),
+                    false,
+                );
+                emit_event(StreamEvent::ToolActivity {
+                    session_id: session_id.to_string(),
+                    message_id: message_id.to_string(),
+                    record: record.clone(),
+                });
+                tool_records.push(record);
+                step += 1;
+                continue;
+            }
+            return StreamOutcome {
+                content: strip_raw_tool_call_tags(&content_acc),
+                reasoning: reasoning_acc,
+                metrics: None,
+                tool_calls: tool_records,
+                file_checkpoints,
+                task_progress: tracker.into_option(),
+                terminal_event: StreamEvent::Error {
+                    session_id: session_id.to_string(),
+                    message_id: message_id.to_string(),
+                    message: format!("API error ({}): {}", status, body),
+                },
+            };
+        }
+
+        let mut stream = response.bytes_stream();
+        let mut parser = SseLineParser::new();
+        let mut tool_tag_filter = ToolCallStreamFilter::new();
+        let mut received_done = false;
+        let mut step_content = String::new();
+        let mut step_reasoning_notified = false;
+        let mut step_answer_notified = false;
+        let mut pending_tools: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
+
+        loop {
+            tokio::select! {
+                _ = &mut abort_rx => {
+                    let metrics = if !content_acc.is_empty() || !reasoning_acc.is_empty() {
+                        Some(build_metrics(started_at, ttft_ms, prompt_tokens, completion_tokens, server_tps))
+                    } else {
+                        None
+                    };
+                    return StreamOutcome {
+                        content: strip_raw_tool_call_tags(&content_acc),
+                        reasoning: reasoning_acc,
+                        metrics,
+                        tool_calls: tool_records,
+                        file_checkpoints,
+                        task_progress: tracker.into_option(),
+                        terminal_event: StreamEvent::Aborted {
+                            session_id: session_id.to_string(),
+                            message_id: message_id.to_string(),
+                        },
+                    };
+                }
+                next = stream.next() => {
+                    match next {
+                        Some(Ok(bytes)) => {
+                            for delta in parser.push_bytes(&bytes) {
+                                match delta {
+                                    SseDelta::Content(text) => {
+                                        if ttft_ms.is_none() {
+                                            ttft_ms = Some(started_at.elapsed().as_millis() as u64);
+                                        }
+                                        let visible = tool_tag_filter.push(&text);
+                                        if !visible.is_empty() {
+                                            if !step_answer_notified {
+                                                step_answer_notified = true;
+                                                if tracker.start_answer_if_active().is_some() {
+                                                    emit_plan(&tracker);
+                                                }
+                                            }
+                                            step_content.push_str(&visible);
+                                            content_acc.push_str(&visible);
+                                            emit_event(StreamEvent::Chunk {
+                                                session_id: session_id.to_string(),
+                                                message_id: message_id.to_string(),
+                                                delta: visible,
+                                            });
+                                        }
+                                    }
+                                    SseDelta::Reasoning(text) => {
+                                        if ttft_ms.is_none() {
+                                            ttft_ms = Some(started_at.elapsed().as_millis() as u64);
+                                        }
+                                        reasoning_acc.push_str(&text);
+                                        // 本格推論（300文字以上）のみ進捗カードへ推論フェーズを表示（単純 1 問 1 答の短思考では出さない）
+                                        if !step_reasoning_notified
+                                            && reasoning_acc.chars().count() >= MIN_PROGRESS_REASONING_CHARS
+                                        {
+                                            step_reasoning_notified = true;
+                                            if tracker.start_auto_step(
+                                                "推論・方針を整理".to_string(),
+                                                "思考プロセスを推論中...".to_string(),
+                                            ).is_some() {
+                                                emit_plan(&tracker);
+                                            }
+                                        }
+                                        emit_event(StreamEvent::Reasoning {
+                                            session_id: session_id.to_string(),
+                                            message_id: message_id.to_string(),
+                                            delta: text,
+                                        });
+                                    }
+                                    SseDelta::ToolCallChunk { index, id, name, arguments_delta } => {
+                                        if pending_tools.len() < 16 || pending_tools.contains_key(&index) {
+                                            let entry = pending_tools.entry(index).or_insert_with(|| {
+                                                (format!("call_{}", index), String::new(), String::new())
+                                            });
+                                            if let Some(i) = id { if !i.is_empty() { entry.0 = i; } }
+                                            if let Some(n) = name { entry.1.push_str(&n); }
+                                            if let Some(a) = arguments_delta {
+                                                if entry.2.len() + a.len() <= 64 * 1024 {
+                                                    entry.2.push_str(&a);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    SseDelta::FinishReason(reason) => {
+                                        finish_reason = Some(reason);
+                                    }
+                                    SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps } => {
+                                        if pt.is_some() { prompt_tokens = pt; }
+                                        if ct.is_some() { completion_tokens = ct; }
+                                        if tps.is_some() { server_tps = tps; }
+                                    }
+                                    SseDelta::Done => {
+                                        received_done = true;
+                                    }
+                                }
+                            }
+                            if received_done {
+                                break;
+                            }
+                        }
+                        Some(Err(e)) => {
+                            return StreamOutcome {
+                                content: content_acc,
+                                reasoning: reasoning_acc,
+                                metrics: None,
+                                tool_calls: tool_records,
+                                file_checkpoints,
+                                task_progress: tracker.into_option(),
+                                terminal_event: StreamEvent::Error {
+                                    session_id: session_id.to_string(),
+                                    message_id: message_id.to_string(),
+                                    message: format!("Stream read error: {}", e),
+                                },
+                            };
+                        }
+                        None => {
+                            for delta in parser.finish() {
+                                match delta {
+                                    SseDelta::Content(text) => {
+                                        if ttft_ms.is_none() {
+                                            ttft_ms = Some(started_at.elapsed().as_millis() as u64);
+                                        }
+                                        let visible = tool_tag_filter.push(&text);
+                                        if !visible.is_empty() {
+                                            step_content.push_str(&visible);
+                                            content_acc.push_str(&visible);
+                                            emit_event(StreamEvent::Chunk {
+                                                session_id: session_id.to_string(),
+                                                message_id: message_id.to_string(),
+                                                delta: visible,
+                                            });
+                                        }
+                                    }
+                                    SseDelta::Reasoning(text) => {
+                                        if ttft_ms.is_none() {
+                                            ttft_ms = Some(started_at.elapsed().as_millis() as u64);
+                                        }
+                                        reasoning_acc.push_str(&text);
+                                        emit_event(StreamEvent::Reasoning {
+                                            session_id: session_id.to_string(),
+                                            message_id: message_id.to_string(),
+                                            delta: text,
+                                        });
+                                    }
+                                    SseDelta::ToolCallChunk { index, id, name, arguments_delta } => {
+                                        if pending_tools.len() < 16 || pending_tools.contains_key(&index) {
+                                            let entry = pending_tools.entry(index).or_insert_with(|| {
+                                                (format!("call_{}", index), String::new(), String::new())
+                                            });
+                                            if let Some(i) = id { if !i.is_empty() { entry.0 = i; } }
+                                            if let Some(n) = name { entry.1.push_str(&n); }
+                                            if let Some(a) = arguments_delta {
+                                                if entry.2.len() + a.len() <= 64 * 1024 {
+                                                    entry.2.push_str(&a);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    SseDelta::FinishReason(reason) => {
+                                        finish_reason = Some(reason);
+                                    }
+                                    SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps } => {
+                                        if pt.is_some() { prompt_tokens = pt; }
+                                        if ct.is_some() { completion_tokens = ct; }
+                                        if tps.is_some() { server_tps = tps; }
+                                    }
+                                    SseDelta::Done => {
+                                        received_done = true;
+                                    }
+                                }
+                            }
+                            // サーバー突然死（`[DONE]` も `finish_reason` も `tool_calls` も届かずソケットが閉じた場合）を検知し、
+                            // 途中までの受信テキストを保持したまま確実に Error イベントへ遷移させる
+                            if !received_done && finish_reason.is_none() && pending_tools.is_empty() {
+                                return StreamOutcome {
+                                    content: content_acc,
+                                    reasoning: reasoning_acc,
+                                    metrics: None,
+                                    tool_calls: tool_records,
+                                    file_checkpoints,
+                                    task_progress: tracker.into_option(),
+                                    terminal_event: StreamEvent::Error {
+                                        session_id: session_id.to_string(),
+                                        message_id: message_id.to_string(),
+                                        message: "Server connection closed unexpectedly mid-stream (process exited or connection dropped)".to_string(),
+                                    },
+                                };
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        let flushed_tail = tool_tag_filter.finish();
+        if !flushed_tail.is_empty() {
+            step_content.push_str(&flushed_tail);
+            content_acc.push_str(&flushed_tail);
+            emit_event(StreamEvent::Chunk {
+                session_id: session_id.to_string(),
+                message_id: message_id.to_string(),
+                delta: flushed_tail,
+            });
+        }
+
+        if pending_tools.is_empty() || !allow_tools_this_step {
+            // 生 `<tool_call>` タグ除去後に可視本文が空になった場合は、tools なしの最終回答生成へ 1 回だけ安全フォールバック
+            if tool_tag_filter.saw_tool_call_tag
+                && strip_raw_tool_call_tags(&content_acc).trim().is_empty()
+                && !empty_tool_tag_fallback_used
+            {
+                empty_tool_tag_fallback_used = true;
+                tools_disabled_fallback = true;
+                wrapup_injected = false;
+                if step + 1 >= max_steps {
+                    max_steps = step + 2;
+                }
+                step += 1;
+                continue;
+            }
+            break;
+        }
+
+        // 前ステップの途中本文と次ステップの回答が密着しないよう段落区切りを挿入
+        if !step_content.is_empty() && !content_acc.ends_with('\n') {
+            content_acc.push_str("\n\n");
+            emit_event(StreamEvent::Chunk {
+                session_id: session_id.to_string(),
+                message_id: message_id.to_string(),
+                delta: "\n\n".to_string(),
+            });
+        }
+
+        // OpenAI 互換の assistant tool_calls メッセージを会話履歴へ追記
+        let assistant_tool_calls: Vec<serde_json::Value> = pending_tools
+            .values()
+            .map(|(id, name, args)| {
+                serde_json::json!({
+                    "id": id,
+                    "type": "function",
+                    "function": { "name": name, "arguments": args }
+                })
+            })
+            .collect();
+        conversation.push(serde_json::json!({
+            "role": "assistant",
+            "content": if step_content.is_empty() { serde_json::Value::Null } else { serde_json::json!(step_content) },
+            "tool_calls": assistant_tool_calls
+        }));
+
+        for (call_id, tool_name, args_raw) in pending_tools.into_values() {
+            let trimmed_args = args_raw.trim();
+            let parsed_args_res: Result<serde_json::Value, String> = if trimmed_args.is_empty() {
+                Ok(serde_json::json!({}))
+            } else {
+                serde_json::from_str(trimmed_args)
+                    .map_err(|e| format!("[INVALID_JSON_ARGUMENTS] Malformed JSON tool arguments: {}", e))
+            };
+            let parsed_args = match parsed_args_res {
+                Ok(val) => val,
+                Err(err_msg) => {
+                    let record = ToolCallRecord::simple(
+                        call_id.clone(),
+                        tool_name,
+                        truncate_chars(&args_raw, 600),
+                        err_msg.clone(),
+                        false,
+                    );
+                    emit_event(StreamEvent::ToolActivity {
+                        session_id: session_id.to_string(),
+                        message_id: message_id.to_string(),
+                        record: record.clone(),
+                    });
+                    tool_records.push(record);
+                    conversation.push(serde_json::json!({
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": err_msg,
+                    }));
+                    continue;
+                }
+            };
+
+            // `update_plan` ツールはライブ作業チェックリストを直接更新して即時返却する
+            if tool_name == "update_plan" {
+                let result_msg = match parse_update_plan_args(&parsed_args) {
+                    Ok(plan) => {
+                        let summary = format!(
+                            "Plan updated ({} steps, focus: {})",
+                            plan.steps.len(),
+                            plan.focus
+                        );
+                        tracker.apply_manual_plan(plan);
+                        emit_plan(&tracker);
+                        summary
+                    }
+                    Err(err) => format!("Invalid update_plan arguments: {}", err),
+                };
+                conversation.push(serde_json::json!({
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": result_msg,
+                }));
+                continue;
+            }
+
+            let sig_key = (tool_name.clone(), parsed_args.to_string());
+            let prev_fail_cnt = failed_tool_sigs.get(&sig_key).copied().unwrap_or(0);
+
+            let auto_label = summarize_tool_activity(&tool_name, &parsed_args);
+            let step_idx =
+                tracker.start_auto_step(auto_label.clone(), format!("{}...", auto_label));
+            emit_plan(&tracker);
+
+            let exec_outcome = if prev_fail_cnt > 0 {
+                repeated_fail_total += 1;
+                if repeated_fail_total >= 2 {
+                    tools_disabled_fallback = true;
+                }
+                Err(
+                    "[LOOP_STOPPED] You already tried this exact tool call and it failed. Do NOT call it again. Use a different tool (such as list_files, read_file, or search_files) or answer the user directly."
+                        .to_string(),
+                )
+            } else {
+                // `run_command` が要承認の場合は UI へ承認ダイアログを送り、ユーザーの「許可/拒否」を待つ
+                let mut command_approved_by_user = false;
+                let mut approval_denied_err: Option<String> = None;
+
+                if tool_name == "run_command" && permission_level != PermissionLevel::Off {
+                    if let Some(cmd_str) = parsed_args.get("command").and_then(|v| v.as_str()) {
+                        let risk = classify_command_risk_with_extra(cmd_str, extra_readonly_prefixes);
+                        let auto_ok = matches!(permission_level, PermissionLevel::AllowAll)
+                            || (matches!(permission_level, PermissionLevel::AutoReview)
+                                && risk == CommandRisk::SafeReadOnly);
+                        if !auto_ok {
+                            if let Some(ref broker) = approval_broker {
+                                let req_id = uuid::Uuid::new_v4().to_string();
+                                let approval_rx = {
+                                    let mut guard = broker.lock().await;
+                                    guard.register(req_id.clone())
+                                };
+                                emit_approval(CommandApprovalRequest {
+                                    request_id: req_id.clone(),
+                                    session_id: session_id.to_string(),
+                                    command: cmd_str.to_string(),
+                                    risk,
+                                    cwd: if workspace_dir.trim().is_empty() {
+                                        None
+                                    } else {
+                                        Some(workspace_dir.to_string())
+                                    },
+                                });
+                                tokio::select! {
+                                    _ = &mut abort_rx => {
+                                        broker.lock().await.cancel(&req_id);
+                                        return StreamOutcome {
+                                            content: content_acc,
+                                            reasoning: reasoning_acc,
+                                            metrics: None,
+                                            tool_calls: tool_records,
+                                            file_checkpoints,
+                                            task_progress: tracker.into_option(),
+                                            terminal_event: StreamEvent::Aborted {
+                                                session_id: session_id.to_string(),
+                                                message_id: message_id.to_string(),
+                                            },
+                                        };
+                                    }
+                                    decision = approval_rx => {
+                                        if decision.unwrap_or(false) {
+                                            command_approved_by_user = true;
+                                        } else {
+                                            approval_denied_err = Some(
+                                                "[USER_DENIED] The user declined execution of this shell command.".to_string(),
+                                            );
+                                        }
+                                    }
+                                    _ = tokio::time::sleep(std::time::Duration::from_secs(120)) => {
+                                        broker.lock().await.cancel(&req_id);
+                                        approval_denied_err = Some(
+                                            "[USER_DENIED] Command approval timed out after 120s.".to_string(),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(err_msg) = approval_denied_err {
+                    Err(err_msg)
+                } else {
+                    tokio::select! {
+                        _ = &mut abort_rx => {
+                            return StreamOutcome {
+                                content: content_acc,
+                                reasoning: reasoning_acc,
+                                metrics: None,
+                                tool_calls: tool_records,
+                                file_checkpoints,
+                                task_progress: tracker.into_option(),
+                                terminal_event: StreamEvent::Aborted {
+                                    session_id: session_id.to_string(),
+                                    message_id: message_id.to_string(),
+                                },
+                            };
+                        }
+                        res = dispatch_agent_tool_detailed_with_approval(
+                            client,
+                            workspace_dir,
+                            permission_level,
+                            web_search_enabled,
+                            extra_readonly_prefixes,
+                            &tool_name,
+                            &parsed_args,
+                            command_approved_by_user,
+                        ) => res,
+                    }
+                }
+            };
+
+            let (ok, result_text, checkpoint_opt) = match exec_outcome {
+                Ok(out) => (true, out.result, out.checkpoint),
+                Err(err) => {
+                    *failed_tool_sigs.entry(sig_key).or_insert(0) += 1;
+                    (false, err, None)
+                }
+            };
+            tracker.finish_auto_step(step_idx, ok);
+            emit_plan(&tracker);
+
+            let used_prompt_chars = effective_system.len()
+                + conversation
+                    .iter()
+                    .map(|v| v.to_string().len())
+                    .sum::<usize>();
+            let clipped_result = crate::tools::cap_tool_output_for_context(
+                &result_text,
+                effective_ctx_size,
+                used_prompt_chars,
+            );
+            let (diff, checkpoint_id, file_path) = if let Some(cp) = checkpoint_opt {
+                let d = Some(cp.diff.clone());
+                let fp = Some(cp.relative_path.clone());
+                let cid = if cp.can_revert() {
+                    let id = cp.id.clone();
+                    file_checkpoints.push(cp);
+                    Some(id)
+                } else {
+                    None
+                };
+                (d, cid, fp)
+            } else {
+                (None, None, None)
+            };
+            let record = ToolCallRecord {
+                id: call_id.clone(),
+                name: tool_name,
+                arguments: truncate_chars(&args_raw, 600),
+                result: clipped_result.clone(),
+                ok,
+                diff,
+                checkpoint_id,
+                file_path,
+                reverted: false,
+            };
+            emit_event(StreamEvent::ToolActivity {
+                session_id: session_id.to_string(),
+                message_id: message_id.to_string(),
+                record: record.clone(),
+            });
+            tool_records.push(record);
+
+            conversation.push(serde_json::json!({
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": clipped_result,
+            }));
+        }
+        step += 1;
+    }
+
+    content_acc = strip_raw_tool_call_tags(&content_acc);
+    let all_tools_failed = !tool_records.is_empty() && tool_records.iter().all(|r| !r.ok);
+    tracker.finalize_with_outcome(all_tools_failed);
+    emit_plan(&tracker);
+
+    let metrics = Some(build_metrics(
+        started_at,
+        ttft_ms,
+        prompt_tokens,
+        completion_tokens,
+        server_tps,
+    ));
+
+    StreamOutcome {
+        content: content_acc,
+        reasoning: reasoning_acc,
+        metrics: metrics.clone(),
+        tool_calls: tool_records,
+        file_checkpoints,
+        task_progress: tracker.into_option(),
+        terminal_event: StreamEvent::Done {
+            session_id: session_id.to_string(),
+            message_id: message_id.to_string(),
+            model: model.to_string(),
+            finish_reason,
+            metrics,
+        },
+    }
+}

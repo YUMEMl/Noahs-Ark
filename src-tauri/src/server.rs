@@ -348,6 +348,18 @@ fn find_llama_server_binary() -> Option<PathBuf> {
         }
     }
 
+    // Model Hub で 1 クリック導入した管理ランタイムを優先検出
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        let managed_root = PathBuf::from(&app_data)
+            .join("io.github.yumeml.noahs-ark")
+            .join("runtime")
+            .join("llama-cpp");
+        if let Some(managed_bin) = crate::runtime_hub::find_installed_managed_runtime(&managed_root)
+        {
+            return Some(managed_bin);
+        }
+    }
+
     let bin_names: &[&str] = if cfg!(windows) {
         &["llama-server.exe", "llama-server"]
     } else {

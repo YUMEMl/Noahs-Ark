@@ -1,0 +1,666 @@
+use super::*;
+
+#[test]
+fn multimodal_payload_uses_string_without_images_and_parts_with_images() {
+    let plain = build_openai_message("user", "hello", &[]);
+    let plain_json = serde_json::to_value(&plain).unwrap();
+    assert_eq!(plain_json["content"], "hello");
+
+    let imgs = vec![ImageAttachment {
+        name: "test.png".to_string(),
+        mime_type: "image/png".to_string(),
+        data_url: "data:image/png;base64,AAAA".to_string(),
+    }];
+    let vision = build_openai_message("user", "what is this?", &imgs);
+    let vision_json = serde_json::to_value(&vision).unwrap();
+    assert_eq!(vision_json["content"][0]["type"], "text");
+    assert_eq!(vision_json["content"][1]["type"], "image_url");
+    assert_eq!(
+        vision_json["content"][1]["image_url"]["url"],
+        "data:image/png;base64,AAAA"
+    );
+}
+
+#[test]
+fn sse_parser_handles_multibyte_japanese_split_across_chunks() {
+    let mut parser = SseLineParser::new();
+    let line = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"思考中\",\"content\":\"こんにちは\"}}]}\n\n";
+    let raw = line.as_bytes();
+    let split_idx = raw.len() - 12;
+    let out1 = parser.push_bytes(&raw[..split_idx]);
+    assert!(out1.is_empty());
+
+    let out2 = parser.push_bytes(&raw[split_idx..]);
+    assert_eq!(
+        out2,
+        vec![
+            SseDelta::Reasoning("思考中".to_string()),
+            SseDelta::Content("こんにちは".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn sse_parser_extracts_usage_and_llama_timings() {
+    let mut parser = SseLineParser::new();
+    let payload = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":45},\"timings\":{\"predicted_per_second\":38.5}}\n",
+        "data: [DONE]\n"
+    );
+    let deltas = parser.push_bytes(payload.as_bytes());
+    assert_eq!(
+        deltas,
+        vec![
+            SseDelta::Usage {
+                prompt_tokens: Some(120),
+                completion_tokens: Some(45),
+                tokens_per_second: Some(38.5),
+            },
+            SseDelta::Content("OK".to_string()),
+            SseDelta::FinishReason("stop".to_string()),
+            SseDelta::Done,
+        ]
+    );
+}
+
+#[test]
+fn sse_parser_handles_done_and_finish_reason_and_ignores_comments() {
+    let mut parser = SseLineParser::new();
+    let payload = concat!(
+        ": keep-alive\n",
+        "event: message\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\r\n",
+        "data: [DONE]\r\n"
+    );
+    let deltas = parser.push_bytes(payload.as_bytes());
+    assert_eq!(
+        deltas,
+        vec![
+            SseDelta::Content("OK".to_string()),
+            SseDelta::FinishReason("stop".to_string()),
+            SseDelta::Done,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn e2e_fetch_models_and_connection_check_against_real_http_server() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut req_buf = vec![0u8; 2048];
+        let n = socket.read(&mut req_buf).await.unwrap();
+        let req_text = String::from_utf8_lossy(&req_buf[..n]);
+        assert!(req_text.contains("GET /v1/models"));
+        assert!(req_text
+            .to_lowercase()
+            .contains("authorization: bearer secret-test-key"));
+
+        let body = r#"{"object":"list","data":[{"id":"qwen3.6-35b"},{"id":"gemma-3-27b"}]}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        socket.write_all(resp.as_bytes()).await.unwrap();
+    });
+
+    let client = crate::state::build_app_http_client();
+    let url = format!("http://{}", addr);
+    let result = test_connection(&client, &url, "secret-test-key").await;
+    server.await.unwrap();
+
+    assert!(result.ok);
+    assert_eq!(result.model_count, 2);
+    assert_eq!(result.models, vec!["qwen3.6-35b", "gemma-3-27b"]);
+}
+
+#[tokio::test]
+async fn e2e_sse_streaming_over_real_tcp_with_split_utf8_chunks() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let sse_body = concat!(
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"検証中\",\"content\":\"日本語テスト\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"完了\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":6},\"timings\":{\"predicted_per_second\":55.5}}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let raw_bytes = sse_body.as_bytes().to_vec();
+
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut req_buf = vec![0u8; 4096];
+        let _ = socket.read(&mut req_buf).await.unwrap();
+
+        let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        // マルチバイト文字の真ん中で分割して flush 送信
+        let mid = 62.min(raw_bytes.len());
+        socket.write_all(&raw_bytes[..mid]).await.unwrap();
+        socket.flush().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        socket.write_all(&raw_bytes[mid..]).await.unwrap();
+        socket.flush().await.unwrap();
+    });
+
+    let client = crate::state::build_app_http_client();
+    let resp = client
+        .post(format!("http://{}/v1/chat/completions", addr))
+        .json(&serde_json::json!({"model":"test","messages":[],"stream":true}))
+        .send()
+        .await
+        .unwrap();
+
+    let mut stream = resp.bytes_stream();
+    let mut parser = SseLineParser::new();
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut tps = None;
+
+    while let Some(chunk) = stream.next().await {
+        for delta in parser.push_bytes(&chunk.unwrap()) {
+            match delta {
+                SseDelta::Content(s) => content.push_str(&s),
+                SseDelta::Reasoning(s) => reasoning.push_str(&s),
+                SseDelta::Usage { tokens_per_second, .. } => tps = tokens_per_second,
+                _ => {}
+            }
+        }
+    }
+    server.await.unwrap();
+
+    assert_eq!(reasoning, "検証中");
+    assert_eq!(content, "日本語テスト完了");
+    assert_eq!(tps, Some(55.5));
+}
+
+#[test]
+fn sse_parser_parses_streaming_tool_call_chunks() {
+    let mut parser = SseLineParser::new();
+    let payload = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_abc\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"Cargo.toml\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n"
+    );
+    let deltas = parser.push_bytes(payload.as_bytes());
+    assert_eq!(
+        deltas,
+        vec![
+            SseDelta::ToolCallChunk {
+                index: 0,
+                id: Some("call_abc".to_string()),
+                name: Some("read_file".to_string()),
+                arguments_delta: Some("{\"path\":".to_string()),
+            },
+            SseDelta::ToolCallChunk {
+                index: 0,
+                id: None,
+                name: None,
+                arguments_delta: Some("\"Cargo.toml\"}".to_string()),
+            },
+            SseDelta::FinishReason("tool_calls".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn sse_parser_handles_ollama_object_arguments_and_missing_indices() {
+    let mut parser = SseLineParser::new();
+    let payload = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"name\":\"list_files\",\"arguments\":{}}},{\"id\":\"c2\",\"function\":{\"name\":\"read_file\",\"arguments\":{\"path\":\"README.md\"}}}]}}]}\n",
+        "data: {\"choices\":[{\"message\":{\"tool_calls\":[{\"id\":\"c3\",\"function\":{\"name\":\"web_search\",\"arguments\":{\"query\":\"rust\"}}}]}}]}\n"
+    );
+    let deltas = parser.push_bytes(payload.as_bytes());
+    assert_eq!(deltas.len(), 3);
+    assert_eq!(
+        deltas[0],
+        SseDelta::ToolCallChunk {
+            index: 0,
+            id: Some("c1".to_string()),
+            name: Some("list_files".to_string()),
+            arguments_delta: Some("{}".to_string()),
+        }
+    );
+    assert_eq!(
+        deltas[1],
+        SseDelta::ToolCallChunk {
+            index: 1,
+            id: Some("c2".to_string()),
+            name: Some("read_file".to_string()),
+            arguments_delta: Some("{\"path\":\"README.md\"}".to_string()),
+        }
+    );
+    assert_eq!(
+        deltas[2],
+        SseDelta::ToolCallChunk {
+            index: 0,
+            id: Some("c3".to_string()),
+            name: Some("web_search".to_string()),
+            arguments_delta: Some("{\"query\":\"rust\"}".to_string()),
+        }
+    );
+}
+
+#[test]
+fn tools_fallback_classifier_detects_jinja_and_tool_rejection_only() {
+    assert!(should_fallback_without_tools(
+        400,
+        "error: tools require --jinja flag in llama-server"
+    ));
+    assert!(should_fallback_without_tools(
+        422,
+        "model does not support function calling"
+    ));
+    assert!(!should_fallback_without_tools(500, "internal server error"));
+    assert!(!should_fallback_without_tools(400, "invalid temperature"));
+    assert!(!should_fallback_without_tools(401, "unauthorized"));
+}
+
+#[test]
+fn intermediate_layers_strip_think_parse_message_and_stats() {
+    // 1) Outbound multi-turn history strips inline <think>, <thought>, and orphan leading </think>
+    assert_eq!(
+        strip_think_blocks_for_history("<think>hidden chain of thought</think>\n\nFinal answer."),
+        "Final answer."
+    );
+    assert_eq!(
+        strip_think_blocks_for_history("pre-injected reasoning\n</think>\nClean answer"),
+        "Clean answer"
+    );
+    assert_eq!(
+        strip_think_blocks_for_history("<thought>gemma</thought>Hello"),
+        "Hello"
+    );
+    assert_eq!(
+        strip_think_blocks_for_history("Plain message without tags"),
+        "Plain message without tags"
+    );
+
+    // 2) SSE parser extracts choice.message content/reasoning and LM Studio stats telemetry
+    let mut parser = SseLineParser::new();
+    let line = concat!(
+        "data: {\"choices\":[{\"message\":{\"reasoning_content\":\"plan\",\"content\":\"ok\"}}],",
+        "\"stats\":{\"prompt_tokens_count\":42,\"predicted_tokens_count\":12,\"tokens_per_second\":68.4}}\n"
+    );
+    let deltas = parser.push_bytes(line.as_bytes());
+    assert!(deltas.contains(&SseDelta::Reasoning("plan".to_string())));
+    assert!(deltas.contains(&SseDelta::Content("ok".to_string())));
+    assert!(deltas.contains(&SseDelta::Usage {
+        prompt_tokens: Some(42),
+        completion_tokens: Some(12),
+        tokens_per_second: Some(68.4),
+    }));
+}
+
+#[tokio::test]
+async fn e2e_test_connection_syncs_n_ctx_from_llama_server_props() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = vec![0u8; 2048];
+            let n = socket.read(&mut req_buf).await.unwrap();
+            let req_text = String::from_utf8_lossy(&req_buf[..n]);
+            let body = if req_text.contains("GET /props") {
+                r#"{"total_slots":1,"default_generation_settings":{"n_ctx":32768}}"#
+            } else {
+                r#"{"object":"list","data":[{"id":"mimo-9b-orpo"}]}"#
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+        }
+    });
+
+    let client = crate::state::build_app_http_client();
+    let url = format!("http://{}/v1", addr);
+    let result = test_connection(&client, &url, "").await;
+    server.await.unwrap();
+
+    assert!(result.ok);
+    assert_eq!(result.models, vec!["mimo-9b-orpo"]);
+    assert_eq!(result.server_ctx_size, Some(32768));
+}
+
+#[tokio::test]
+async fn abrupt_tcp_disconnect_mid_stream_releases_streaming_and_preserves_partial_content() {
+    use crate::state::AppState;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // モックサーバー: SSE チャンクを 1 件送った直後に `[DONE]` や `finish_reason` を送らず強制切断
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut req_buf = vec![0u8; 4096];
+        let _ = socket.read(&mut req_buf).await.unwrap();
+        let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        let partial = "data: {\"choices\":[{\"delta\":{\"content\":\"途中までの応答\"}}]}\n\n";
+        socket.write_all(partial.as_bytes()).await.unwrap();
+        socket.flush().await.unwrap();
+        // `[DONE]` を送らず即座に drop して突然死を再現
+    });
+
+    let mut state = AppState::with_in_memory_db();
+    state.config.api_url = format!("http://{}", addr);
+    let sid = state.current_session_id.clone();
+    let prep = state
+        .begin_user_turn(&sid, "質問テスト".to_string(), vec![])
+        .unwrap();
+    assert!(state.get_session(&sid).unwrap().is_streaming);
+
+    let emitted: Arc<Mutex<Vec<StreamEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let emitted_ref = Arc::clone(&emitted);
+    let outcome = stream_chat_completion_with_sink(
+        |ev| emitted_ref.lock().unwrap().push(ev),
+        &prep.http_client,
+        &prep.api_url,
+        &prep.api_key,
+        &prep.model,
+        &prep.system_prompt,
+        &prep.history,
+        &prep.last_user_query,
+        &prep.params,
+        8192,
+        false,
+        false,
+        "",
+        PermissionLevel::Off,
+        &[],
+        0,
+        &sid,
+        &prep.assistant_message_id,
+        prep.abort_rx,
+    )
+    .await;
+    server.await.unwrap();
+
+    assert!(
+        matches!(outcome.terminal_event, StreamEvent::Error { .. }),
+        "Expected StreamEvent::Error on abrupt mid-stream disconnect, got {:?}",
+        outcome.terminal_event
+    );
+    assert_eq!(outcome.content, "途中までの応答");
+
+    state.finish_assistant_turn_full(
+        &sid,
+        prep.assistant_message_id,
+        prep.assistant_parent_id,
+        outcome.content,
+        outcome.reasoning,
+        outcome.metrics,
+        prep.rag_sources,
+        outcome.tool_calls,
+        outcome.task_progress,
+        None,
+    );
+
+    let after = state.get_session(&sid).unwrap();
+    assert!(!after.is_streaming, "is_streaming MUST be released to false");
+    assert_eq!(after.messages.len(), 2);
+    assert_eq!(after.messages[1].content, "途中までの応答");
+}
+
+#[test]
+fn strip_raw_tool_call_tags_and_stream_filter_remove_closed_unclosed_and_split_tags() {
+    let raw = "結果です。\n<tool_call><function=run_command><parameter=command>dir</parameter></function></tool_call>\n完了しました。";
+    let cleaned = strip_raw_tool_call_tags(raw);
+    assert!(!cleaned.contains("<tool_call"));
+    assert!(!cleaned.contains("run_command"));
+    assert!(cleaned.contains("結果です。"));
+    assert!(cleaned.contains("完了しました。"));
+
+    let unclosed = "先頭<tool_call><function=read_file>";
+    assert_eq!(strip_raw_tool_call_tags(unclosed), "先頭");
+
+    // チャンク境界を跨ぐ `<tool_` + `call>...` もリアルタイム遮断
+    let mut filter = ToolCallStreamFilter::new();
+    let mut out = String::new();
+    for chunk in [
+        "確認しました。",
+        "<tool_",
+        "call><function=run_command>ls</tool_",
+        "call>以上です。",
+    ] {
+        out.push_str(&filter.push(chunk));
+    }
+    out.push_str(&filter.finish());
+    assert!(filter.saw_tool_call_tag);
+    assert_eq!(out, "確認しました。以上です。");
+}
+
+#[tokio::test]
+async fn e2e_raw_tool_call_only_response_falls_back_to_plain_answer_without_leaking_tags() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        for attempt in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap();
+            let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+            let body = if attempt == 0 {
+                "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call><function=run_command><parameter=command>dir</parameter></function></tool_call>\"}}]}\n\n\
+                 data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+                 data: [DONE]\n\n"
+            } else {
+                assert!(
+                    !req_str.contains("\"tools\""),
+                    "fallback retry must omit tools"
+                );
+                "data: {\"choices\":[{\"delta\":{\"content\":\"作業フォルダの構成を要約しました。\"}}]}\n\n\
+                 data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+                 data: [DONE]\n\n"
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = crate::state::build_app_http_client();
+    let (_tx, rx) = oneshot::channel();
+    let emitted: std::sync::Arc<std::sync::Mutex<Vec<StreamEvent>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let emitted_ref = std::sync::Arc::clone(&emitted);
+
+    let outcome = stream_chat_completion_with_sink(
+        |ev| emitted_ref.lock().unwrap().push(ev),
+        &client,
+        &format!("http://{}", addr),
+        "",
+        "mimo-9b",
+        "sys",
+        &[],
+        "構成を教えて",
+        &ModelParams::default(),
+        32768,
+        false,
+        false,
+        "",
+        PermissionLevel::Off,
+        &[],
+        0,
+        "s-tc",
+        "m-tc",
+        rx,
+    )
+    .await;
+    server.await.unwrap();
+
+    assert!(!outcome.content.contains("<tool_call"));
+    assert_eq!(outcome.content, "作業フォルダの構成を要約しました。");
+    assert!(matches!(outcome.terminal_event, StreamEvent::Done { .. }));
+    let streamed_text: String = emitted
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|ev| match ev {
+            StreamEvent::Chunk { delta, .. } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(!streamed_text.contains("<tool_call"));
+    assert_eq!(streamed_text, "作業フォルダの構成を要約しました。");
+}
+
+#[tokio::test]
+async fn e2e_simple_qa_with_short_reasoning_never_emits_progress_tracker() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let short_reasoning = "Javaはオブジェクト指向言語、HTMLはWebページ構造を記述するマークアップ言語。簡潔かつ正確に両者の定義と役割の違いを2段落で説明しよう。";
+    assert!(short_reasoning.chars().count() < MIN_PROGRESS_REASONING_CHARS);
+    assert!(short_reasoning.chars().count() >= 60);
+
+    let body = format!(
+        "data: {{\"choices\":[{{\"delta\":{{\"reasoning_content\":\"{}\"}}}}]}}\n\n\
+         data: {{\"choices\":[{{\"delta\":{{\"content\":\"JavaとHTMLの定義です。\"}}}}]}}\n\n\
+         data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n\
+         data: [DONE]\n\n",
+        short_reasoning
+    );
+
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = socket.read(&mut buf).await;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let _ = socket.write_all(resp.as_bytes()).await;
+    });
+
+    let client = crate::state::build_app_http_client();
+    let (_tx, rx) = oneshot::channel();
+    let emitted: std::sync::Arc<std::sync::Mutex<Vec<StreamEvent>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let emitted_ref = std::sync::Arc::clone(&emitted);
+
+    let outcome = stream_chat_completion_with_sink(
+        |ev| emitted_ref.lock().unwrap().push(ev),
+        &client,
+        &format!("http://{}", addr),
+        "",
+        "mimo-9b",
+        "sys",
+        &[],
+        "JAVAとHTMLの定義を教えてください",
+        &ModelParams::default(),
+        32768,
+        false,
+        false,
+        "",
+        PermissionLevel::Off,
+        &[],
+        0,
+        "s-qa",
+        "m-qa",
+        rx,
+    )
+    .await;
+    server.await.unwrap();
+
+    assert!(
+        outcome.task_progress.is_none(),
+        "simple QA with short reasoning must NOT persist TaskProgress, got {:?}",
+        outcome.task_progress
+    );
+    let plan_events = emitted
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|ev| matches!(ev, StreamEvent::PlanUpdate { .. }))
+        .count();
+    assert_eq!(plan_events, 0, "simple QA must emit zero PlanUpdate events");
+}
+
+#[test]
+fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
+    let params = ModelParams {
+        temperature: 0.2,
+        top_p: 0.9,
+        top_k: Some(40),
+        min_p: Some(0.05),
+        repeat_penalty: Some(1.06),
+        presence_penalty: Some(0.1),
+        frequency_penalty: Some(0.2),
+        dry_multiplier: Some(0.8),
+        mirostat: Some(2),
+        xtc_probability: Some(0.1),
+        max_tokens: Some(4096),
+        reasoning_effort: Some("medium".to_string()),
+        ..ModelParams::default()
+    };
+
+    let mut cloud_obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut cloud_obj, &params, Some("root ::= \"ok\""), false);
+    assert!(cloud_obj.contains_key("max_tokens"));
+    assert!(cloud_obj.contains_key("presence_penalty"));
+    assert!(cloud_obj.contains_key("frequency_penalty"));
+    assert!(cloud_obj.contains_key("reasoning_effort"));
+    for local_only in [
+        "top_k",
+        "min_p",
+        "repeat_penalty",
+        "dry_multiplier",
+        "mirostat",
+        "xtc_probability",
+        "grammar",
+    ] {
+        assert!(
+            !cloud_obj.contains_key(local_only),
+            "cloud payload must not include llama.cpp extension '{}'",
+            local_only
+        );
+    }
+
+    let mut local_obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut local_obj, &params, Some("root ::= \"ok\""), true);
+    for local_only in [
+        "top_k",
+        "min_p",
+        "repeat_penalty",
+        "dry_multiplier",
+        "mirostat",
+        "xtc_probability",
+        "grammar",
+    ] {
+        assert!(
+            local_obj.contains_key(local_only),
+            "local payload must preserve llama.cpp extension '{}'",
+            local_only
+        );
+    }
+}

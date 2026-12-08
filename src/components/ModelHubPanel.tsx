@@ -1,4 +1,4 @@
-import { Check, Cpu, Download, Search, X } from "lucide-react";
+import { Check, Cpu, Download, Package, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
@@ -7,9 +7,13 @@ import type {
   DownloadProgressEvent,
   HubCatalogItem,
   LanguageMode,
+  RuntimeBackend,
+  RuntimeReleaseInfo,
   ServerLaunchConfig,
   VramFitReport,
 } from "../types/llm";
+
+const RUNTIME_DOWNLOAD_ID = "runtime-llama-cpp";
 
 interface ModelHubPanelProps {
   lang: LanguageMode;
@@ -34,6 +38,14 @@ export function ModelHubPanel({
   const [inspecting, setInspecting] = useState(false);
   const [fitReport, setFitReport] = useState<VramFitReport | null>(null);
   const [inspectErr, setInspectErr] = useState<string | null>(null);
+  const [runtimeBackend, setRuntimeBackend] = useState<RuntimeBackend>(
+    gpuVramGb && gpuVramGb > 0 ? "cuda" : "vulkan",
+  );
+  const [runtimeRelease, setRuntimeRelease] = useState<RuntimeReleaseInfo | null>(
+    null,
+  );
+  const [checkingRuntime, setCheckingRuntime] = useState(false);
+  const [runtimeErr, setRuntimeErr] = useState<string | null>(null);
 
   useEffect(() => {
     void tauriApi.getHubCatalog().then(setCatalog).catch(() => {});
@@ -110,6 +122,61 @@ export function ModelHubPanel({
     }
   };
 
+  const handleCheckRuntime = async (backendOverride?: RuntimeBackend) => {
+    const target = backendOverride ?? runtimeBackend;
+    setCheckingRuntime(true);
+    setRuntimeErr(null);
+    try {
+      const info = await tauriApi.checkLlamaRuntimeRelease(target);
+      setRuntimeRelease(info);
+    } catch (err) {
+      setRuntimeErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingRuntime(false);
+    }
+  };
+
+  const handleInstallRuntime = async () => {
+    setRuntimeErr(null);
+    setDownloads((prev) => ({
+      ...prev,
+      [RUNTIME_DOWNLOAD_ID]: {
+        id: RUNTIME_DOWNLOAD_ID,
+        filename: `llama.cpp (${runtimeBackend})`,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        percent: 0,
+        phase: "fetching",
+        savedPath: null,
+        sha256: null,
+        error: null,
+      },
+    }));
+    try {
+      const res = await tauriApi.installLlamaRuntime(runtimeBackend);
+      onApplyDownloadedModel("runtime", res.binaryPath);
+      onToast(
+        tr(
+          lang,
+          `llama-server (${res.tag} · ${res.backend.toUpperCase()}) を導入し実行ファイルへ設定しました`,
+          `Installed llama-server (${res.tag} · ${res.backend.toUpperCase()}) and applied binary path`,
+        ),
+        "success",
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setRuntimeErr(msg);
+      onToast(msg, "info");
+    }
+  };
+
+  const runtimeProg = downloads[RUNTIME_DOWNLOAD_ID];
+  const isInstallingRuntime =
+    runtimeProg?.phase === "fetching" ||
+    runtimeProg?.phase === "downloading" ||
+    runtimeProg?.phase === "verifying" ||
+    runtimeProg?.phase === "extracting";
+
   const inputStyle = {
     backgroundColor: "var(--bg-input)",
     borderColor: "var(--border-subtle)",
@@ -118,6 +185,180 @@ export function ModelHubPanel({
 
   return (
     <div className="space-y-4">
+      {/* Official llama.cpp Runtime 1-Click Installer */}
+      <div
+        className="overflow-hidden rounded-lg border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-xs font-medium"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <span className="flex items-center gap-1.5">
+            <Package className="h-3.5 w-3.5" />
+            {tr(
+              lang,
+              "推論ランタイム 1 クリック導入（公式 ggml-org/llama.cpp）",
+              "1-Click Inference Runtime Installer (Official ggml-org/llama.cpp)",
+            )}
+          </span>
+          <span
+            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+              serverDraft.binaryPath.trim()
+                ? "bg-emerald-500/12 text-emerald-400"
+                : "bg-amber-500/12 text-amber-400"
+            }`}
+          >
+            {serverDraft.binaryPath.trim()
+              ? tr(lang, "設定済み", "Configured")
+              : tr(lang, "未導入", "Not Installed")}
+          </span>
+        </div>
+        <div className="space-y-3 p-4 text-xs">
+          <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+            {tr(
+              lang,
+              "GitHub 公式リリースから Windows x64 版 llama-server.exe（CUDA 時は対応 cudart DLL を含む）を安全検証・展開し、そのままサーバーパスへ自動反映します。",
+              "Downloads, SHA-256 checks, and securely extracts the official Windows x64 llama-server.exe (plus matching cudart DLLs for CUDA) from GitHub Releases and configures it automatically.",
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectMenu
+              value={runtimeBackend}
+              onChange={(v) => {
+                const next = v as RuntimeBackend;
+                setRuntimeBackend(next);
+                setRuntimeRelease(null);
+              }}
+              size="sm"
+              className="w-[210px]"
+              options={[
+                {
+                  value: "cuda",
+                  label: tr(lang, "NVIDIA CUDA 12（推奨・DLL同梱）", "NVIDIA CUDA 12 (with cudart)"),
+                },
+                {
+                  value: "vulkan",
+                  label: tr(lang, "Vulkan（AMD / Intel / 汎用GPU）", "Vulkan (AMD / Intel / Any GPU)"),
+                },
+                {
+                  value: "cpu",
+                  label: tr(lang, "CPU のみ（GPU なし環境）", "CPU Only (No GPU required)"),
+                },
+              ]}
+              ariaLabel="llama.cpp runtime backend"
+            />
+            <button
+              type="button"
+              disabled={checkingRuntime || isInstallingRuntime}
+              onClick={() => void handleCheckRuntime()}
+              className="rounded-md border px-2.5 py-1.5 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              {checkingRuntime
+                ? tr(lang, "確認中...", "Checking...")
+                : tr(lang, "最新版を確認", "Check Latest")}
+            </button>
+            {isInstallingRuntime ? (
+              <button
+                type="button"
+                onClick={() => void tauriApi.cancelHubDownload(RUNTIME_DOWNLOAD_ID)}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-400"
+              >
+                <X className="h-3 w-3" />
+                {tr(lang, "中止", "Cancel")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleInstallRuntime()}
+                className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-[11px] font-medium transition hover:opacity-90"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-fg)",
+                }}
+              >
+                <Download className="h-3 w-3" />
+                {tr(lang, "llama-server.exe を導入", "Install llama-server.exe")}
+              </button>
+            )}
+          </div>
+
+          {runtimeRelease && (
+            <div
+              className="rounded-md border px-3 py-2 font-mono text-[10.5px]"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <div>
+                {tr(lang, "最新リリース", "Latest Release")}:{" "}
+                <strong style={{ color: "var(--text-primary)" }}>
+                  {runtimeRelease.tag}
+                </strong>{" "}
+                · {runtimeRelease.primaryAsset.name} (
+                {(runtimeRelease.primaryAsset.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
+              </div>
+              {runtimeRelease.cudartAsset && (
+                <div>
+                  + {runtimeRelease.cudartAsset.name} (
+                  {(runtimeRelease.cudartAsset.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
+                </div>
+              )}
+            </div>
+          )}
+
+          {runtimeProg && runtimeProg.phase !== "cancelled" && (
+            <div className="space-y-1">
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: "var(--slider-track)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{
+                    width: `${Math.min(100, Math.round(runtimeProg.percent))}%`,
+                    backgroundColor:
+                      runtimeProg.phase === "error" ? "#f43f5e" : "var(--accent)",
+                  }}
+                />
+              </div>
+              <div
+                className="flex items-center justify-between font-mono text-[10.5px]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <span>
+                  {runtimeProg.phase === "fetching"
+                    ? tr(lang, "公式リリース情報を取得中...", "Fetching official release...")
+                    : runtimeProg.phase === "verifying"
+                      ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
+                      : runtimeProg.phase === "extracting"
+                        ? tr(lang, "安全展開中...", "Extracting securely...")
+                        : runtimeProg.phase === "done"
+                          ? tr(lang, "導入完了", "Installed")
+                          : runtimeProg.phase === "error"
+                            ? runtimeProg.error || "Error"
+                            : `${runtimeProg.percent.toFixed(1)}%`}
+                </span>
+                {runtimeProg.totalBytes > 0 && (
+                  <span>
+                    {(runtimeProg.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
+                    {(runtimeProg.totalBytes / (1024 * 1024)).toFixed(1)} MB
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {runtimeErr && <p className="text-[11px] text-rose-400">{runtimeErr}</p>}
+        </div>
+      </div>
+
       {/* GGUF VRAM & KV Cache Fit Calculator */}
       <div
         className="overflow-hidden rounded-lg border"

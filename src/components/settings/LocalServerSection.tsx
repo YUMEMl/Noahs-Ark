@@ -1,0 +1,1029 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { Check, Copy, FolderOpen, Play, Square, Terminal } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { resolveLanguage, tr } from "../../lib/i18n";
+import {
+  buildClaudeCodeBridgeSnippets,
+  maskServerLogLine,
+} from "../../lib/settingsUtils";
+import { useChatStore } from "../../store/chatStore";
+import type { ServerLaunchConfig } from "../../types/llm";
+import { ToggleSwitch } from "../ToggleSwitch";
+import { SelectMenu } from "../ui/SelectMenu";
+import {
+  DEFAULT_SERVER_CONFIG,
+  GroupSheet,
+  HAIRLINE_STYLE as hairline,
+  INPUT_CLS as inputCls,
+  INPUT_STYLE as inputStyle,
+  SECONDARY_BTN_CLS as secondaryBtnCls,
+  type SettingsTabProps,
+} from "./shared";
+
+export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
+  const config = useChatStore((s) => s.config);
+  const serverStatus = useChatStore((s) => s.serverStatus);
+  const threeTierPreset = useChatStore((s) => s.threeTierPreset);
+  const updateUiPreferences = useChatStore((s) => s.updateUiPreferences);
+  const refreshServerStatus = useChatStore((s) => s.refreshServerStatus);
+  const updateServerConfig = useChatStore((s) => s.updateServerConfig);
+  const startLocalServer = useChatStore((s) => s.startLocalServer);
+  const stopLocalServer = useChatStore((s) => s.stopLocalServer);
+  const applyThreeTierPresetAndStart = useChatStore(
+    (s) => s.applyThreeTierPresetAndStart,
+  );
+  const clearServerLogs = useChatStore((s) => s.clearServerLogs);
+  const showToast = useChatStore((s) => s.showToast);
+
+  const [serverDraft, setServerDraft] = useState<ServerLaunchConfig>(
+    config?.server ?? DEFAULT_SERVER_CONFIG,
+  );
+  const [serverBusy, setServerBusy] = useState(false);
+  const [serverErr, setServerErr] = useState<string | null>(null);
+  const [bridgeCopied, setBridgeCopied] = useState<"ps" | "sh" | null>(null);
+
+  useEffect(() => {
+    if (config) setServerDraft(config.server);
+  }, [config]);
+
+  useEffect(() => {
+    void refreshServerStatus();
+  }, [refreshServerStatus]);
+
+  const maskServerLogs = config?.ui.maskServerLogs ?? false;
+  const displayedLogs = useMemo(() => {
+    const raw = serverStatus.logs ?? [];
+    return maskServerLogs ? raw.map(maskServerLogLine) : raw;
+  }, [serverStatus.logs, maskServerLogs]);
+
+  if (!config) return null;
+  const ui = config.ui;
+  const lang = resolveLanguage(ui.language);
+
+  const patchUi = async (patch: Partial<typeof ui>) => {
+    await updateUiPreferences({ ...ui, ...patch });
+    onSavedPulse();
+  };
+
+  const handlePickServerFile = async (
+    field: "binaryPath" | "modelPath" | "mmprojPath" | "routerModelPath",
+    kind: "exe" | "gguf",
+  ) => {
+    try {
+      const selected = await openDialog({
+        multiple: false,
+        filters:
+          kind === "exe"
+            ? [{ name: "Executable", extensions: ["exe"] }]
+            : [{ name: "GGUF Model", extensions: ["gguf"] }],
+      });
+      if (typeof selected === "string" && selected) {
+        const next = { ...serverDraft, [field]: selected };
+        setServerDraft(next);
+        void updateServerConfig(next);
+        onSavedPulse();
+      }
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleServerStart = async () => {
+    setServerBusy(true);
+    setServerErr(null);
+    try {
+      await updateServerConfig(serverDraft);
+      await startLocalServer(serverDraft);
+      showToast(
+        tr(lang, "ローカルサーバーを起動しました", "Local server started"),
+      );
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleServerStop = async () => {
+    setServerBusy(true);
+    setServerErr(null);
+    try {
+      await stopLocalServer();
+      showToast(
+        tr(lang, "ローカルサーバーを停止しました", "Local server stopped"),
+        "info",
+      );
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  return (
+    <>
+  <GroupSheet
+    label={tr(
+      lang,
+      "ローカルサーバー (llama-server)",
+      "Local Server (llama-server)",
+    )}
+    action={
+      <div className="flex items-center gap-1.5">
+        {threeTierPreset && (
+          <button
+            type="button"
+            onClick={() => {
+              setServerErr(null);
+              setServerBusy(true);
+              void applyThreeTierPresetAndStart()
+                .then((ok) => {
+                  if (ok) onSavedPulse();
+                })
+                .catch((err) =>
+                  setServerErr(
+                    err instanceof Error ? err.message : String(err),
+                  ),
+                )
+                .finally(() => setServerBusy(false));
+            }}
+            disabled={serverBusy}
+            className={secondaryBtnCls}
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            {tr(lang, "3-Tier 自動構成", "Auto-Configure 3-Tier")}
+          </button>
+        )}
+        {serverStatus.running || serverStatus.phase === "starting" ? (
+          <button
+            type="button"
+            onClick={() => void handleServerStop()}
+            disabled={serverBusy}
+            className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 px-2.5 py-1 text-xs font-medium text-rose-400 hover:bg-rose-500/10"
+          >
+            <Square className="h-3 w-3 fill-current" />
+            {tr(lang, "停止", "Stop")}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleServerStart()}
+            disabled={serverBusy}
+            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium"
+            style={{
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-fg)",
+            }}
+          >
+            <Play className="h-3 w-3 fill-current" />
+            {tr(lang, "起動", "Start")}
+          </button>
+        )}
+      </div>
+    }
+  >
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex items-center gap-2">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              serverStatus.phase === "starting"
+                ? "bg-amber-400"
+                : serverStatus.running
+                  ? "bg-emerald-400"
+                  : "bg-zinc-500"
+            }`}
+          />
+          {tr(lang, "主力", "Main")}:{" "}
+          {serverStatus.phase === "starting"
+            ? tr(lang, "起動中...", "Starting...")
+            : serverStatus.running
+              ? serverStatus.mainExternal
+                ? tr(lang, "外部稼働中", "External")
+                : `${tr(lang, "稼働中", "Running")} · PID ${serverStatus.pid ?? "?"}`
+              : tr(lang, "停止中", "Stopped")}
+        </span>
+        {(serverDraft.launchRouter || serverStatus.routerRunning) && (
+          <span
+            className="flex items-center gap-1.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                serverStatus.routerRunning
+                  ? "bg-emerald-400"
+                  : "bg-zinc-500"
+              }`}
+            />
+            126M:{" "}
+            {serverStatus.routerRunning
+              ? serverStatus.routerExternal
+                ? tr(lang, "外部", "External")
+                : `PID ${serverStatus.routerPid ?? "?"}`
+              : tr(lang, "停止", "Stopped")}
+          </span>
+        )}
+      </div>
+      <span
+        className="font-mono text-[11px]"
+        style={{ color: "var(--text-secondary)" }}
+      >
+        {serverStatus.url ??
+          `http://${serverDraft.host}:${serverDraft.port}`}
+      </span>
+    </div>
+
+    {/* 自動起動・自動終了ライフサイクル設定 */}
+    <div
+      className="flex items-center justify-between gap-4 px-4 py-3"
+      style={hairline}
+    >
+      <div>
+        <p className="text-xs font-medium">
+          {tr(lang, "アプリ起動時に自動起動", "Auto-start on launch")}
+        </p>
+        <p
+          className="mt-0.5 text-[11px]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {tr(
+            lang,
+            ".exe を開くだけでローカルサーバーをバックグラウンド起動します",
+            "Launch local llama-server automatically in the background when opening the app",
+          )}
+        </p>
+      </div>
+      <ToggleSwitch
+        checked={Boolean(serverDraft.autoStart)}
+        onChange={(v) => {
+          const next = { ...serverDraft, autoStart: v };
+          setServerDraft(next);
+          void updateServerConfig(next);
+          onSavedPulse();
+        }}
+        ariaLabel={tr(lang, "アプリ起動時に自動起動", "Auto-start on launch")}
+      />
+    </div>
+    <div
+      className="flex items-center justify-between gap-4 px-4 py-3"
+      style={hairline}
+    >
+      <div>
+        <p className="text-xs font-medium">
+          {tr(
+            lang,
+            "アプリ終了時に VRAM を自動解放",
+            "Release VRAM automatically on exit",
+          )}
+        </p>
+        <p
+          className="mt-0.5 text-[11px]"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {tr(
+            lang,
+            "このアプリから起動したサーバーのみ終了時に自動停止します",
+            "Stops managed child llama-server processes on app close (external servers are untouched)",
+          )}
+        </p>
+      </div>
+      <ToggleSwitch
+        checked={serverDraft.autoStopOnExit !== false}
+        onChange={(v) => {
+          const next = { ...serverDraft, autoStopOnExit: v };
+          setServerDraft(next);
+          void updateServerConfig(next);
+          onSavedPulse();
+        }}
+        ariaLabel={tr(
+          lang,
+          "アプリ終了時にVRAMを自動解放",
+          "Release VRAM on exit",
+        )}
+      />
+    </div>
+
+    <div className="space-y-3 p-4" style={hairline}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-[11px] font-medium">
+            {tr(lang, "llama-server パス", "llama-server Binary Path")}
+          </label>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={serverDraft.binaryPath}
+              onChange={(e) =>
+                setServerDraft((s) => ({
+                  ...s,
+                  binaryPath: e.target.value,
+                }))
+              }
+              onBlur={() => {
+                void updateServerConfig(serverDraft);
+                onSavedPulse();
+              }}
+              placeholder="llama-server.exe"
+              className={`${inputCls} flex-1 font-mono`}
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={() =>
+                void handlePickServerFile("binaryPath", "exe")
+              }
+              className={secondaryBtnCls}
+              style={{ borderColor: "var(--border-subtle)" }}
+              aria-label={tr(
+                lang,
+                "llama-server を選択",
+                "Browse llama-server binary",
+              )}
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium">
+            {tr(lang, "主力 GGUF モデルパス", "Main GGUF Model Path")}
+          </label>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={serverDraft.modelPath}
+              onChange={(e) =>
+                setServerDraft((s) => ({
+                  ...s,
+                  modelPath: e.target.value,
+                }))
+              }
+              onBlur={() => {
+                void updateServerConfig(serverDraft);
+                onSavedPulse();
+              }}
+              placeholder="model.gguf"
+              className={`${inputCls} flex-1 font-mono`}
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={() =>
+                void handlePickServerFile("modelPath", "gguf")
+              }
+              className={secondaryBtnCls}
+              style={{ borderColor: "var(--border-subtle)" }}
+              aria-label={tr(
+                lang,
+                "主力 GGUF を選択",
+                "Browse main GGUF model",
+              )}
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div>
+          <label className="mb-1 block text-[11px] font-medium">
+            Port
+          </label>
+          <input
+            type="number"
+            value={serverDraft.port}
+            onChange={(e) =>
+              setServerDraft((s) => ({
+                ...s,
+                port: Number(e.target.value) || 1235,
+              }))
+            }
+            onBlur={() => {
+              void updateServerConfig(serverDraft);
+              onSavedPulse();
+            }}
+            className={`${inputCls} font-mono`}
+            style={inputStyle}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium">
+            Context (-c)
+          </label>
+          <input
+            type="number"
+            step={1024}
+            value={serverDraft.ctxSize}
+            onChange={(e) =>
+              setServerDraft((s) => ({
+                ...s,
+                ctxSize: Number(e.target.value) || 8192,
+              }))
+            }
+            onBlur={() => {
+              void updateServerConfig(serverDraft);
+              onSavedPulse();
+            }}
+            className={`${inputCls} font-mono`}
+            style={inputStyle}
+          />
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {[
+              { label: "32K", value: 32768 },
+              { label: "64K", value: 65536 },
+              { label: "128K", value: 131072 },
+              { label: "256K", value: 262144 },
+            ].map((preset) => {
+              const active = serverDraft.ctxSize === preset.value;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => {
+                    const next = {
+                      ...serverDraft,
+                      ctxSize: preset.value,
+                    };
+                    setServerDraft(next);
+                    void updateServerConfig(next);
+                    onSavedPulse();
+                  }}
+                  className="rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition-colors duration-100"
+                  style={{
+                    backgroundColor: active
+                      ? "var(--accent)"
+                      : "transparent",
+                    color: active
+                      ? "var(--accent-fg)"
+                      : "var(--text-secondary)",
+                    borderColor: active
+                      ? "transparent"
+                      : "var(--border-subtle)",
+                  }}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium">
+            KV Cache
+          </label>
+          <SelectMenu
+            value={serverDraft.kvCacheType}
+            onChange={(val) => {
+              const next = {
+                ...serverDraft,
+                kvCacheType: val,
+              };
+              setServerDraft(next);
+              void updateServerConfig(next);
+              onSavedPulse();
+            }}
+            className="w-full font-mono"
+            options={[
+              { value: "f16", label: "f16" },
+              { value: "q8_0", label: "q8_0" },
+              { value: "q4_0", label: "q4_0" },
+            ]}
+            ariaLabel="KV cache quantization"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-medium">
+            {tr(lang, "モデル Alias", "Model Alias")}
+          </label>
+          <input
+            type="text"
+            value={serverDraft.modelAlias ?? ""}
+            onChange={(e) =>
+              setServerDraft((s) => ({
+                ...s,
+                modelAlias: e.target.value,
+              }))
+            }
+            onBlur={() => {
+              void updateServerConfig(serverDraft);
+              onSavedPulse();
+            }}
+            placeholder="noahs-ark-9b"
+            className={`${inputCls} font-mono`}
+            style={inputStyle}
+          />
+        </div>
+      </div>
+
+      {/* Vision (mmproj) */}
+      <div
+        className="space-y-2.5 border-t pt-3"
+        style={hairline}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium">
+              {tr(lang, "Vision (mmproj) をロード", "Load Vision (mmproj)")}
+            </p>
+            <p
+              className="mt-0.5 text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(
+                lang,
+                "画像入力対応モデル向けに mmproj GGUF を追加します",
+                "Attach a multimodal mmproj GGUF for image inputs",
+              )}
+            </p>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(serverDraft.withVision)}
+            onChange={(v) => {
+              const next = { ...serverDraft, withVision: v };
+              setServerDraft(next);
+              void updateServerConfig(next);
+              onSavedPulse();
+            }}
+            ariaLabel={tr(lang, "Vision mmproj をロード", "Load Vision mmproj")}
+          />
+        </div>
+        {serverDraft.withVision && (
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={serverDraft.mmprojPath ?? ""}
+              onChange={(e) =>
+                setServerDraft((s) => ({
+                  ...s,
+                  mmprojPath: e.target.value,
+                }))
+              }
+              onBlur={() => {
+                void updateServerConfig(serverDraft);
+                onSavedPulse();
+              }}
+              placeholder="mmproj-*.gguf"
+              className={`${inputCls} flex-1 font-mono`}
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={() =>
+                void handlePickServerFile("mmprojPath", "gguf")
+              }
+              className={secondaryBtnCls}
+              style={{ borderColor: "var(--border-subtle)" }}
+              aria-label={tr(
+                lang,
+                "mmproj GGUF を選択",
+                "Browse mmproj GGUF",
+              )}
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* llama-server 公式ルーターモード (--models-dir) */}
+      <div
+        className="space-y-2.5 border-t pt-3"
+        style={hairline}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium">
+              {tr(
+                lang,
+                "llama-server 公式ルーターモード（--models-dir 自動切替）",
+                "llama-server Official Router Mode (--models-dir auto-switching)",
+              )}
+            </p>
+            <p
+              className="mt-0.5 text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(
+                lang,
+                "フォルダ内の複数 GGUF を単一 GPU のまま LRU で自動ロード・アンロードします",
+                "On-demand LRU multi-GGUF switching on a single GPU without external proxies",
+              )}
+            </p>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(serverDraft.routerMode)}
+            onChange={(v) => {
+              const next = { ...serverDraft, routerMode: v };
+              setServerDraft(next);
+              void updateServerConfig(next);
+              onSavedPulse();
+            }}
+            ariaLabel={tr(
+              lang,
+              "公式ルーターモード",
+              "Official Router Mode",
+            )}
+          />
+        </div>
+        {serverDraft.routerMode && (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "モデルフォルダ (--models-dir)", "Models Folder (--models-dir)")}
+              </label>
+              <input
+                type="text"
+                value={serverDraft.modelsDir ?? ""}
+                onChange={(e) =>
+                  setServerDraft((s) => ({ ...s, modelsDir: e.target.value }))
+                }
+                onBlur={() => {
+                  void updateServerConfig(serverDraft);
+                  onSavedPulse();
+                }}
+                placeholder="C:\models"
+                className={`${inputCls} font-mono`}
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "同時ロード上限 (--models-max)", "Max Loaded (--models-max)")}
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={16}
+                value={serverDraft.modelsMax ?? 1}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(16, Number(e.target.value) || 1));
+                  const next = { ...serverDraft, modelsMax: val };
+                  setServerDraft(next);
+                  void updateServerConfig(next);
+                  onSavedPulse();
+                }}
+                className={`${inputCls} font-mono`}
+                style={inputStyle}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 126M ルーター同時起動 */}
+      <div
+        className="space-y-2.5 border-t pt-3"
+        style={hairline}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium">
+              {tr(
+                lang,
+                "126M ルーターも同時起動",
+                "Launch 126M Router alongside Main",
+              )}
+            </p>
+            <p
+              className="mt-0.5 text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {tr(
+                lang,
+                "Auto-Router 用の軽量 126M サーバーを一緒に起動・停止します",
+                "Start and stop the lightweight 126M Auto-Router server together",
+              )}
+            </p>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(serverDraft.launchRouter)}
+            onChange={(v) => {
+              const next = { ...serverDraft, launchRouter: v };
+              setServerDraft(next);
+              void updateServerConfig(next);
+              onSavedPulse();
+            }}
+            ariaLabel={tr(
+              lang,
+              "126M ルーターも同時起動",
+              "Launch 126M Router together",
+            )}
+          />
+        </div>
+        {serverDraft.launchRouter && (
+          <div className="space-y-2.5">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "ルーター GGUF パス", "Router GGUF Path")}
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={serverDraft.routerModelPath ?? ""}
+                  onChange={(e) =>
+                    setServerDraft((s) => ({
+                      ...s,
+                      routerModelPath: e.target.value,
+                    }))
+                  }
+                  onBlur={() => {
+                    void updateServerConfig(serverDraft);
+                    onSavedPulse();
+                  }}
+                  placeholder="Noahs-Ark-Router-126M-F16.gguf"
+                  className={`${inputCls} flex-1 font-mono`}
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handlePickServerFile(
+                      "routerModelPath",
+                      "gguf",
+                    )
+                  }
+                  className={secondaryBtnCls}
+                  style={{ borderColor: "var(--border-subtle)" }}
+                  aria-label={tr(
+                    lang,
+                    "ルーター GGUF を選択",
+                    "Browse router GGUF",
+                  )}
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium">
+                  {tr(lang, "ルーター Port", "Router Port")}
+                </label>
+                <input
+                  type="number"
+                  value={serverDraft.routerPort ?? 1236}
+                  onChange={(e) =>
+                    setServerDraft((s) => ({
+                      ...s,
+                      routerPort: Number(e.target.value) || 1236,
+                    }))
+                  }
+                  onBlur={() => {
+                    void updateServerConfig(serverDraft);
+                    onSavedPulse();
+                  }}
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium">
+                  {tr(lang, "ルーター Alias", "Router Alias")}
+                </label>
+                <input
+                  type="text"
+                  value={serverDraft.routerAlias ?? "noahs-ark-router-126m"}
+                  onChange={(e) =>
+                    setServerDraft((s) => ({
+                      ...s,
+                      routerAlias: e.target.value,
+                    }))
+                  }
+                  onBlur={() => {
+                    void updateServerConfig(serverDraft);
+                    onSavedPulse();
+                  }}
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <div>
+                <p className="text-xs font-medium">
+                  {tr(
+                    lang,
+                    "ルーターを CPU 専用で実行（VRAM 0 MiB）",
+                    "Run Router on CPU only (0 MiB VRAM)",
+                  )}
+                </p>
+                <p
+                  className="mt-0.5 text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "Vision 併用時や VRAM を温存したい場合に有効にします",
+                    "Enable when pairing Vision or preserving maximum GPU VRAM",
+                  )}
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(serverDraft.routerCpuOnly)}
+                onChange={(v) => {
+                  const next = { ...serverDraft, routerCpuOnly: v };
+                  setServerDraft(next);
+                  void updateServerConfig(next);
+                  onSavedPulse();
+                }}
+                ariaLabel={tr(
+                  lang,
+                  "ルーターをCPU専用で実行",
+                  "Run Router on CPU only",
+                )}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {(serverErr || serverStatus.lastError) && (
+        <p className="text-xs text-rose-400">
+          {serverErr ?? serverStatus.lastError}
+        </p>
+      )}
+    </div>
+
+    <div
+      className="flex items-center justify-between gap-4 px-4 py-2.5"
+      style={hairline}
+    >
+      <span className="text-xs">
+        {tr(
+          lang,
+          "ログ内のリクエスト内容をマスク",
+          "Mask request contents in server logs",
+        )}
+      </span>
+      <div className="flex items-center gap-2.5">
+        <ToggleSwitch
+          checked={maskServerLogs}
+          onChange={(v) => void patchUi({ maskServerLogs: v })}
+          ariaLabel={tr(
+            lang,
+            "ログ内のリクエスト内容をマスク",
+            "Mask request contents in server logs",
+          )}
+        />
+        <button
+          type="button"
+          onClick={clearServerLogs}
+          className={secondaryBtnCls}
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          {tr(lang, "クリア", "Clear")}
+        </button>
+      </div>
+    </div>
+    <div className="p-3" style={hairline}>
+      <div className="h-52 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0b0b0d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+        {displayedLogs.length === 0 ? (
+          <div className="flex h-full items-center justify-center gap-1.5 text-zinc-500">
+            <Terminal className="h-3.5 w-3.5" />
+            <span>
+              {tr(lang, "ログ出力はありません", "No server logs yet")}
+            </span>
+          </div>
+        ) : (
+          displayedLogs.map((line, idx) => (
+            <div key={idx} className="whitespace-pre-wrap break-all">
+              {line}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  </GroupSheet>
+
+  {/* Claude Code / External Agent Bridge (llama-server native Anthropic /v1/messages) */}
+  {(() => {
+    const {
+      baseUrl: bridgeBaseUrl,
+      powershell: psSnippet,
+      bash: shSnippet,
+    } = buildClaudeCodeBridgeSnippets({
+        serverUrl: serverStatus.url,
+        host: serverDraft.host,
+        port: serverDraft.port,
+        model:
+          (serverDraft.modelAlias ?? "").trim() ||
+          config.defaultModel ||
+          "noahs-ark-9b",
+      });
+    const copySnippet = (kind: "ps" | "sh", textToCopy: string) => {
+      void navigator.clipboard
+        ?.writeText(textToCopy)
+        .then(() => {
+          setBridgeCopied(kind);
+          showToast(
+            tr(
+              lang,
+              "Claude Code 接続コマンドをコピーしました",
+              "Copied Claude Code connection snippet",
+            ),
+          );
+          setTimeout(() => setBridgeCopied(null), 1800);
+        })
+        .catch(() => {});
+    };
+    return (
+      <GroupSheet
+        label={tr(
+          lang,
+          "外部エージェント接続（Claude Code / Anthropic /v1/messages）",
+          "External Agent Bridge (Claude Code / Anthropic /v1/messages)",
+        )}
+      >
+        <div className="space-y-3 p-4 text-xs">
+          <p
+            className="text-[11px] leading-relaxed"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {tr(
+              lang,
+              "最新の llama-server は Anthropic Messages API (/v1/messages) にネイティブ対応しています。管理起動中のローカル 9B サーバーへ Claude Code や Aider をそのまま接続できます。",
+              "Modern llama-server builds natively expose Anthropic's Messages API (/v1/messages), letting Claude Code or Aider connect directly to your managed local 9B server.",
+            )}
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div
+              className="rounded-md border p-2.5"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-mono text-[10.5px] font-medium">
+                  PowerShell (Windows)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copySnippet("ps", psSnippet)}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] transition hover:bg-black/10 dark:hover:bg-white/10"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {bridgeCopied === "ps" ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {bridgeCopied === "ps"
+                    ? tr(lang, "コピー済", "Copied")
+                    : tr(lang, "コピー", "Copy")}
+                </button>
+              </div>
+              <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
+                {psSnippet}
+              </pre>
+            </div>
+            <div
+              className="rounded-md border p-2.5"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-mono text-[10.5px] font-medium">
+                  Bash / Zsh
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copySnippet("sh", shSnippet)}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] transition hover:bg-black/10 dark:hover:bg-white/10"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {bridgeCopied === "sh" ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {bridgeCopied === "sh"
+                    ? tr(lang, "コピー済", "Copied")
+                    : tr(lang, "コピー", "Copy")}
+                </button>
+              </div>
+              <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
+                {shSnippet}
+              </pre>
+            </div>
+          </div>
+          <p
+            className="text-[10.5px]"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {tr(
+              lang,
+              "OpenAI 互換ツール向けベース URL: " +
+                `${bridgeBaseUrl}/v1（アプリ終了後も常駐させたい場合は上の「アプリ終了時に VRAM を自動解放」を OFF にしてください）`,
+              `OpenAI-compatible base URL: ${bridgeBaseUrl}/v1 (turn OFF "Release VRAM on exit" above to keep llama-server running after closing this window).`,
+            )}
+          </p>
+        </div>
+      </GroupSheet>
+    );
+  })()}
+    </>
+  );
+}

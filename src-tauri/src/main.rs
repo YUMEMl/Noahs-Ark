@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod metrics;
 pub mod rag;
 pub mod router;
+pub mod runtime_hub;
 pub mod secret;
 pub mod server;
 pub mod shell;
@@ -308,6 +309,8 @@ fn main() {
             commands::get_hub_catalog,
             commands::download_hub_model,
             commands::cancel_hub_download,
+            commands::check_llama_runtime_release,
+            commands::install_llama_runtime,
             commands::update_mcp_servers,
             commands::mcp_list_tools,
             commands::mcp_call_tool,

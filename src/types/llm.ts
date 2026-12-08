@@ -303,10 +303,44 @@ export interface DownloadProgressEvent {
   downloadedBytes: number;
   totalBytes: number;
   percent: number;
-  phase: "downloading" | "verifying" | "done" | "cancelled" | "error";
+  phase:
+    | "fetching"
+    | "downloading"
+    | "verifying"
+    | "extracting"
+    | "done"
+    | "cancelled"
+    | "error";
   savedPath: string | null;
   sha256: string | null;
   error: string | null;
+}
+
+export type RuntimeBackend = "cuda" | "vulkan" | "cpu";
+
+export interface RuntimeAssetInfo {
+  name: string;
+  url: string;
+  sizeBytes: number;
+  sha256: string | null;
+}
+
+export interface RuntimeReleaseInfo {
+  tag: string;
+  publishedAt: string;
+  htmlUrl: string;
+  backend: RuntimeBackend | string;
+  primaryAsset: RuntimeAssetInfo;
+  cudartAsset: RuntimeAssetInfo | null;
+}
+
+export interface RuntimeInstallResult {
+  tag: string;
+  backend: RuntimeBackend | string;
+  installDir: string;
+  binaryPath: string;
+  extractedFiles: string[];
+  sha256: string;
 }
 
 export interface AppConfig {
