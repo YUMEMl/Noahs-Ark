@@ -664,3 +664,91 @@ fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
         );
     }
 }
+
+#[tokio::test]
+async fn e2e_versioned_openai_endpoint_avoids_duplicate_v1_and_streams_over_real_http() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (req_tx, req_rx) = tokio::sync::oneshot::channel::<String>();
+
+    let srv = tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let n = sock.read(&mut buf).await.unwrap();
+        let raw_req = String::from_utf8_lossy(&buf[..n]).to_string();
+        let _ = req_tx.send(raw_req);
+
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Gemini\"}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":2}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        sock.write_all(resp.as_bytes()).await.unwrap();
+    });
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let (_abort_tx, abort_rx) = oneshot::channel();
+    let events = std::sync::Mutex::new(Vec::new());
+    let history = vec![ChatMessage {
+        id: "u1".to_string(),
+        role: "user".to_string(),
+        content: "Say hello".to_string(),
+        reasoning: None,
+        created_at: "2026-12-08T00:00:00Z".to_string(),
+        metrics: None,
+        parent_id: None,
+        sibling_index: 0,
+        sibling_count: 1,
+        sibling_ids: vec!["u1".to_string()],
+        images: vec![],
+        rag_sources: vec![],
+        tool_calls: vec![],
+        task_progress: None,
+        route_decision: None,
+    }];
+    let outcome = stream_chat_completion_with_sink(
+        |ev| events.lock().unwrap().push(ev),
+        &client,
+        &format!("http://127.0.0.1:{}/v1beta/openai", port),
+        "test-api-key",
+        "gemini-2.5-flash",
+        "You are helpful.",
+        &history,
+        "Say hello",
+        &ModelParams::default(),
+        32768,
+        false,
+        false,
+        "",
+        PermissionLevel::Off,
+        &[],
+        0,
+        "sess-1",
+        "msg-1",
+        abort_rx,
+    )
+    .await;
+
+    srv.await.unwrap();
+    let raw_req = req_rx.await.unwrap();
+    let first_line = raw_req.lines().next().unwrap_or("");
+    assert!(
+        first_line.starts_with("POST /v1beta/openai/chat/completions "),
+        "expected versioned path without duplicate /v1, got: {}",
+        first_line
+    );
+    assert!(
+        raw_req.contains("authorization: Bearer test-api-key")
+            || raw_req.contains("Authorization: Bearer test-api-key"),
+        "expected Bearer auth header"
+    );
+    assert_eq!(outcome.content, "Hello Gemini");
+}

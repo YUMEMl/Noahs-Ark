@@ -19,8 +19,8 @@
   - Hugging Face / GitHub Releases からの `.gguf` レジューム対応ストリーミング取得・SHA-256 検証・許可ホスト制限・企業プロキシ（`HTTPS_PROXY` / `HTTP_PROXY`）対応。
   - アプリ起動時に主力モデル（`:1235`）と 126M ルーター（`:1236`）を自動起動し、終了・クラッシュ・強制終了時も Win32 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）で管理下サーバーのみ確実停止して VRAM を解放します。
   - `llama-server` 公式ルーターモード（`--models-dir` / `--models-max` / `--models-preset`）、Vision（`mmproj`）、CPU ルーター（VRAM `0 MiB`）、**Claude Code `/v1/messages` 接続スニペット** に対応。
-- **ローカル ⇄ クラウド API シームレス切替**:
-  - 入力欄から 1 クリックでローカル／クラウドを切替可能。クラウド接続時は `llama.cpp` 専用パラメータ（`min_p`・`repeat_penalty`・`dry_multiplier`・`mirostat`・`xtc_probability`・`grammar` 等）を自動除外して HTTP 400 を防ぎ、Google Gemini（`/v1beta/openai`）等の独自バージョンパスも `/v1` 二重付与なしで接続します。
+- **ローカル ⇄ クラウド API シームレス切替 ＆ 初回クイックセットアップ**:
+  - 未接続時の初回クイックセットアップバー（ランタイム＆モデル導入／ローカル自動検出／クラウド API 接続）と、主要プロバイダー 1 クリックプリセット（**OpenAI** / **OpenRouter** / **Google Gemini `/v1beta/openai`** / **Groq** / **DeepSeek** / **xAI** / **llama-server** / **LM Studio** / **Ollama**）、さらにコンポーザーからの 1 クリック切替を搭載。クラウド接続時は `llama.cpp` 専用パラメータ（`min_p`・`repeat_penalty`・`dry_multiplier`・`mirostat`・`xtc_probability`・`grammar` 等）を自動除外して HTTP 400 を防ぎ、独自バージョンパスも `/v1` 二重付与なしで接続します。
 - **自律ワークスペースエージェント・MCP・Hybrid RAG v2・Quick Ask**:
   - `list_files` / `read_file` / `search_files` / `write_file` / `run_command` / オプトイン `web_search` の自律ループ、4 段階シェル権限（`オフ` / `毎回確認` / `自動レビュー` / `すべて許可`）、インライン許可／拒否承認バナー、Windows PowerShell UTF-8 出力、**Unified Diff ＆ 1 クリック復元チェックポイント**、手動（`/compact`）＆自動コンテキスト圧縮。
   - **ネイティブ MCP（`stdio` JSON-RPC 2.0）** クライアント（権限ポリシー連動・`env` の DPAPI 暗号化保護）。

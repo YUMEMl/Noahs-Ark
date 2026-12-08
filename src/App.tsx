@@ -742,7 +742,7 @@ export default function App() {
                   <CompareView />
                 </Suspense>
               ) : (
-                <ChatView />
+                <ChatView onOpenSettings={openSettingsAt} />
               )}
             </main>
 

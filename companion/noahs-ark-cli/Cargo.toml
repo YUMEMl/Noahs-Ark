@@ -8,5 +8,5 @@ description = "Pipe-friendly headless CLI sharing Noah's Ark SQLite database, lo
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
 reqwest = { version = "0.12", features = ["json"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 serde_json = "1.0"

@@ -1,28 +1,14 @@
 import {
   ArrowUp,
-  Ban,
   BookOpen,
   Bot,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Cloud,
-  Cpu,
   FileCode2,
   FileText,
   Film,
-  Gauge,
   Globe,
-  Hand,
-  Image as ImageIcon,
   Mic,
   MicOff,
-  Plus,
-  RefreshCw,
   Route,
-  Server,
-  ShieldAlert,
-  ShieldCheck,
   Square,
   X,
 } from "lucide-react";
@@ -52,11 +38,13 @@ import { resolveLanguage, tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import { useChatStore } from "../store/chatStore";
+import { ModelProfileUsagePicker } from "./input/ModelProfileUsagePicker";
+import { PermissionPicker } from "./input/PermissionPicker";
+import { PlusActionMenu } from "./input/PlusActionMenu";
 import {
   DEFAULT_AUTO_ROUTER_CONFIG,
   type AttachedFile,
   type ImageAttachment,
-  type LanguageMode,
   type PermissionLevel,
 } from "../types/llm";
 
@@ -90,63 +78,6 @@ interface InputBarProps {
   centered?: boolean;
 }
 
-function getPermissionOptions(lang: LanguageMode): {
-  level: PermissionLevel;
-  title: string;
-  desc: string;
-}[] {
-  return [
-    {
-      level: "off",
-      title: tr(lang, "オフ", "Off"),
-      desc: tr(
-        lang,
-        "シェルコマンドを許可しない",
-        "Disallow shell commands",
-      ),
-    },
-    {
-      level: "ask",
-      title: tr(lang, "毎回確認", "Ask Every Time"),
-      desc: tr(
-        lang,
-        "コマンドを実行するたびに確認",
-        "Confirm before executing every command",
-      ),
-    },
-    {
-      level: "auto_review",
-      title: tr(lang, "自動レビュー", "Auto-Review"),
-      desc: tr(
-        lang,
-        "エージェントがコマンドをレビュー",
-        "Auto-allow safe read-only commands; prompt for writes/risky ops",
-      ),
-    },
-    {
-      level: "allow_all",
-      title: tr(lang, "すべて許可", "Allow All"),
-      desc: tr(
-        lang,
-        "エージェントにすべてのコマンドの実行を許可",
-        "Allow agent to run all commands without prompting",
-      ),
-    },
-  ];
-}
-
-function PermissionIcon({
-  level,
-  className = "h-4 w-4",
-}: {
-  level: PermissionLevel;
-  className?: string;
-}) {
-  if (level === "off") return <Ban className={className} />;
-  if (level === "ask") return <Hand className={className} />;
-  if (level === "auto_review") return <ShieldCheck className={className} />;
-  return <ShieldAlert className={className} />;
-}
 
 export function InputBar({ centered = false }: InputBarProps) {
   const [text, setText] = useState("");
@@ -178,24 +109,19 @@ export function InputBar({ centered = false }: InputBarProps) {
   const currentSession = useChatStore((s) => s.currentSession);
   const config = useChatStore((s) => s.config);
   const serverCtxSize = useChatStore((s) => s.serverCtxSize);
-  const connectionStatus = useChatStore((s) => s.connectionStatus);
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
   const models = useChatStore((s) => s.models);
-  const modelsLoading = useChatStore((s) => s.modelsLoading);
   const workspaceFiles = useChatStore((s) => s.workspaceFiles);
   const streamingMessages = useChatStore((s) => s.streamingMessages);
   const compareMode = useChatStore((s) => s.compareMode);
   const isLight = config?.ui.theme === "light";
   const lang = resolveLanguage(config?.ui.language);
-  const permissionOptions = getPermissionOptions(lang);
 
   const sendMessage = useChatStore((s) => s.sendMessage);
   const abortCurrentSession = useChatStore((s) => s.abortCurrentSession);
   const compactSession = useChatStore((s) => s.compactSession);
   const compacting = useChatStore((s) => s.compacting);
   const setModel = useChatStore((s) => s.setModel);
-  const applyProfile = useChatStore((s) => s.applyProfile);
-  const refreshModels = useChatStore((s) => s.refreshModels);
   const updateRagConfig = useChatStore((s) => s.updateRagConfig);
   const updatePermissionLevel = useChatStore((s) => s.updatePermissionLevel);
   const setAgentMode = useChatStore((s) => s.setAgentMode);
@@ -1230,659 +1156,43 @@ export function InputBar({ centered = false }: InputBarProps) {
           {/* Composer toolbar: Left = + | Model & Profile Picker (with right-side Usage flyout) | Permission + Modes / Right = Mic + Send */}
           <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 pb-2.5 pt-1">
             <div className="flex flex-wrap items-center gap-1">
-              {/* + 統合アクションポップオーバー */}
-              <div ref={plusMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPermMenuOpen(false);
-                    setPlusMenuOpen((o) => !o);
-                  }}
-                  disabled={isStreaming || compacting || attachProcessing}
-                  className={iconBtnCls}
-                  title={tr(lang, "添付・モード切替", "Attach & Modes")}
-                  aria-label={tr(
-                    lang,
-                    "添付とモードメニュー",
-                    "Attachments and mode menu",
-                  )}
-                  aria-expanded={plusMenuOpen}
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
+              <PlusActionMenu
+                lang={lang}
+                disabled={isStreaming || compacting || attachProcessing}
+                iconBtnCls={iconBtnCls}
+                plusMenuOpen={plusMenuOpen}
+                setPlusMenuOpen={setPlusMenuOpen}
+                setPermMenuOpen={setPermMenuOpen}
+                plusMenuRef={plusMenuRef}
+                fileInputRef={fileInputRef}
+                mediaInputRef={mediaInputRef}
+              />
 
-                {plusMenuOpen && (
-                  <div className="ui-popover animate-popover-in absolute bottom-9 left-0 z-40 w-64 overflow-hidden p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlusMenuOpen(false);
-                        fileInputRef.current?.click();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
-                    >
-                      <FileText
-                        className="h-3.5 w-3.5 shrink-0"
-                        style={{ color: "var(--text-muted)" }}
-                      />
-                      <span>
-                        {tr(lang, "ファイルを添付", "Attach files")}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlusMenuOpen(false);
-                        mediaInputRef.current?.click();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
-                    >
-                      <ImageIcon
-                        className="h-3.5 w-3.5 shrink-0"
-                        style={{ color: "var(--text-muted)" }}
-                      />
-                      <span>
-                        {tr(lang, "画像・動画を添付", "Attach images / video")}
-                      </span>
-                    </button>
+              <ModelProfileUsagePicker
+                lang={lang}
+                isLight={isLight}
+                ctxPct={ctxPct}
+                ctxLimit={ctxLimit}
+                estTokens={estTokens}
+                modelMenuOpen={modelMenuOpen}
+                setModelMenuOpen={setModelMenuOpen}
+                usagePanelOpen={usagePanelOpen}
+                setUsagePanelOpen={setUsagePanelOpen}
+                setPlusMenuOpen={setPlusMenuOpen}
+                setPermMenuOpen={setPermMenuOpen}
+                modelMenuRef={modelMenuRef}
+              />
 
-                    {config && (
-                      <>
-                        <div
-                          className="my-1 h-px"
-                          style={{ backgroundColor: "var(--border-subtle)" }}
-                        />
-                        <div
-                          className="px-2.5 py-1 text-[10px] font-medium"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          {tr(lang, "モード切替", "Modes")}
-                        </div>
-
-                        {[
-                          {
-                            id: "auto",
-                            label: "Auto-Router (126M)",
-                            icon: Route,
-                            active: routerCfg.enabled,
-                            toggle: () =>
-                              void setRouterConfig({
-                                ...routerCfg,
-                                enabled: !routerCfg.enabled,
-                              }),
-                          },
-                          {
-                            id: "agent",
-                            label: tr(lang, "自律エージェント", "Agent Mode"),
-                            icon: Bot,
-                            active: config.agentMode,
-                            toggle: () => void setAgentMode(!config.agentMode),
-                          },
-                          {
-                            id: "rag",
-                            label: tr(lang, "ローカル RAG", "Local RAG"),
-                            icon: BookOpen,
-                            active: ragEnabled,
-                            toggle: () =>
-                              void updateRagConfig({
-                                ...config.rag,
-                                enabled: !ragEnabled,
-                              }),
-                          },
-                          {
-                            id: "web",
-                            label: tr(lang, "Web 検索", "Web Search"),
-                            icon: Globe,
-                            active: config.webSearchEnabled,
-                            toggle: () =>
-                              void setWebSearchEnabled(!config.webSearchEnabled),
-                          },
-                        ].map((item) => {
-                          const Icon = item.icon;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={item.toggle}
-                              className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
-                            >
-                              <span className="flex items-center gap-2.5">
-                                <Icon
-                                  className="h-3.5 w-3.5 shrink-0"
-                                  style={{
-                                    color: item.active
-                                      ? "var(--text-primary)"
-                                      : "var(--text-muted)",
-                                  }}
-                                />
-                                <span>{item.label}</span>
-                              </span>
-                              {item.active && (
-                                <Check
-                                  className="h-3.5 w-3.5 shrink-0"
-                                  style={{ color: "var(--accent)" }}
-                                />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Unified Model & Profile Picker (positioned right next to +; Usage flyout opens to the RIGHT) */}
-              {(() => {
-                const activeProfile = (config?.profiles ?? []).find(
-                  (p) =>
-                    p.apiUrl.replace(/\/+$/, "") ===
-                    (config?.apiUrl ?? "").replace(/\/+$/, ""),
-                );
-                const isLocalEndpoint =
-                  /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(
-                    config?.apiUrl ?? "",
-                  );
-                const activeModelName =
-                  currentSession?.model ||
-                  models[0] ||
-                  tr(lang, "モデル未選択", "No model");
-                const allModels =
-                  currentSession?.model && !models.includes(currentSession.model)
-                    ? [currentSession.model, ...models]
-                    : models;
-                const ctxLeftPct = Math.max(0, 100 - ctxPct);
-                const vramFreePct =
-                  gpuTelemetry && gpuTelemetry.vramTotalMb > 0
-                    ? Math.max(
-                        0,
-                        Math.min(
-                          100,
-                          Math.round(
-                            ((gpuTelemetry.vramTotalMb - gpuTelemetry.vramUsedMb) /
-                              gpuTelemetry.vramTotalMb) *
-                              100,
-                          ),
-                        ),
-                      )
-                    : null;
-                const renderUsageRing = (pctLeft: number) => {
-                  const r = 7;
-                  const c = 2 * Math.PI * r;
-                  const offset = c * (1 - pctLeft / 100);
-                  const stroke =
-                    pctLeft <= 15
-                      ? "#f43f5e"
-                      : pctLeft <= 35
-                        ? "#f59e0b"
-                        : "#4ade80";
-                  return (
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 18 18"
-                      className="shrink-0 -rotate-90"
-                    >
-                      <circle
-                        cx="9"
-                        cy="9"
-                        r={r}
-                        fill="none"
-                        stroke={
-                          isLight
-                            ? "rgba(0,0,0,0.1)"
-                            : "rgba(255,255,255,0.14)"
-                        }
-                        strokeWidth="2"
-                      />
-                      <circle
-                        cx="9"
-                        cy="9"
-                        r={r}
-                        fill="none"
-                        stroke={stroke}
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeDasharray={c}
-                        strokeDashoffset={offset}
-                      />
-                    </svg>
-                  );
-                };
-
-                return (
-                  <div ref={modelMenuRef} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setModelMenuOpen((v) => {
-                          if (v) setUsagePanelOpen(false);
-                          return !v;
-                        });
-                        setPlusMenuOpen(false);
-                        setPermMenuOpen(false);
-                      }}
-                      className={`flex h-7 max-w-[270px] items-center gap-1.5 rounded-lg px-2 text-[12.5px] transition-colors duration-100 ${
-                        modelMenuOpen
-                          ? isLight
-                            ? "bg-black/[0.07]"
-                            : "bg-white/[0.09]"
-                          : isLight
-                            ? "hover:bg-black/[0.05]"
-                            : "hover:bg-white/[0.06]"
-                      }`}
-                      style={{ color: "var(--text-primary)" }}
-                      title={tr(
-                        lang,
-                        "モデル・プロファイル・使用状況を切替",
-                        "Switch model, profile, and inspect usage",
-                      )}
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        className="shrink-0"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M8 1.2L9.8 6.2L14.8 8L9.8 9.8L8 14.8L6.2 9.8L1.2 8L6.2 6.2L8 1.2Z"
-                          fill={
-                            connectionStatus === "connected"
-                              ? "#4ade80"
-                              : connectionStatus === "error"
-                                ? "#f43f5e"
-                                : "#71717a"
-                          }
-                        />
-                      </svg>
-                      <span className="truncate font-semibold tracking-tight">
-                        {activeModelName}
-                      </span>
-                      <span
-                        className="hidden shrink-0 text-[12px] font-normal sm:inline"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        {activeProfile?.name ??
-                          (isLocalEndpoint
-                            ? tr(lang, "ローカル", "Local")
-                            : tr(lang, "クラウド", "Cloud"))}
-                      </span>
-                      <ChevronDown
-                        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-100 ${
-                          modelMenuOpen ? "rotate-180" : ""
-                        }`}
-                        style={{ color: "var(--text-muted)" }}
-                      />
-                    </button>
-
-                    {modelMenuOpen && (
-                      <div className="animate-popover-in absolute bottom-full left-0 z-50 mb-2.5 flex items-end gap-2">
-                        {/* Main Unified Model + Profile Popover (LEFT) */}
-                        <div className="ui-popover w-[300px] p-1.5">
-                          <div className="max-h-[210px] overflow-y-auto">
-                            {allModels.length > 0 ? (
-                              allModels.map((m) => {
-                                const isActive =
-                                  (currentSession?.model ?? "") === m;
-                                return (
-                                  <button
-                                    key={m}
-                                    type="button"
-                                    onClick={() => {
-                                      void setModel(m);
-                                      setModelMenuOpen(false);
-                                      setUsagePanelOpen(false);
-                                    }}
-                                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors duration-75 ${
-                                      isActive
-                                        ? isLight
-                                          ? "bg-black/[0.06]"
-                                          : "bg-white/[0.08]"
-                                        : isLight
-                                          ? "hover:bg-black/[0.04]"
-                                          : "hover:bg-white/[0.05]"
-                                    }`}
-                                  >
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      {isLocalEndpoint ? (
-                                        <Cpu className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                      ) : (
-                                        <Cloud className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                                      )}
-                                      <span className="truncate font-semibold">
-                                        {m}
-                                      </span>
-                                      <span
-                                        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                                          isLight
-                                            ? "bg-black/[0.06] text-zinc-600"
-                                            : "bg-white/[0.09] text-zinc-300"
-                                        }`}
-                                      >
-                                        {isLocalEndpoint
-                                          ? tr(lang, "ローカル", "Local")
-                                          : tr(lang, "クラウド", "Cloud")}
-                                      </span>
-                                    </div>
-                                    {isActive ? (
-                                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                    ) : (
-                                      <ChevronRight
-                                        className="h-3.5 w-3.5 shrink-0 opacity-35"
-                                      />
-                                    )}
-                                  </button>
-                                );
-                              })
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => void refreshModels()}
-                                disabled={modelsLoading}
-                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] ${
-                                  isLight
-                                    ? "hover:bg-black/[0.04]"
-                                    : "hover:bg-white/[0.05]"
-                                }`}
-                                style={{ color: "var(--text-secondary)" }}
-                              >
-                                <span className="flex items-center gap-2">
-                                  <RefreshCw
-                                    className={`h-3.5 w-3.5 ${modelsLoading ? "animate-spin" : ""}`}
-                                  />
-                                  {modelsLoading
-                                    ? tr(lang, "モデル読込中...", "Loading models...")
-                                    : tr(
-                                        lang,
-                                        "サーバーからモデル一覧を取得",
-                                        "Fetch models from server",
-                                      )}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-
-                          {(config?.profiles?.length ?? 0) > 0 && (
-                            <>
-                              <div
-                                className="my-1.5 border-t"
-                                style={{ borderColor: "var(--border-subtle)" }}
-                              />
-                              <div
-                                className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider"
-                                style={{ color: "var(--text-muted)" }}
-                              >
-                                {tr(lang, "接続プロファイル", "Profiles")}
-                              </div>
-                              <div className="max-h-[145px] overflow-y-auto">
-                                {(config?.profiles ?? []).map((p) => {
-                                  const isProfActive =
-                                    activeProfile?.id === p.id;
-                                  const profLocal =
-                                    /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(
-                                      p.apiUrl,
-                                    );
-                                  return (
-                                    <button
-                                      key={p.id}
-                                      type="button"
-                                      onClick={() => {
-                                        void applyProfile(p);
-                                        setModelMenuOpen(false);
-                                        setUsagePanelOpen(false);
-                                      }}
-                                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors duration-75 ${
-                                        isProfActive
-                                          ? isLight
-                                            ? "bg-black/[0.06]"
-                                            : "bg-white/[0.08]"
-                                          : isLight
-                                            ? "hover:bg-black/[0.04]"
-                                            : "hover:bg-white/[0.05]"
-                                      }`}
-                                    >
-                                      <div className="flex min-w-0 items-center gap-2">
-                                        {profLocal ? (
-                                          <Server
-                                            className="h-3.5 w-3.5 shrink-0"
-                                            style={{
-                                              color: "var(--text-muted)",
-                                            }}
-                                          />
-                                        ) : (
-                                          <Cloud className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                                        )}
-                                        <span className="truncate">
-                                          {p.name}
-                                        </span>
-                                      </div>
-                                      {isProfActive ? (
-                                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                      ) : (
-                                        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-35" />
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </>
-                          )}
-
-                          <div
-                            className="my-1.5 border-t"
-                            style={{ borderColor: "var(--border-subtle)" }}
-                          />
-                          <button
-                            type="button"
-                            onMouseEnter={() => setUsagePanelOpen(true)}
-                            onClick={() => setUsagePanelOpen((v) => !v)}
-                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors duration-75 ${
-                              usagePanelOpen
-                                ? isLight
-                                  ? "bg-black/[0.07]"
-                                  : "bg-white/[0.09]"
-                                : isLight
-                                  ? "hover:bg-black/[0.04]"
-                                  : "hover:bg-white/[0.05]"
-                            }`}
-                          >
-                            <span className="flex items-center gap-2">
-                              <Gauge className="h-3.5 w-3.5" />
-                              {tr(lang, "使用状況を表示", "View Usage")}
-                            </span>
-                            <ChevronRight
-                              className="h-3.5 w-3.5"
-                              style={{ color: "var(--text-muted)" }}
-                            />
-                          </button>
-                        </div>
-
-                        {/* Side Usage Flyout Card (RIGHT) */}
-                        {usagePanelOpen && (
-                          <div className="ui-popover w-[256px] p-3.5">
-                            <div
-                              className="mb-2.5 text-[11px] font-medium"
-                              style={{ color: "var(--text-muted)" }}
-                            >
-                              {tr(lang, "使用状況", "Usage")}
-                            </div>
-
-                            <div className="mb-3">
-                              <div className="mb-1.5 text-[12.5px] font-semibold">
-                                {tr(lang, "コンテキスト", "Context Window")}
-                              </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <div>
-                                  <div
-                                    className="text-[11.5px]"
-                                    style={{ color: "var(--text-secondary)" }}
-                                  >
-                                    {tr(lang, "残り容量", "Remaining")}
-                                  </div>
-                                  <div
-                                    className="font-mono text-[10.5px] tabular-nums"
-                                    style={{ color: "var(--text-muted)" }}
-                                  >
-                                    {estTokens.toLocaleString()} /{" "}
-                                    {formatCompactCtx(ctxLimit)} tok
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono text-[11.5px] tabular-nums">
-                                    {ctxLeftPct}% {tr(lang, "残", "left")}
-                                  </span>
-                                  {renderUsageRing(ctxLeftPct)}
-                                </div>
-                              </div>
-                            </div>
-
-                            {gpuTelemetry && vramFreePct !== null && (
-                              <div
-                                className="border-t pt-2.5"
-                                style={{ borderColor: "var(--border-subtle)" }}
-                              >
-                                <div className="mb-1.5 truncate text-[12.5px] font-semibold">
-                                  {gpuTelemetry.name}
-                                </div>
-                                <div className="flex items-center justify-between gap-2">
-                                  <div>
-                                    <div
-                                      className="text-[11.5px]"
-                                      style={{ color: "var(--text-secondary)" }}
-                                    >
-                                      {tr(lang, "VRAM 空き", "VRAM Free")}
-                                    </div>
-                                    <div
-                                      className="font-mono text-[10.5px] tabular-nums"
-                                      style={{ color: "var(--text-muted)" }}
-                                    >
-                                      {(gpuTelemetry.vramUsedMb / 1024).toFixed(
-                                        1,
-                                      )}{" "}
-                                      /{" "}
-                                      {(
-                                        gpuTelemetry.vramTotalMb / 1024
-                                      ).toFixed(1)}{" "}
-                                      GiB · {gpuTelemetry.temperatureC}°C
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-mono text-[11.5px] tabular-nums">
-                                      {vramFreePct}% {tr(lang, "残", "left")}
-                                    </span>
-                                    {renderUsageRing(vramFreePct)}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-
-                            <div
-                              className="mt-2.5 flex items-center justify-between border-t pt-2 text-[11px]"
-                              style={{
-                                borderColor: "var(--border-subtle)",
-                                color: "var(--text-muted)",
-                              }}
-                            >
-                              <span>
-                                {tr(lang, "126M ルーター", "126M Router")}
-                              </span>
-                              <span className="font-mono">
-                                {routerCfg.enabled
-                                  ? tr(lang, "有効", "ON")
-                                  : tr(lang, "無効", "OFF")}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* 4 段階コマンド実行権限セレクター */}
-              <div ref={permMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlusMenuOpen(false);
-                    setPermMenuOpen((o) => !o);
-                  }}
-                  className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-100 ${permBtnCls}`}
-                  title={`${tr(lang, "コマンド実行権限", "Command permission")}: ${
-                    permissionOptions.find((p) => p.level === permissionLevel)
-                      ?.title ?? tr(lang, "オフ", "Off")
-                  }`}
-                  aria-label="Command execution permission level"
-                >
-                  <PermissionIcon level={permissionLevel} className="h-3.5 w-3.5" />
-                </button>
-
-                {permMenuOpen && (
-                  <div className="ui-popover animate-popover-in absolute bottom-9 left-0 z-40 w-72 overflow-hidden p-1.5">
-                    <div
-                      className="px-2.5 py-1.5 text-[11px] font-medium"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      {tr(
-                        lang,
-                        "コマンド実行の承認ポリシー",
-                        "Command execution approval policy",
-                      )}
-                    </div>
-                    <div className="space-y-0.5">
-                      {permissionOptions.map((opt) => {
-                        const selected = permissionLevel === opt.level;
-                        return (
-                          <button
-                            key={opt.level}
-                            type="button"
-                            onClick={() => {
-                              setPermMenuOpen(false);
-                              void updatePermissionLevel(opt.level);
-                            }}
-                            className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-1.5 text-left transition-colors duration-100 hover:bg-black/5 dark:hover:bg-white/[0.05]"
-                            style={{
-                              backgroundColor: selected
-                                ? "var(--nav-active-bg)"
-                                : undefined,
-                            }}
-                          >
-                            <PermissionIcon
-                              level={opt.level}
-                              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                                opt.level === "allow_all"
-                                  ? "text-amber-400"
-                                  : opt.level === "auto_review"
-                                    ? "text-emerald-400"
-                                    : "text-zinc-400"
-                              }`}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-medium leading-tight">
-                                {opt.title}
-                              </div>
-                              <div
-                                className="mt-0.5 text-[11px]"
-                                style={{ color: "var(--text-muted)" }}
-                              >
-                                {opt.desc}
-                              </div>
-                            </div>
-                            {selected && (
-                              <Check
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                style={{ color: "var(--accent)" }}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <PermissionPicker
+                lang={lang}
+                permissionLevel={permissionLevel}
+                permBtnCls={permBtnCls}
+                permMenuOpen={permMenuOpen}
+                setPermMenuOpen={setPermMenuOpen}
+                setPlusMenuOpen={setPlusMenuOpen}
+                permMenuRef={permMenuRef}
+                updatePermissionLevel={updatePermissionLevel}
+              />
 
               {/* 有効化中モードのみの極小インジケーター */}
               {config && (

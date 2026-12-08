@@ -1,11 +1,27 @@
-import { ArrowDown, Check, Cpu, Radar, ShieldAlert, Terminal, X } from "lucide-react";
+import {
+  ArrowDown,
+  Check,
+  Cloud,
+  Cpu,
+  Download,
+  Radar,
+  ShieldAlert,
+  Terminal,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
+import { shouldShowFirstRunSetup } from "../lib/providerPresets";
+import type { SettingsTab } from "../lib/settingsNav";
 import { useChatStore } from "../store/chatStore";
 import { InputBar } from "./InputBar";
 import { MessageBubble } from "./MessageBubble";
 
-export function ChatView() {
+interface ChatViewProps {
+  onOpenSettings?: (tab: SettingsTab) => void;
+}
+
+export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   const currentSession = useChatStore((s) => s.currentSession);
   const streamingMessage = useChatStore((s) =>
     s.currentSession ? s.streamingMessages[s.currentSession.id] : undefined,
@@ -292,6 +308,59 @@ export function ChatView() {
                 </button>
               </div>
             </div>
+            {shouldShowFirstRunSetup({
+              connectionStatus,
+              isServerStarting,
+              bannerDismissed,
+              hasConfiguredServer,
+              hasDiscoveredServer: discoveredServers.length > 0,
+              hasThreeTierPreset: Boolean(threeTierPreset),
+              hasMessages: false,
+            }) &&
+              onOpenSettings && (
+                <div
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11.5px]"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <span>
+                    {tr(
+                      lang,
+                      "初回セットアップ：ローカル推論の 1 クリック導入、またはクラウド API 接続を選択できます",
+                      "Quick Setup: Install local llama-server + model in 1 click, or connect a Cloud API",
+                    )}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettings("runtime")}
+                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      style={{
+                        borderColor: "var(--border-strong)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <Download className="h-3 w-3" />
+                      {tr(lang, "ランタイム＆モデル導入", "Install Runtime & Model")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettings("connection")}
+                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      style={{
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <Cloud className="h-3 w-3" />
+                      {tr(lang, "クラウド API 接続", "Connect Cloud API")}
+                    </button>
+                  </div>
+                </div>
+              )}
           </div>
         )}
 

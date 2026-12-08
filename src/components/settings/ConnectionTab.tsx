@@ -1,6 +1,7 @@
 import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
+import { PROVIDER_QUICK_PRESETS } from "../../lib/providerPresets";
 import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
 import type {
@@ -151,6 +152,44 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
               ? tr(lang, "確認中...", "Testing...")
               : tr(lang, "接続テスト", "Test")}
           </button>
+        </div>
+        {/* 1-Click Local / Cloud Provider Presets */}
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          {PROVIDER_QUICK_PRESETS.map((preset) => {
+            const active =
+              urlDraft.trim().replace(/\/+$/, "") ===
+              preset.apiUrl.replace(/\/+$/, "");
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setUrlDraft(preset.apiUrl);
+                  void setApiUrl(preset.apiUrl);
+                  if (preset.defaultModel) {
+                    setModelDraft(preset.defaultModel);
+                    void setModel(preset.defaultModel);
+                  }
+                  onSavedPulse();
+                }}
+                className="rounded-md border px-2 py-0.5 text-[10.5px] transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                style={{
+                  backgroundColor: active
+                    ? "var(--nav-accent-bg)"
+                    : "var(--bg-input)",
+                  borderColor: active
+                    ? "var(--accent-border)"
+                    : "var(--border-subtle)",
+                  color: active
+                    ? "var(--nav-accent-text)"
+                    : "var(--text-secondary)",
+                }}
+                title={preset.apiUrl}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
         {discovered && (
           <div
