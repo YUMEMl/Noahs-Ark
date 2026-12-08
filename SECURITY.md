@@ -1,8 +1,14 @@
 # Security Policy
 
+## Privacy & Zero-Telemetry Guarantee
+
+- **No personal information, conversation data, API keys, or hardware/OS environment information is ever sent to the developer.**
+- Noah's Ark has no telemetry, analytics, crash reporting, or background phone-home endpoints, and works 100% offline with local inference servers.
+- External network requests occur only to endpoints explicitly configured or triggered by the user (user-configured cloud LLM APIs, Model Hub downloads from Hugging Face / GitHub Releases, or opt-in DuckDuckGo web search).
+
 ## Security Architecture
 
-LLM Desktop is built for local-first execution with strict defense-in-depth defaults:
+Noah's Ark is built for local-first execution with strict defense-in-depth defaults:
 
 - **Encrypted Secret Storage**: API keys are encrypted at rest via Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) and never returned in plaintext over Tauri IPC (masked sentinels only).
 - **Zero-Origin-Leak Credential Handling**: API keys are never forwarded to the Auto-Router endpoint or mismatched origins. HTTP auto-redirects are disabled (`Policy::none()`), and cloud metadata/SSRF targets (`169.254.169.254`, `0.0.0.0`) are blocked.
@@ -22,8 +28,8 @@ LLM Desktop is built for local-first execution with strict defense-in-depth defa
 
 | Version | Supported |
 | --- | --- |
-| `2.9.x` | Yes |
-| `< 2.9.0` | No |
+| `3.0.x` | Yes |
+| `< 3.0.0` | No |
 
 ## Reporting a Vulnerability
 

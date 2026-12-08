@@ -32,6 +32,15 @@ Connect seamlessly to **`llama-server` (llama.cpp)**, **LM Studio**, **Ollama**,
 
 ---
 
+## Privacy & Zero-Telemetry Guarantee
+
+- **No personal information, chat history, API keys, or hardware/OS environment details are ever sent to the developer.**
+- Noah's Ark contains **zero telemetry, zero analytics, zero crash reporting, and zero background update beacons**, and runs 100% offline with local models.
+- All conversations, settings, memories, RAG indices, and DPAPI-encrypted secrets remain strictly on your machine.
+- Outbound internet requests occur **only** to destinations you explicitly configure or trigger: your own cloud LLM API provider (if configured), Hugging Face / GitHub Releases when downloading models via Model Hub, or DuckDuckGo when opt-in Web Search is enabled.
+
+---
+
 ## Quick Start (Windows)
 
 ### Option 1: Installer, Portable App, or Companion Suite (Recommended)
