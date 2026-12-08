@@ -209,10 +209,35 @@ pub fn build_hub_http_client() -> reqwest::Client {
             Err(reason) => attempt.error(std::io::Error::other(reason)),
         }
     });
-    reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .redirect(policy)
         .no_proxy()
-        .connect_timeout(std::time::Duration::from_secs(15))
+        .connect_timeout(std::time::Duration::from_secs(15));
+
+    // ループバックは直結しつつ、企業プロキシ / VPN 環境の HTTPS_PROXY は外部ダウンロードで利用可能にする
+    let env_http = std::env::var("HTTP_PROXY")
+        .or_else(|_| std::env::var("http_proxy"))
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let env_https = std::env::var("HTTPS_PROXY")
+        .or_else(|_| std::env::var("https_proxy"))
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    if env_http.is_some() || env_https.is_some() {
+        builder = builder.proxy(reqwest::Proxy::custom(move |url| {
+            let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+            if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]") {
+                return None;
+            }
+            match url.scheme() {
+                "https" => env_https.clone().or_else(|| env_http.clone()),
+                "http" => env_http.clone(),
+                _ => None,
+            }
+        }));
+    }
+
+    builder
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }

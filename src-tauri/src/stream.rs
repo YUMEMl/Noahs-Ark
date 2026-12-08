@@ -54,51 +54,14 @@ fn apply_model_params_to_payload(
     obj: &mut serde_json::Map<String, serde_json::Value>,
     params: &ModelParams,
     grammar: Option<&str>,
+    include_local_extensions: bool,
 ) {
-    if let Some(v) = params.top_k {
-        obj.insert("top_k".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.min_p {
-        obj.insert("min_p".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.typical_p {
-        obj.insert("typical_p".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.repeat_penalty {
-        obj.insert("repeat_penalty".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.repeat_last_n {
-        obj.insert("repeat_last_n".to_string(), serde_json::json!(v));
-    }
+    // OpenAI 標準互換フィールド（ローカル・クラウド共通）
     if let Some(v) = params.presence_penalty {
         obj.insert("presence_penalty".to_string(), serde_json::json!(v));
     }
     if let Some(v) = params.frequency_penalty {
         obj.insert("frequency_penalty".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.mirostat {
-        obj.insert("mirostat".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.mirostat_tau {
-        obj.insert("mirostat_tau".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.mirostat_eta {
-        obj.insert("mirostat_eta".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.dry_multiplier {
-        obj.insert("dry_multiplier".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.dry_base {
-        obj.insert("dry_base".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.dry_allowed_length {
-        obj.insert("dry_allowed_length".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.xtc_probability {
-        obj.insert("xtc_probability".to_string(), serde_json::json!(v));
-    }
-    if let Some(v) = params.xtc_threshold {
-        obj.insert("xtc_threshold".to_string(), serde_json::json!(v));
     }
     if let Some(v) = params.max_tokens {
         obj.insert("max_tokens".to_string(), serde_json::json!(v));
@@ -121,8 +84,52 @@ fn apply_model_params_to_payload(
             obj.insert("reasoning_effort".to_string(), serde_json::json!(trimmed));
         }
     }
-    if let Some(g) = grammar {
-        obj.insert("grammar".to_string(), serde_json::json!(g));
+
+    // llama.cpp / ローカルサーバー固有の拡張サンプラーは、ローカル／LAN 接続時のみ送信
+    // （OpenAI / Gemini / Groq 等の厳格なクラウド API で HTTP 400 Unknown parameter を防ぐ）
+    if include_local_extensions {
+        if let Some(v) = params.top_k {
+            obj.insert("top_k".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.min_p {
+            obj.insert("min_p".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.typical_p {
+            obj.insert("typical_p".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.repeat_penalty {
+            obj.insert("repeat_penalty".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.repeat_last_n {
+            obj.insert("repeat_last_n".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.mirostat {
+            obj.insert("mirostat".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.mirostat_tau {
+            obj.insert("mirostat_tau".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.mirostat_eta {
+            obj.insert("mirostat_eta".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.dry_multiplier {
+            obj.insert("dry_multiplier".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.dry_base {
+            obj.insert("dry_base".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.dry_allowed_length {
+            obj.insert("dry_allowed_length".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.xtc_probability {
+            obj.insert("xtc_probability".to_string(), serde_json::json!(v));
+        }
+        if let Some(v) = params.xtc_threshold {
+            obj.insert("xtc_threshold".to_string(), serde_json::json!(v));
+        }
+        if let Some(g) = grammar {
+            obj.insert("grammar".to_string(), serde_json::json!(g));
+        }
     }
 }
 
@@ -934,10 +941,8 @@ where
     A: Fn(CommandApprovalRequest),
 {
     let started_at = Instant::now();
-    let url = format!(
-        "{}/v1/chat/completions",
-        crate::config::strip_trailing_v1(api_url)
-    );
+    let url = crate::config::build_openai_endpoint(api_url, "chat/completions");
+    let include_local_extensions = crate::config::is_local_llm_endpoint(api_url);
 
     let mut content_acc = String::new();
     let mut reasoning_acc = String::new();
@@ -1105,7 +1110,7 @@ where
             "top_p": params.top_p,
         });
         if let Some(obj) = payload.as_object_mut() {
-            apply_model_params_to_payload(obj, params, grammar);
+            apply_model_params_to_payload(obj, params, grammar, include_local_extensions);
             if allow_tools_this_step {
                 obj.insert("tools".to_string(), serde_json::json!(tools_schema));
                 obj.insert("tool_choice".to_string(), serde_json::json!("auto"));
@@ -1740,10 +1745,8 @@ pub async fn stream_compare_slot(
     mut abort_rx: oneshot::Receiver<()>,
 ) {
     let started_at = Instant::now();
-    let url = format!(
-        "{}/v1/chat/completions",
-        crate::config::strip_trailing_v1(&api_url)
-    );
+    let url = crate::config::build_openai_endpoint(&api_url, "chat/completions");
+    let include_local_extensions = crate::config::is_local_llm_endpoint(&api_url);
 
     let mut messages = Vec::new();
     if !system_prompt.trim().is_empty() {
@@ -1766,7 +1769,7 @@ pub async fn stream_compare_slot(
         "top_p": params.top_p,
     });
     if let Some(obj) = payload.as_object_mut() {
-        apply_model_params_to_payload(obj, &params, grammar);
+        apply_model_params_to_payload(obj, &params, grammar, include_local_extensions);
     }
 
     let mut req = client.post(&url).json(&payload);
@@ -1944,7 +1947,7 @@ pub async fn fetch_models(
     api_url: &str,
     api_key: &str,
 ) -> Result<Vec<String>, String> {
-    let url = format!("{}/v1/models", crate::config::strip_trailing_v1(api_url));
+    let url = crate::config::build_openai_endpoint(api_url, "models");
     let mut req = client.get(&url).timeout(std::time::Duration::from_secs(10));
     if !api_key.trim().is_empty() {
         req = req.bearer_auth(api_key.trim());
@@ -2703,5 +2706,64 @@ mod tests {
             .filter(|ev| matches!(ev, StreamEvent::PlanUpdate { .. }))
             .count();
         assert_eq!(plan_events, 0, "simple QA must emit zero PlanUpdate events");
+    }
+
+    #[test]
+    fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
+        let params = ModelParams {
+            temperature: 0.2,
+            top_p: 0.9,
+            top_k: Some(40),
+            min_p: Some(0.05),
+            repeat_penalty: Some(1.06),
+            presence_penalty: Some(0.1),
+            frequency_penalty: Some(0.2),
+            dry_multiplier: Some(0.8),
+            mirostat: Some(2),
+            xtc_probability: Some(0.1),
+            max_tokens: Some(4096),
+            reasoning_effort: Some("medium".to_string()),
+            ..ModelParams::default()
+        };
+
+        let mut cloud_obj = serde_json::Map::new();
+        apply_model_params_to_payload(&mut cloud_obj, &params, Some("root ::= \"ok\""), false);
+        assert!(cloud_obj.contains_key("max_tokens"));
+        assert!(cloud_obj.contains_key("presence_penalty"));
+        assert!(cloud_obj.contains_key("frequency_penalty"));
+        assert!(cloud_obj.contains_key("reasoning_effort"));
+        for local_only in [
+            "top_k",
+            "min_p",
+            "repeat_penalty",
+            "dry_multiplier",
+            "mirostat",
+            "xtc_probability",
+            "grammar",
+        ] {
+            assert!(
+                !cloud_obj.contains_key(local_only),
+                "cloud payload must not include llama.cpp extension '{}'",
+                local_only
+            );
+        }
+
+        let mut local_obj = serde_json::Map::new();
+        apply_model_params_to_payload(&mut local_obj, &params, Some("root ::= \"ok\""), true);
+        for local_only in [
+            "top_k",
+            "min_p",
+            "repeat_penalty",
+            "dry_multiplier",
+            "mirostat",
+            "xtc_probability",
+            "grammar",
+        ] {
+            assert!(
+                local_obj.contains_key(local_only),
+                "local payload must preserve llama.cpp extension '{}'",
+                local_only
+            );
+        }
     }
 }

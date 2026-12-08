@@ -2,6 +2,18 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.0.2] - 2026-12-08
+
+### Added
+- **Obsidian Monochrome Design System & Unified Composer**: Replaced all native `<select>` elements across the app with custom `SelectMenu` / floating popovers, added a left-aligned unified model/profile picker with a right-side context & VRAM usage ring card, refined the centered welcome hero, rounded Markdown tables, hover-reveal message action bars, and aligned `240px` monochrome sidebar & Settings navigation.
+- **Native 256K Long-Context Presets & Hybrid KV Calculator (`gguf.rs`, `noahs-ark-fit`, `start-3tier.ps1`, UI)**: Fixed hybrid SSM/Attention (`qwen35`) KV cache estimation to use active full-attention layers only, added `32K / 64K / 128K / 256K` presets to Settings, Inspector, and Model Hub VRAM Fit, and added `-Profile Daily32k | Dev128k | Dev256k` and `-KvCache` switches to `start-3tier.ps1`.
+- **Interactive Shell Approval & UTF-8 PowerShell (`shell.rs`, `ChatView.tsx`)**: Added an inline Allow/Deny approval banner for autonomous agent `run_command` execution and enforced UTF-8 output encoding on Windows PowerShell.
+
+### Fixed
+- **Cloud OpenAI-Compatible API Compatibility (`stream.rs`, `config.rs`, `commands.rs`)**: Automatically strip `llama.cpp`-only sampler extensions (`min_p`, `repeat_penalty`, `dry_multiplier`, `mirostat`, `xtc_probability`, `grammar`, etc.) when calling remote cloud APIs so presets and Auto-Router no longer trigger HTTP 400 errors; added `build_openai_endpoint` supporting versioned OpenAI-compatible bases such as Google Gemini (`/v1beta/openai`) without duplicate `/v1` 404s.
+- **Model Hub Downloads, SHA-256 & Proxy Support (`hub.rs`, `noahs-ark-fit`)**: Fixed Vision projector catalog URL to `Noahs-Ark-9B-mmproj-F16.gguf`, embedded verified SHA-256 hashes matching the updated Hugging Face checkpoints, and enabled environment `HTTPS_PROXY`/`HTTP_PROXY` routing for external Hugging Face/GitHub requests while keeping loopback direct.
+- **Launcher & Server Hardening (`server.rs`, `start-3tier.ps1`)**: Restricted `llama-server` CORS to loopback origins (`http://127.0.0.1,http://localhost`), hid launcher consoles by default (`-ShowConsole` opt-in), and added zero-flag model auto-detection.
+
 ## [3.0.1] - 2026-12-07
 
 ### Security

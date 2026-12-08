@@ -1671,6 +1671,59 @@ pub fn strip_trailing_v1(raw: &str) -> &str {
     }
 }
 
+/// API ベース URL から OpenAI 互換エンドポイント (`chat/completions` / `models`) を構築する。
+/// Google Gemini OpenAI 互換 (`.../v1beta/openai`) や独自バージョンパス (`.../v1beta`, `.../v2`, `.../v4`)
+/// には `/v1` を重複付与せず `{base}/{resource}` を返す。
+pub fn build_openai_endpoint(api_url: &str, resource: &str) -> String {
+    let base = strip_trailing_v1(api_url);
+    let res = resource.trim_start_matches('/');
+    let lower = base.to_ascii_lowercase();
+    let has_custom_versioned_base = lower.ends_with("/v1beta/openai")
+        || lower.ends_with("/v1alpha/openai")
+        || lower.ends_with("/v1beta")
+        || lower.ends_with("/v1alpha")
+        || lower.ends_with("/v2")
+        || lower.ends_with("/v3")
+        || lower.ends_with("/v4");
+    if has_custom_versioned_base {
+        format!("{}/{}", base, res)
+    } else {
+        format!("{}/v1/{}", base, res)
+    }
+}
+
+/// 接続先 URL がローカル／LAN の推論サーバー（llama.cpp / LM Studio / Ollama 等）かを判定する。
+/// クラウド OpenAI 互換 API（api.openai.com / generativelanguage.googleapis.com 等）では
+/// llama.cpp 専用サンプラー拡張（min_p / dry_multiplier / mirostat / grammar 等）を自動除外して HTTP 400 を防ぐ。
+pub fn is_local_llm_endpoint(api_url: &str) -> bool {
+    let trimmed = api_url.trim();
+    let Some(after_scheme) = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = after_scheme.split('/').next().unwrap_or("");
+    let host = authority
+        .strip_prefix('[')
+        .and_then(|s| s.split(']').next())
+        .unwrap_or_else(|| authority.split(':').next().unwrap_or(authority))
+        .to_ascii_lowercase();
+    if matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1")
+        || host.ends_with(".local")
+        || host.ends_with(".lan")
+    {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return ip.is_loopback() || ip.is_private();
+    }
+    if let Ok(ip6) = host.parse::<std::net::Ipv6Addr>() {
+        return ip6.is_loopback();
+    }
+    false
+}
+
 /// API URL のスキーム検証および正規化（末尾スラッシュ・`/v1` 除去・クエリ/フラグメント/バックスラッシュ拒否）
 pub fn validate_and_normalize_api_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
@@ -1758,6 +1811,43 @@ mod tests {
             validate_and_normalize_api_url("http://127.0.0.1:8080/v1beta").unwrap(),
             "http://127.0.0.1:8080/v1beta"
         );
+        // OpenAI / OpenRouter / Groq / Gemini OpenAI互換 / ローカルのエンドポイント組み立て検証
+        assert_eq!(
+            build_openai_endpoint("http://127.0.0.1:1235", "chat/completions"),
+            "http://127.0.0.1:1235/v1/chat/completions"
+        );
+        assert_eq!(
+            build_openai_endpoint("https://api.openai.com/v1", "chat/completions"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            build_openai_endpoint("https://openrouter.ai/api/v1", "models"),
+            "https://openrouter.ai/api/v1/models"
+        );
+        assert_eq!(
+            build_openai_endpoint("https://api.groq.com/openai/v1", "chat/completions"),
+            "https://api.groq.com/openai/v1/chat/completions"
+        );
+        assert_eq!(
+            build_openai_endpoint(
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+                "chat/completions"
+            ),
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        );
+        assert_eq!(
+            build_openai_endpoint("https://open.bigmodel.cn/api/paas/v4", "chat/completions"),
+            "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+        );
+        // ローカル vs クラウド判定
+        assert!(is_local_llm_endpoint("http://127.0.0.1:1235"));
+        assert!(is_local_llm_endpoint("http://localhost:11434/v1"));
+        assert!(is_local_llm_endpoint("http://192.168.1.50:8080"));
+        assert!(!is_local_llm_endpoint("https://api.openai.com/v1"));
+        assert!(!is_local_llm_endpoint("https://openrouter.ai/api/v1"));
+        assert!(!is_local_llm_endpoint(
+            "https://generativelanguage.googleapis.com/v1beta/openai"
+        ));
         assert!(validate_and_normalize_api_url("").is_err());
         assert!(validate_and_normalize_api_url("file:///etc/passwd").is_err());
         assert!(validate_and_normalize_api_url("http://").is_err());

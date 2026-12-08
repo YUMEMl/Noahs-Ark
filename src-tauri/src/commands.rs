@@ -1170,10 +1170,7 @@ pub async fn execute_compaction_request(
         "あなたは会話コンテキスト圧縮アシスタントです。以下の会話履歴を簡潔な箇条書きに要約してください。(1) ユーザーの目的・制約、(2) 確定した事実・決定事項、(3) ファイルパス・識別子・コード変更点、(4) 未完了タスク を漏れなく残し、推測や長い思考文は出力しないでください。"
     };
 
-    let endpoint = format!(
-        "{}/v1/chat/completions",
-        prep.api_url.trim_end_matches('/')
-    );
+    let endpoint = crate::config::build_openai_endpoint(&prep.api_url, "chat/completions");
     let payload = serde_json::json!({
         "model": prep.model,
         "stream": false,

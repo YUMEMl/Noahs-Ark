@@ -240,7 +240,7 @@ if ($WithVision -and (-not $CpuRouter) -and (-not $PSBoundParameters.ContainsKey
     Write-Host "[Auto-Tune] -WithVision + GPU router: adjusted MainCtx to 24576 to keep >1.2 GiB free VRAM (use -WithVision -CpuRouter for full 32768 ctx)." -ForegroundColor Yellow
 }
 
-Write-Host "=== Noah's Ark v3.0.1 3-Tier Local LLM Launcher ===" -ForegroundColor Green
+Write-Host "=== Noah's Ark v3.0.2 3-Tier Local LLM Launcher ===" -ForegroundColor Green
 Show-VramStatus
 
 # 最新 llama-server の CORS ワイルドカード警告・横断アクセスを塞ぐ（旧版では無害に無視される）
