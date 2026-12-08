@@ -1,11 +1,60 @@
 use crate::config::PermissionLevel;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
+use tokio::sync::{oneshot, Mutex};
 
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const COMMAND_TIMEOUT_SECS: u64 = 30;
+
+/// 自律エージェントの `run_command` 対話承認イベント名
+pub const COMMAND_APPROVAL_EVENT_NAME: &str = "llm:command-approval";
+
+/// フロントエンドへ送信する `run_command` 実行承認リクエスト
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandApprovalRequest {
+    pub request_id: String,
+    pub session_id: String,
+    pub command: String,
+    pub risk: CommandRisk,
+    pub cwd: Option<String>,
+}
+
+/// 承認待ちの `run_command` チャネルを管理するブローカー（`AppState` と独立ロックでデッドロック回避）
+#[derive(Default)]
+pub struct CommandApprovalBroker {
+    pending: HashMap<String, oneshot::Sender<bool>>,
+}
+
+pub type SharedCommandApprovals = Arc<Mutex<CommandApprovalBroker>>;
+
+impl CommandApprovalBroker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, request_id: String) -> oneshot::Receiver<bool> {
+        let (tx, rx) = oneshot::channel();
+        self.pending.insert(request_id, tx);
+        rx
+    }
+
+    pub fn resolve(&mut self, request_id: &str, approved: bool) -> bool {
+        if let Some(tx) = self.pending.remove(request_id) {
+            tx.send(approved).is_ok()
+        } else {
+            false
+        }
+    }
+
+    pub fn cancel(&mut self, request_id: &str) {
+        self.pending.remove(request_id);
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -411,7 +460,12 @@ pub async fn execute_command_with_policy_and_extra(
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new("powershell.exe");
-        c.args(["-NoProfile", "-NonInteractive", "-Command", trimmed]);
+        // 日本語 Windows の CP932 (Shift_JIS) 文字化けを防ぐため出力エンコーディングを UTF-8 へ強制
+        let utf8_wrapped = format!(
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8;\n{}",
+            trimmed
+        );
+        c.args(["-NoProfile", "-NonInteractive", "-Command", &utf8_wrapped]);
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         c.creation_flags(CREATE_NO_WINDOW);
         c
@@ -586,5 +640,44 @@ mod tests {
             classify_command_risk_with_extra("bash -c id", &hostile_extras),
             CommandRisk::NeedsApproval
         );
+    }
+
+    #[tokio::test]
+    async fn shell_utf8_japanese_output_and_approval_broker_roundtrip() {
+        // 1) CommandApprovalBroker register -> resolve (true/false) -> cancel
+        let mut broker = CommandApprovalBroker::new();
+        let rx_ok = broker.register("req-1".to_string());
+        assert!(broker.resolve("req-1", true));
+        assert!(!broker.resolve("req-1", false));
+        assert!(rx_ok.await.unwrap());
+
+        let rx_deny = broker.register("req-2".to_string());
+        assert!(broker.resolve("req-2", false));
+        assert!(!rx_deny.await.unwrap());
+
+        let rx_cancel = broker.register("req-3".to_string());
+        broker.cancel("req-3");
+        assert!(rx_cancel.await.is_err());
+
+        // 2) Windows PowerShell 5.1 emits clean UTF-8 Japanese without CP932 mojibake
+        #[cfg(windows)]
+        {
+            let res = execute_command_with_policy_and_extra(
+                PermissionLevel::AllowAll,
+                "Write-Output '日本語出力テスト_OK'",
+                true,
+                None,
+                &[],
+            )
+            .await
+            .unwrap();
+            assert_eq!(res.exit_code, 0);
+            assert!(
+                res.stdout.contains("日本語出力テスト_OK"),
+                "Expected clean UTF-8 Japanese stdout, got: {:?}",
+                res.stdout
+            );
+            assert!(!res.stdout.contains('\u{FFFD}'));
+        }
     }
 }

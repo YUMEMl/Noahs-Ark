@@ -69,7 +69,7 @@ All notable changes to Noah's Ark are documented here.
 ## [2.8.0] - 2026-11-27
 
 ### Added
-- Single 38px unified titlebar in Settings, instant auto-save across all settings, 4-group 8-page navigation, Bionic high-contrast slate palette, redesigned flat `RightDrawer`, and cleaner `Sidebar` / `InputBar`.
+- Single 38px unified titlebar in Settings, instant auto-save across all settings, 4-group 8-page navigation, high-contrast dark palette, redesigned flat `RightDrawer`, and cleaner `Sidebar` / `InputBar`.
 
 ### Fixed
 - Prevented raw `<tool_call>` tags from leaking into assistant text via live SSE stream filter, history sanitizer, UI fallback filter, and 1-shot tools-omitted retry.

@@ -306,13 +306,13 @@ export default function App() {
         color: "var(--text-primary)",
       }}
     >
-      {/* 単一 38px 統合タイトルバー（設定表示時は Bionic 準拠の 1 本ヘッダーへ完全切替） */}
+      {/* Seamless 44px native frameless titlebar */}
       <header
         data-tauri-drag-region
         onDoubleClick={() => handleWindowAction("max")}
-        className="flex h-[38px] shrink-0 items-center justify-between border-b"
+        className="flex h-11 shrink-0 items-center justify-between border-b"
         style={{
-          backgroundColor: "var(--bg-sidebar)",
+          backgroundColor: settingsOpen ? "var(--bg-sidebar)" : "var(--bg-app)",
           borderColor: "var(--border-subtle)",
         }}
       >
@@ -320,7 +320,7 @@ export default function App() {
           <>
             <div
               data-tauri-drag-region
-              className="flex h-full w-[220px] shrink-0 items-center border-r px-2.5"
+              className="flex h-full w-[240px] shrink-0 items-center border-r px-2.5"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <button
@@ -422,9 +422,17 @@ export default function App() {
           <>
             <div
               data-tauri-drag-region
-              className={`flex shrink-0 items-center gap-0.5 pl-2 ${
-                sidebarCollapsed ? "pr-2" : "w-[220px] pr-2"
+              className={`flex h-full shrink-0 items-center gap-1 pl-2.5 ${
+                sidebarCollapsed ? "pr-2" : "w-[240px] border-r pr-2.5"
               }`}
+              style={
+                sidebarCollapsed
+                  ? undefined
+                  : {
+                      backgroundColor: "var(--bg-sidebar)",
+                      borderColor: "var(--border-subtle)",
+                    }
+              }
             >
               <button
                 type="button"
@@ -439,13 +447,22 @@ export default function App() {
               >
                 <PanelLeft className="h-4 w-4" />
               </button>
+              {!sidebarCollapsed && (
+                <span
+                  data-tauri-drag-region
+                  className="ml-1 truncate text-[12.5px] font-semibold tracking-tight"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Noah&apos;s Ark
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setCompareMode(false);
                   void createSession();
                 }}
-                className={ghostIconCls}
+                className={`${ghostIconCls} ml-auto`}
                 title={tr(
                   lang,
                   `新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`,
@@ -459,11 +476,11 @@ export default function App() {
 
             <div
               data-tauri-drag-region
-              className="flex min-w-0 flex-1 items-center gap-2 px-2"
+              className="flex min-w-0 flex-1 items-center gap-2.5 px-4"
             >
               <span
                 data-tauri-drag-region
-                className="truncate text-[12.5px] font-medium"
+                className="truncate text-[13px] font-medium tracking-tight"
               >
                 {compareMode
                   ? tr(lang, "並列比較", "Compare")
@@ -479,10 +496,14 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void refreshModels()}
-                className={`flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] transition-colors duration-100 ${
-                  isLight
-                    ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
-                    : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
+                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors duration-100 ${
+                  connectionStatus === "connected"
+                    ? "border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-400 hover:bg-emerald-500/[0.14]"
+                    : connectionStatus === "error"
+                      ? "border-rose-500/20 bg-rose-500/[0.08] text-rose-400 hover:bg-rose-500/[0.14]"
+                      : isLight
+                        ? "border-black/10 bg-black/[0.04] text-zinc-500 hover:bg-black/[0.07]"
+                        : "border-white/10 bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08]"
                 }`}
                 title={tr(
                   lang,
@@ -495,7 +516,7 @@ export default function App() {
                     connectionStatus === "connected"
                       ? "bg-emerald-400"
                       : connectionStatus === "error"
-                        ? "bg-rose-400/80"
+                        ? "bg-rose-400"
                         : "bg-zinc-500"
                   }`}
                 />

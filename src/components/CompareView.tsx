@@ -10,6 +10,7 @@ import {
   sanitizeMarkdownLinkHref,
 } from "../lib/markdownSafety";
 import { useChatStore } from "../store/chatStore";
+import { SelectMenu } from "./ui/SelectMenu";
 
 export function CompareView() {
   const config = useChatStore((s) => s.config);
@@ -120,17 +121,14 @@ export function CompareView() {
             <span className="text-xs font-semibold text-zinc-200">{label}</span>
             <div className="flex items-center gap-2">
               {models.length > 0 ? (
-                <select
+                <SelectMenu
                   value={modelVal}
-                  onChange={(e) => setModelVal(e.target.value)}
-                  className={`${inputCls} max-w-[180px]`}
-                >
-                  {models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setModelVal}
+                  size="sm"
+                  className="w-[180px]"
+                  options={models.map((m) => ({ value: m, label: m }))}
+                  ariaLabel="Compare slot model"
+                />
               ) : (
                 <input
                   type="text"
@@ -294,13 +292,7 @@ export function CompareView() {
       </div>
 
       <div className="px-4 pb-4 pt-1">
-        <div
-          className={`mx-auto flex max-w-4xl items-end gap-2 rounded-[10px] border p-2 ${
-            isLight
-              ? "border-black/10 bg-[#f4f4f6]"
-              : "border-white/10 bg-[#18191c]"
-          }`}
-        >
+        <div className="ui-composer-shell mx-auto flex max-w-4xl items-end gap-2 p-2">
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -333,7 +325,11 @@ export function CompareView() {
               type="button"
               onClick={() => void handleRun()}
               disabled={!prompt.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white hover:bg-[#1d4ed8] disabled:bg-white/[0.08] disabled:text-zinc-500"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-opacity duration-100 hover:opacity-90 disabled:opacity-30"
+              style={{
+                backgroundColor: "var(--accent)",
+                color: "var(--accent-fg)",
+              }}
               title="Compare (Enter)"
               aria-label="Run Compare"
             >

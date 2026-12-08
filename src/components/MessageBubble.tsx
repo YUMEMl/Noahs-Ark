@@ -708,9 +708,10 @@ export function MessageBubble({
             )}
             {message.content && (
               <div
-                className="max-w-[82%] whitespace-pre-wrap break-words rounded-lg px-3.5 py-2 leading-relaxed"
+                className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl border px-4 py-2.5 leading-relaxed"
                 style={{
                   backgroundColor: "var(--user-bubble)",
+                  borderColor: "var(--border-subtle)",
                   color: "var(--text-primary)",
                 }}
               >
@@ -772,7 +773,7 @@ export function MessageBubble({
   const ragSources = message.ragSources ?? [];
   const toolCalls = message.toolCalls ?? [];
 
-  // OpenCode / Bionic スタイル: 枠なしリーディングカラム＋1行モノスペースアコーディオン
+  // フラットなリーディングカラム＋1行モノスペースアコーディオン
   return (
     <div className="group flex flex-col">
       {message.routeDecision && (
@@ -817,11 +818,13 @@ export function MessageBubble({
       )}
 
       {toolCalls.length > 0 && (
-        <div className="mb-2.5 text-xs">
+        <div className="mb-2 text-xs">
           <button
             type="button"
             onClick={() => setToolsOpen((v) => !v)}
-            className="flex items-center gap-1.5 py-0.5 font-mono text-[11.5px] transition-colors duration-100 hover:opacity-100"
+            className={`-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11.5px] transition-colors duration-100 ${
+              isLight ? "hover:bg-black/[0.04]" : "hover:bg-white/[0.045]"
+            }`}
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={toolsOpen}
           >
@@ -853,7 +856,11 @@ export function MessageBubble({
                 {toolCalls.map((tc, idx) => (
                   <div
                     key={`${tc.name}-${idx}`}
-                    className="font-mono text-[11px]"
+                    className="rounded-lg border px-2.5 py-2 font-mono text-[11px]"
+                    style={{
+                      backgroundColor: "var(--bg-surface)",
+                      borderColor: "var(--border-subtle)",
+                    }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
@@ -913,8 +920,11 @@ export function MessageBubble({
                             </button>
                           ))}
                         <span
-                          className="text-[10px]"
-                          style={{ color: "var(--text-muted)" }}
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium ${
+                            tc.ok
+                              ? "bg-emerald-500/10 text-emerald-400"
+                              : "bg-rose-500/10 text-rose-400"
+                          }`}
                         >
                           {tc.ok ? "ok" : "error"}
                         </span>
@@ -1056,11 +1066,13 @@ export function MessageBubble({
       )}
 
       {parsed.reasoning && (
-        <div className="mb-2.5 text-xs">
+        <div className="mb-2 text-xs">
           <button
             type="button"
             onClick={() => setThinkOpen((v) => !v)}
-            className="flex items-center gap-1.5 py-0.5 font-mono text-[11.5px] transition-colors duration-100 hover:opacity-100"
+            className={`-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11.5px] transition-colors duration-100 ${
+              isLight ? "hover:bg-black/[0.04]" : "hover:bg-white/[0.045]"
+            }`}
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={thinkOpen}
           >
@@ -1200,8 +1212,14 @@ export function MessageBubble({
 
       {!isStreaming &&
         (message.content || metricsText || message.siblingCount > 1) && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-zinc-500">
-            <div className="flex items-center gap-3 opacity-75 transition group-hover:opacity-100">
+          <div
+            className={`mt-2 flex flex-wrap items-center justify-between gap-2 transition-opacity duration-150 ${
+              canRegenerate
+                ? "opacity-75 hover:opacity-100"
+                : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+            }`}
+          >
+            <div className="flex items-center gap-0.5">
               <BranchNav
                 message={message}
                 disabled={isStreaming}
@@ -1213,19 +1231,22 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  className="flex items-center gap-1 hover:text-zinc-200"
-                  title="Copy response"
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
+                    isLight
+                      ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
+                      : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
+                  }`}
+                  title={
+                    copied
+                      ? tr(lang, "コピーしました", "Copied")
+                      : tr(lang, "回答をコピー", "Copy response")
+                  }
+                  aria-label="Copy response"
                 >
                   {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      Copied
-                    </>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
                   ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy
-                    </>
+                    <Copy className="h-3.5 w-3.5" />
                   )}
                 </button>
               )}
@@ -1234,8 +1255,12 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => toggleSpeak(parsed.content)}
-                  className={`flex items-center gap-1 hover:text-zinc-200 ${
-                    speaking ? "text-sky-400" : ""
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
+                    speaking
+                      ? "bg-sky-500/15 text-sky-400"
+                      : isLight
+                        ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
+                        : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
                   }`}
                   title={
                     speaking
@@ -1246,17 +1271,12 @@ export function MessageBubble({
                           "Read aloud (Web Speech TTS)",
                         )
                   }
+                  aria-label="Read aloud"
                 >
                   {speaking ? (
-                    <>
-                      <VolumeX className="h-3.5 w-3.5" />
-                      {tr(lang, "停止", "Stop")}
-                    </>
+                    <VolumeX className="h-3.5 w-3.5" />
                   ) : (
-                    <>
-                      <Volume2 className="h-3.5 w-3.5" />
-                      {tr(lang, "読み上げ", "Read")}
-                    </>
+                    <Volume2 className="h-3.5 w-3.5" />
                   )}
                 </button>
               )}
@@ -1265,15 +1285,19 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={onRegenerate}
-                  className="flex items-center gap-1 hover:text-zinc-200"
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
+                    isLight
+                      ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
+                      : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
+                  }`}
                   title={tr(
                     lang,
                     "再生成（新しい分岐を作成）",
                     "Regenerate (creates new branch)",
                   )}
+                  aria-label="Regenerate"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  {tr(lang, "再生成", "Regenerate")}
                 </button>
               )}
 
@@ -1281,15 +1305,19 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => onFork(message.id)}
-                  className="flex items-center gap-1 hover:text-zinc-200"
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
+                    isLight
+                      ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
+                      : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
+                  }`}
                   title={tr(
                     lang,
                     "ここまでの会話を新しいチャットとして複製",
                     "Fork conversation up to this message into a new chat",
                   )}
+                  aria-label="Fork conversation"
                 >
                   <GitFork className="h-3.5 w-3.5" />
-                  {tr(lang, "複製", "Fork")}
                 </button>
               )}
 
@@ -1297,18 +1325,25 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => onDelete(message.id)}
-                  className="flex items-center gap-1 hover:text-rose-400"
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
+                    isLight
+                      ? "text-zinc-500 hover:bg-rose-500/10 hover:text-rose-600"
+                      : "text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400"
+                  }`}
                   title={tr(lang, "分岐を削除", "Delete branch")}
+                  aria-label="Delete branch"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  {tr(lang, "削除", "Delete")}
                 </button>
               )}
             </div>
 
             {metricsText && (
-              <span className="flex items-center gap-1 font-mono text-[11px] text-zinc-500">
-                <Gauge className="h-3 w-3 text-zinc-500" />
+              <span
+                className="flex items-center gap-1 font-mono text-[10.5px] tabular-nums"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <Gauge className="h-3 w-3 opacity-70" />
                 {metricsText}
               </span>
             )}

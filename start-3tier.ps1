@@ -1,15 +1,22 @@
 ﻿<#
 .SYNOPSIS
-    llm-desktop 3-Tier 完全自作ローカル LLM 起動スクリプト（RTX 4070 Ti 12GB / RTX 2080 Ti 11GB 最適化版）
+    Noah's Ark 3-Tier 完全自作ローカル LLM 起動スクリプト（RTX 4070 Ti 12GB / RTX 2080 Ti 11GB 最適化版）
     Tier 1: 主力 9B (Noah's Ark 9B) on http://127.0.0.1:1235 (既定 32,768 ctx / -np 1 / Q8_0 KV)
     Tier 2: 自作 126M ルーター (Noah's Ark Router 126M) on http://127.0.0.1:1236 (2,048 ctx / -np 1)
     Tier 3: llm-desktop.exe (Tauri 2 GUI)
 
 .DESCRIPTION
     RTX 4070 Ti (12 GB) / RTX 2080 Ti (11 GB) 実測黄金配分:
-    - 通常テキスト 3 層 (GPU ルーター, 32,768 ctx): 使用 8,808 MiB / 空き 2,220 MiB (ルーター中央値 18.6 ms)
-    - Vision + CPU ルーター (-WithVision -CpuRouter, 32,768 ctx): 使用 ~9,467 MiB / 空き ~1,561 MiB (ルーター VRAM 0 MiB / 中央値 73.5 ms)
-    - Vision + GPU ルーター (-WithVision, 自動 24,576 ctx): 使用 ~9,758 MiB / 空き ~1,270 MiB
+    - Daily32k (既定・Q6_K, 32,768 ctx, Q8_0 KV): 使用 8,808 MiB / 空き 2,220 MiB
+    - Dev128k  (-Profile Dev128k・Q6_K, 131,072 ctx, Q8_0 KV, CPU ルーター): 使用 10,004 MiB / 空き 1,260 MiB (55.1 tok/s)
+    - Dev256k  (-Profile Dev256k・IQ4_XS, 262,144 ctx, Q4_0 KV, CPU ルーター): 使用 8,983 MiB / 空き 2,281 MiB (80.4 tok/s / 104K NIAH PASS)
+    - Vision + CPU ルーター (-WithVision -CpuRouter, 32,768 ctx): 使用 ~9,467 MiB / 空き ~1,561 MiB (ルーター VRAM 0 MiB)
+
+.PARAMETER Profile
+    用途別プロファイルを選択する: Daily32k (既定・日常 32K Q6_K), Dev128k (開発 128K Q6_K + Q8_0 KV + CPU ルーター), Dev256k (大型開発 256K IQ4_XS + Q4_0 KV + CPU ルーター)。
+
+.PARAMETER KvCache
+    KV キャッシュ量子化型 (q8_0 / q4_0 / f16)。未指定時は Profile の既定値を使用する。
 
 .PARAMETER CpuRouter
     126M ルーターを完全 CPU (-ngl 0 --device none) で起動し、GPU VRAM 増分 0 MiB（中央値 73.5 ms）で主力 9B + Vision へ VRAM を温存する。
@@ -25,11 +32,16 @@
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet("Daily32k", "Dev128k", "Dev256k")]
+    [string]$Profile = "Daily32k",
     [switch]$CpuRouter,
     [switch]$WithVision,
     [switch]$Stop,
     [switch]$NoGui,
+    [switch]$ShowConsole,
     [int]$MainCtx = 32768,
+    [ValidateSet("", "q8_0", "q4_0", "f16")]
+    [string]$KvCache = "",
     [string]$LlamaServer = "",
     [string]$MainModel = "",
     [string]$Mmproj = "",
@@ -39,6 +51,20 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $pidFilePath = Join-Path $PSScriptRoot ".3tier-pids.json"
+
+# 用途別プロファイル既定値（明示引数がある項目はユーザー指定を優先）
+if ($Profile -eq "Dev128k") {
+    if (-not $PSBoundParameters.ContainsKey("MainCtx")) { $MainCtx = 131072 }
+    if (-not $PSBoundParameters.ContainsKey("KvCache")) { $KvCache = "q8_0" }
+    if (-not $PSBoundParameters.ContainsKey("CpuRouter")) { $CpuRouter = $true }
+} elseif ($Profile -eq "Dev256k") {
+    if (-not $PSBoundParameters.ContainsKey("MainCtx")) { $MainCtx = 262144 }
+    if (-not $PSBoundParameters.ContainsKey("KvCache")) { $KvCache = "q4_0" }
+    if (-not $PSBoundParameters.ContainsKey("CpuRouter")) { $CpuRouter = $true }
+}
+if ([string]::IsNullOrWhiteSpace($KvCache)) {
+    $KvCache = "q8_0"
+}
 
 # Resolve paths from parameters -> environment variables -> PATH / standard user directories
 if ([string]::IsNullOrWhiteSpace($LlamaServer)) {
@@ -64,6 +90,50 @@ if ([string]::IsNullOrWhiteSpace($Mmproj) -and -not [string]::IsNullOrWhiteSpace
 }
 if ([string]::IsNullOrWhiteSpace($RouterModel) -and -not [string]::IsNullOrWhiteSpace($env:LLM_DESKTOP_ROUTER_MODEL)) {
     $RouterModel = $env:LLM_DESKTOP_ROUTER_MODEL
+}
+
+# 標準モデルディレクトリ（環境変数 / AppData / 兄弟フォルダ）からのゼロ設定自動検出
+$modelSearchRoots = @()
+if (-not [string]::IsNullOrWhiteSpace($env:LLM_DESKTOP_MODELS_DIR)) {
+    $modelSearchRoots += $env:LLM_DESKTOP_MODELS_DIR
+}
+if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+    $modelSearchRoots += (Join-Path $env:APPDATA "io.github.yumeml.noahs-ark\models")
+}
+$modelSearchRoots += (Join-Path (Split-Path -Parent $PSScriptRoot) "noahs-ark-models")
+if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+    $modelSearchRoots += (Join-Path $env:USERPROFILE "models")
+}
+$allGgufs = @()
+foreach ($root in $modelSearchRoots) {
+    if ($root -and (Test-Path -LiteralPath $root)) {
+        $allGgufs += Get-ChildItem -LiteralPath $root -Recurse -Filter "*.gguf" -File -ErrorAction SilentlyContinue
+    }
+}
+if ([string]::IsNullOrWhiteSpace($MainModel) -and $allGgufs.Count -gt 0) {
+    $hit = $null
+    if ($Profile -eq "Dev256k") {
+        # 11–12 GB GPU で 256K フル展開できるよう IQ4_XS を優先選択
+        $hit = $allGgufs | Where-Object { $_.Name -match 'Noahs-Ark-9B.*IQ4_XS\.gguf$' } | Select-Object -First 1
+    }
+    if (-not $hit) {
+        $hit = $allGgufs | Where-Object { $_.Name -match 'Noahs-Ark-9B.*Q6_K\.gguf$' } | Select-Object -First 1
+    }
+    if (-not $hit) {
+        $hit = $allGgufs | Where-Object { $_.Name -match 'Noahs-Ark-9B.*\.gguf$' -and $_.Name -notmatch 'mmproj' } | Sort-Object Length -Descending | Select-Object -First 1
+    }
+    if ($hit) { $MainModel = $hit.FullName }
+}
+if ([string]::IsNullOrWhiteSpace($RouterModel) -and $allGgufs.Count -gt 0) {
+    $hit = $allGgufs | Where-Object { $_.Name -match 'Router-126M.*F16\.gguf$' } | Select-Object -First 1
+    if (-not $hit) {
+        $hit = $allGgufs | Where-Object { $_.Name -match 'Router-126M.*\.gguf$' } | Select-Object -First 1
+    }
+    if ($hit) { $RouterModel = $hit.FullName }
+}
+if ([string]::IsNullOrWhiteSpace($Mmproj) -and $allGgufs.Count -gt 0) {
+    $hit = $allGgufs | Where-Object { $_.Name -match 'mmproj.*\.gguf$' } | Select-Object -First 1
+    if ($hit) { $Mmproj = $hit.FullName }
 }
 
 function Test-LlamaHealth {
@@ -170,8 +240,12 @@ if ($WithVision -and (-not $CpuRouter) -and (-not $PSBoundParameters.ContainsKey
     Write-Host "[Auto-Tune] -WithVision + GPU router: adjusted MainCtx to 24576 to keep >1.2 GiB free VRAM (use -WithVision -CpuRouter for full 32768 ctx)." -ForegroundColor Yellow
 }
 
-Write-Host "=== llm-desktop v2.6.2 3-Tier Local LLM Launcher ===" -ForegroundColor Green
+Write-Host "=== Noah's Ark v3.0.1 3-Tier Local LLM Launcher ===" -ForegroundColor Green
 Show-VramStatus
+
+# 最新 llama-server の CORS ワイルドカード警告・横断アクセスを塞ぐ（旧版では無害に無視される）
+$env:LLAMA_ARG_CORS_ORIGINS = "http://127.0.0.1,http://localhost"
+$childWindowStyle = if ($ShowConsole) { "Normal" } else { "Hidden" }
 
 $mainUrl = "http://127.0.0.1:1235"
 $routerUrl = "http://127.0.0.1:1236"
@@ -200,7 +274,7 @@ if (Test-LlamaHealth -Url $routerUrl) {
         $routerArgs += @("-ngl", "99")
         Write-Host "[Router :1236] Starting noahs-ark-router-126m (GPU: -ngl 99, np=1) ..."
     }
-    $routerProc = Start-Process -FilePath $LlamaServer -ArgumentList $routerArgs -WorkingDirectory $llamaWorkDir -WindowStyle Minimized -PassThru
+    $routerProc = Start-Process -FilePath $LlamaServer -ArgumentList $routerArgs -WorkingDirectory $llamaWorkDir -WindowStyle $childWindowStyle -PassThru
 }
 
 # 2. Start Main 9B (:1235)
@@ -212,8 +286,8 @@ if (Test-LlamaHealth -Url $mainUrl) {
         "-ngl", "99",
         "-c", "$MainCtx",
         "-np", "1",
-        "-ctk", "q8_0",
-        "-ctv", "q8_0",
+        "-ctk", $KvCache,
+        "-ctv", $KvCache,
         "-fa", "on",
         "--jinja",
         "--host", "127.0.0.1",
@@ -223,8 +297,8 @@ if (Test-LlamaHealth -Url $mainUrl) {
     if ($WithVision) {
         $mainArgs += @("--mmproj", $Mmproj)
     }
-    Write-Host ("[Main   :1235] Starting noahs-ark-9b (ctx={0}, np=1, vision={1}) ..." -f $MainCtx, $WithVision.IsPresent)
-    $mainProc = Start-Process -FilePath $LlamaServer -ArgumentList $mainArgs -WorkingDirectory $llamaWorkDir -WindowStyle Minimized -PassThru
+    Write-Host ("[Main   :1235] Starting noahs-ark-9b (profile={0}, ctx={1}, kv={2}, np=1, vision={3}) ..." -f $Profile, $MainCtx, $KvCache, $WithVision.IsPresent)
+    $mainProc = Start-Process -FilePath $LlamaServer -ArgumentList $mainArgs -WorkingDirectory $llamaWorkDir -WindowStyle $childWindowStyle -PassThru
 }
 
 # Record managed PIDs for safe targeted stop
@@ -271,7 +345,7 @@ if (-not ($routerReady -and $mainReady)) {
 
 Show-VramStatus
 Write-Host ""
-Write-Host ("  Main 9B API  : {0}  (model: noahs-ark-9b, ctx={1})" -f $mainUrl, $MainCtx) -ForegroundColor White
+Write-Host ("  Main 9B API  : {0}  (model: noahs-ark-9b, profile={1}, ctx={2}, kv={3})" -f $mainUrl, $Profile, $MainCtx, $KvCache) -ForegroundColor White
 Write-Host ("  126M Router  : {0}  (model: noahs-ark-router-126m, mode={1})" -f $routerUrl, $(if ($CpuRouter) { "CPU 0MiB" } else { "GPU" })) -ForegroundColor White
 Write-Host "  Stop servers : .\start-3tier.ps1 -Stop" -ForegroundColor DarkGray
 Write-Host ""

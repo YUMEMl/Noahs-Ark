@@ -1418,3 +1418,13 @@ pub async fn mcp_call_tool(
     };
     crate::mcp::call_mcp_server_tool(&srv, &tool_name, arguments, permission).await
 }
+
+#[tauri::command]
+pub async fn respond_command_approval(
+    approvals: tauri::State<'_, crate::shell::SharedCommandApprovals>,
+    request_id: String,
+    approved: bool,
+) -> Result<bool, String> {
+    let mut guard = approvals.lock().await;
+    Ok(guard.resolve(&request_id, approved))
+}

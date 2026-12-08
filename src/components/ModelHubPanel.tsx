@@ -2,6 +2,7 @@ import { Check, Cpu, Download, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
+import { SelectMenu } from "./ui/SelectMenu";
 import type {
   DownloadProgressEvent,
   HubCatalogItem,
@@ -160,27 +161,34 @@ export function ModelHubPanel({
               className="min-w-[220px] flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
               style={inputStyle}
             />
-            <select
-              value={inspectCtx}
-              onChange={(e) => setInspectCtx(Number(e.target.value))}
-              className="rounded-md border px-2 py-1.5 font-mono text-xs outline-none"
-              style={inputStyle}
-            >
-              <option value={4096}>4K ctx</option>
-              <option value={8192}>8K ctx</option>
-              <option value={16384}>16K ctx</option>
-              <option value={32768}>32K ctx</option>
-            </select>
-            <select
+            <SelectMenu
+              value={String(inspectCtx)}
+              onChange={(v) => setInspectCtx(Number(v))}
+              size="sm"
+              className="w-[96px] font-mono"
+              options={[
+                { value: "4096", label: "4K ctx" },
+                { value: "8192", label: "8K ctx" },
+                { value: "16384", label: "16K ctx" },
+                { value: "32768", label: "32K ctx" },
+                { value: "65536", label: "64K ctx" },
+                { value: "131072", label: "128K ctx" },
+                { value: "262144", label: "256K ctx" },
+              ]}
+              ariaLabel="Context size"
+            />
+            <SelectMenu
               value={inspectKv}
-              onChange={(e) => setInspectKv(e.target.value)}
-              className="rounded-md border px-2 py-1.5 font-mono text-xs outline-none"
-              style={inputStyle}
-            >
-              <option value="q8_0">KV Q8_0</option>
-              <option value="q4_0">KV Q4_0</option>
-              <option value="f16">KV FP16</option>
-            </select>
+              onChange={setInspectKv}
+              size="sm"
+              className="w-[104px] font-mono"
+              options={[
+                { value: "q8_0", label: "KV Q8_0" },
+                { value: "q4_0", label: "KV Q4_0" },
+                { value: "f16", label: "KV FP16" },
+              ]}
+              ariaLabel="KV cache quantization"
+            />
             <button
               type="button"
               disabled={inspecting || !inspectTarget.trim()}
@@ -235,8 +243,14 @@ export function ModelHubPanel({
                 </strong>
               </div>
               <div style={{ color: "var(--text-muted)" }}>
-                {tr(lang, "推奨設定", "Recommended")}: ctx={fitReport.recommendedCtx} · kv=
-                {fitReport.recommendedKvType} · layers={fitReport.metadata.blockCount} · kv_heads=
+                {tr(lang, "推奨設定", "Recommended")}: ctx=
+                {fitReport.recommendedCtx.toLocaleString()} · kv=
+                {fitReport.recommendedKvType} · layers={fitReport.metadata.blockCount}
+                {fitReport.metadata.kvLayerCount &&
+                fitReport.metadata.kvLayerCount < fitReport.metadata.blockCount
+                  ? ` (KV ${fitReport.metadata.kvLayerCount})`
+                  : ""}{" "}
+                · max={fitReport.metadata.contextLength.toLocaleString()} · kv_heads=
                 {fitReport.metadata.headCountKv}
               </div>
             </div>

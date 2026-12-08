@@ -1278,12 +1278,12 @@ fn prerelease_item3_shell_autoreview_hardening() {
     }
 }
 
-/// 10. v2.1.0 IDE ワークベンチ・テーマ/アクセント・Bionic 級細密 ModelParams & プリセット検証
+/// 10. v2.1.0 IDE ワークベンチ・テーマ/アクセント・細密 ModelParams & プリセット検証
 #[test]
 fn v210_extended_model_params_presets_and_ui_preferences() {
     use crate::config::{ParamPreset, ShortcutMap, UiPreferences};
 
-    // 1) Bionic 相当の細密サンプリング・ペナルティ・DRY・Mirostat・XTC・Stop・ReasoningEffort の正常系検証
+    // 1) 細密サンプリング・ペナルティ・DRY・Mirostat・XTC・Stop・ReasoningEffort の正常系検証
     let fine = ModelParams {
         temperature: 0.42,
         top_p: 0.88,
@@ -2491,7 +2491,7 @@ fn v211_exp_multi_hunk_diff_and_checkpoint_adversarial_matrix() {
             previous_content: None,
             diff: String::new(),
             reverted: false,
-            created_at: format!("2026-12-07T01:{:02}:{:02}Z", i / 60, i % 60),
+            created_at: format!("2099-01-01T01:{:02}:{:02}Z", i / 60, i % 60),
         })
         .collect();
     state.save_file_checkpoints(batch);

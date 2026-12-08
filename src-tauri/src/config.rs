@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// 推論パラメータ（OpenAI 標準 + llama.cpp / LM Studio / Bionic 相当の細密サンプリング・ペナルティ拡張）
+/// 推論パラメータ（OpenAI 標準 + llama.cpp / LM Studio 相当の細密サンプリング・ペナルティ拡張）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelParams {
@@ -853,7 +853,7 @@ pub struct GgufModelEntry {
     pub size_mb: u64,
 }
 
-/// AI モデルのコマンド実行権限レベル（Bionic 準拠 4 段階）
+/// AI モデルのコマンド実行権限レベル（4 段階ポリシー）
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionLevel {
@@ -1264,7 +1264,7 @@ impl FileCheckpoint {
     }
 }
 
-/// エージェントツール実行記録（Bionic / Claude Code ツールカード表示用）
+/// エージェントツール実行記録（ツールカード表示用）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCallRecord {
@@ -1426,7 +1426,7 @@ pub enum CompareStreamEvent {
     Error { slot: String, message: String },
 }
 
-/// ライブ作業ステップの状態（Antigravity / Claude Code TodoWrite 相当）
+/// ライブ作業ステップの状態（Todo / 進捗ステップ表示用）
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanStepStatus {

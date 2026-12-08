@@ -1167,6 +1167,31 @@ pub async fn dispatch_agent_tool_detailed(
     tool_name: &str,
     args: &serde_json::Value,
 ) -> Result<ToolDispatchOutput, String> {
+    dispatch_agent_tool_detailed_with_approval(
+        client,
+        workspace_dir,
+        permission,
+        web_search_enabled,
+        extra_readonly_prefixes,
+        tool_name,
+        args,
+        false,
+    )
+    .await
+}
+
+/// ユーザー対話承認フラグ付きでエージェントツール呼び出しを実行する
+#[allow(clippy::too_many_arguments)]
+pub async fn dispatch_agent_tool_detailed_with_approval(
+    client: &reqwest::Client,
+    workspace_dir: &str,
+    permission: PermissionLevel,
+    web_search_enabled: bool,
+    extra_readonly_prefixes: &[String],
+    tool_name: &str,
+    args: &serde_json::Value,
+    command_approved_by_user: bool,
+) -> Result<ToolDispatchOutput, String> {
     if tool_name == "write_file" {
         let path = args
             .get("path")
@@ -1264,11 +1289,13 @@ pub async fn dispatch_agent_tool_detailed(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| "[INVALID_ARGUMENT] Missing 'command' argument.".to_string())?;
             let risk = classify_command_risk_with_extra(command, extra_readonly_prefixes);
-            // Agent auto-execution permits only AllowAll or AutoReview+SafeReadOnly
-            let auto_approved = matches!(permission, PermissionLevel::AllowAll)
-                || (matches!(permission, PermissionLevel::AutoReview)
-                    && risk == CommandRisk::SafeReadOnly);
-            if !auto_approved {
+            // Agent auto-execution permits AllowAll, AutoReview+SafeReadOnly, or explicit interactive user approval (except Off)
+            let allowed = !matches!(permission, PermissionLevel::Off)
+                && (matches!(permission, PermissionLevel::AllowAll)
+                    || (matches!(permission, PermissionLevel::AutoReview)
+                        && risk == CommandRisk::SafeReadOnly)
+                    || command_approved_by_user);
+            if !allowed {
                 return Err(format!(
                     "[PERMISSION_DENIED] Command auto-execution blocked (policy={:?}, risk={:?}). Use list_files, read_file, or search_files for workspace inspection instead of shell commands. If a shell command is still required, use a single simple read-only command (no pipes, redirections, or cmd /c) or propose it in a fenced code block for user approval.",
                     permission, risk
@@ -1280,8 +1307,7 @@ pub async fn dispatch_agent_tool_detailed(
                 Some(resolve_safe_workspace_path(workspace_dir, "", false)?)
             };
             let cwd_str = validated_cwd.as_ref().and_then(|p| p.to_str());
-            // Defense-in-depth: pass approved_by_user=false under AutoReview so shell.rs re-enforces SafeReadOnly
-            let approved_flag = matches!(permission, PermissionLevel::AllowAll);
+            let approved_flag = matches!(permission, PermissionLevel::AllowAll) || command_approved_by_user;
             let res = execute_command_with_policy_and_extra(
                 permission,
                 command,
@@ -1569,13 +1595,18 @@ pub fn build_openai_tool_schemas(
 
     if matches!(
         permission,
-        PermissionLevel::AutoReview | PermissionLevel::AllowAll
+        PermissionLevel::Ask | PermissionLevel::AutoReview | PermissionLevel::AllowAll
     ) {
+        #[cfg(windows)]
+        let run_cmd_desc = "Execute a Windows PowerShell 5.1 command (use PowerShell cmdlets such as Get-ChildItem, Test-Path, Get-ItemProperty; do NOT use Linux flags like 'ls -la' or 'grep'). Commands requiring approval will prompt the user interactively.";
+        #[cfg(not(windows))]
+        let run_cmd_desc = "Execute a POSIX sh command. Commands requiring approval will prompt the user interactively.";
+
         tools.push(serde_json::json!({
             "type": "function",
             "function": {
                 "name": "run_command",
-                "description": "Execute a shell command in the workspace subject to the active permission policy.",
+                "description": run_cmd_desc,
                 "parameters": {
                     "type": "object",
                     "properties": {

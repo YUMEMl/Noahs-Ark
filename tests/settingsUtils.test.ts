@@ -11,7 +11,7 @@ import {
 } from "../src/lib/settingsUtils";
 import { useChatStore } from "../src/store/chatStore";
 
-describe("v2.7.0 settings utilities & Bionic features", () => {
+describe("v2.7.0 settings utilities & native features", () => {
   test("settings history supports push, back, forward, and branch truncation", () => {
     let h = createSettingsHistory("general");
     h = pushSettingsHistory(h, "appearance");

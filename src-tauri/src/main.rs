@@ -118,11 +118,14 @@ fn main() {
     let shared_server: SharedServer = Arc::new(Mutex::new(server_manager));
     let shared_server_setup = Arc::clone(&shared_server);
     let shared_downloads: SharedDownloads = Arc::new(Mutex::new(DownloadManager::new()));
+    let shared_approvals: shell::SharedCommandApprovals =
+        Arc::new(Mutex::new(shell::CommandApprovalBroker::new()));
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(shared_server)
         .manage(shared_downloads)
+        .manage(shared_approvals)
         .setup(move |app| {
             let app_state = match app.path().app_data_dir() {
                 Ok(dir) => {
@@ -308,6 +311,7 @@ fn main() {
             commands::update_mcp_servers,
             commands::mcp_list_tools,
             commands::mcp_call_tool,
+            commands::respond_command_approval,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -56,6 +56,7 @@ import {
 import { McpServersPanel } from "./McpServersPanel";
 import { ModelHubPanel } from "./ModelHubPanel";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { SelectMenu } from "./ui/SelectMenu";
 
 export type SettingsTab =
   | "general"
@@ -338,7 +339,7 @@ function GroupSheet({
         {action}
       </div>
       <div
-        className="divide-y rounded-lg border"
+        className="divide-y rounded-xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
@@ -351,7 +352,7 @@ function GroupSheet({
 }
 
 /**
- * Full-screen Bionic-style native Settings view with instant auto-save
+ * Full-screen native Settings view with instant auto-save
  * and Zustand single-source-of-truth state synchronization.
  */
 export function SettingsModal({
@@ -874,14 +875,14 @@ export function SettingsModal({
 
   const inputStyle = {
     backgroundColor: "var(--bg-input)",
-    borderColor: "var(--border-subtle)",
+    borderColor: "var(--border-strong)",
     color: "var(--text-primary)",
   };
   const hairline = { borderColor: "var(--border-subtle)" };
   const inputCls =
-    "w-full rounded-md border px-2.5 py-1.5 text-xs outline-none transition-colors duration-100 focus:border-[var(--accent)]";
+    "w-full rounded-lg border px-3 py-1.5 text-xs outline-none transition-colors duration-100 focus:border-[var(--accent-border)]";
   const secondaryBtnCls =
-    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40";
+    "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] disabled:opacity-40";
 
   const activeAccent: AccentMode =
     ui.accent === "indigo" || !ui.accent ? "blue" : ui.accent;
@@ -896,9 +897,9 @@ export function SettingsModal({
         color: "var(--text-primary)",
       }}
     >
-      {/* 左 220px ナビゲーション（検索欄なし・無駄のない 8 ページ構成・選択行ソリッドブルー） */}
+      {/* 左 240px ナビゲーション（モノクロームサイドバー） */}
       <nav
-        className="flex w-[220px] shrink-0 flex-col border-r px-2.5 py-3"
+        className="flex w-[240px] shrink-0 flex-col border-r px-2.5 py-3"
         style={{
           backgroundColor: "var(--bg-sidebar)",
           borderColor: "var(--border-subtle)",
@@ -926,7 +927,7 @@ export function SettingsModal({
                         key={item.id}
                         type="button"
                         onClick={() => onNavigate(item.id)}
-                        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] transition-colors duration-100 ${
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors duration-100 ${
                           active
                             ? "font-medium"
                             : "hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
@@ -2129,10 +2130,9 @@ export function SettingsModal({
                     <label className="mb-1 block text-xs font-medium">
                       Reasoning Effort
                     </label>
-                    <select
+                    <SelectMenu
                       value={activeParams.reasoningEffort ?? ""}
-                      onChange={(e) => {
-                        const v = e.target.value;
+                      onChange={(v) => {
                         void patchParams({
                           reasoningEffort:
                             v === "low" || v === "medium" || v === "high"
@@ -2140,14 +2140,15 @@ export function SettingsModal({
                               : null,
                         });
                       }}
-                      className={inputCls}
-                      style={inputStyle}
-                    >
-                      <option value="">{tr(lang, "自動", "Auto")}</option>
-                      <option value="low">low</option>
-                      <option value="medium">medium</option>
-                      <option value="high">high</option>
-                    </select>
+                      className="w-full"
+                      options={[
+                        { value: "", label: tr(lang, "自動", "Auto") },
+                        { value: "low", label: "low" },
+                        { value: "medium", label: "medium" },
+                        { value: "high", label: "high" },
+                      ]}
+                      ariaLabel="Reasoning effort"
+                    />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium">
@@ -3301,29 +3302,69 @@ export function SettingsModal({
                         className={`${inputCls} font-mono`}
                         style={inputStyle}
                       />
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {[
+                          { label: "32K", value: 32768 },
+                          { label: "64K", value: 65536 },
+                          { label: "128K", value: 131072 },
+                          { label: "256K", value: 262144 },
+                        ].map((preset) => {
+                          const active = serverDraft.ctxSize === preset.value;
+                          return (
+                            <button
+                              key={preset.value}
+                              type="button"
+                              onClick={() => {
+                                const next = {
+                                  ...serverDraft,
+                                  ctxSize: preset.value,
+                                };
+                                setServerDraft(next);
+                                void updateServerConfig(next);
+                                onSavedPulse();
+                              }}
+                              className="rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition-colors duration-100"
+                              style={{
+                                backgroundColor: active
+                                  ? "var(--accent)"
+                                  : "transparent",
+                                color: active
+                                  ? "var(--accent-fg)"
+                                  : "var(--text-secondary)",
+                                borderColor: active
+                                  ? "transparent"
+                                  : "var(--border-subtle)",
+                              }}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium">
                         KV Cache
                       </label>
-                      <select
+                      <SelectMenu
                         value={serverDraft.kvCacheType}
-                        onChange={(e) => {
+                        onChange={(val) => {
                           const next = {
                             ...serverDraft,
-                            kvCacheType: e.target.value,
+                            kvCacheType: val,
                           };
                           setServerDraft(next);
                           void updateServerConfig(next);
                           onSavedPulse();
                         }}
-                        className={inputCls}
-                        style={inputStyle}
-                      >
-                        <option value="f16">f16</option>
-                        <option value="q8_0">q8_0</option>
-                        <option value="q4_0">q4_0</option>
-                      </select>
+                        className="w-full font-mono"
+                        options={[
+                          { value: "f16", label: "f16" },
+                          { value: "q8_0", label: "q8_0" },
+                          { value: "q4_0", label: "q4_0" },
+                        ]}
+                        ariaLabel="KV cache quantization"
+                      />
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-medium">
@@ -3710,7 +3751,7 @@ export function SettingsModal({
                   </div>
                 </div>
                 <div className="p-3" style={hairline}>
-                  <div className="h-52 overflow-y-auto rounded-md border border-white/[0.08] bg-[#090b0f] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+                  <div className="h-52 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0b0b0d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
                     {displayedLogs.length === 0 ? (
                       <div className="flex h-full items-center justify-center gap-1.5 text-zinc-500">
                         <Terminal className="h-3.5 w-3.5" />

@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppConfig,
   AutoRouterConfig,
+  CommandApprovalRequest,
   CommandRisk,
   CompareSlotConfig,
   CompareStreamEvent,
@@ -43,6 +44,7 @@ export const COMPARE_STREAM_EVENT_NAME = "llm:compare-stream";
 export const SERVER_LOG_EVENT_NAME = "llm:server-log";
 export const SERVER_STATUS_EVENT_NAME = "llm:server-status";
 export const DOWNLOAD_PROGRESS_EVENT_NAME = "llm:download-progress";
+export const COMMAND_APPROVAL_EVENT_NAME = "llm:command-approval";
 export const QUICK_ASK_EVENT_NAME = "llm:quick-ask";
 
 export const tauriApi = {
@@ -233,6 +235,15 @@ export const tauriApi = {
       serverId,
       toolName,
       arguments: args,
+    }),
+  respondCommandApproval: (requestId: string, approved: boolean) =>
+    invoke<boolean>("respond_command_approval", { requestId, approved }),
+
+  onCommandApproval: (
+    handler: (req: CommandApprovalRequest) => void,
+  ): Promise<UnlistenFn> =>
+    listen<CommandApprovalRequest>(COMMAND_APPROVAL_EVENT_NAME, (ev) => {
+      handler(ev.payload);
     }),
 
   onStreamEvent: (handler: (event: StreamEvent) => void): Promise<UnlistenFn> =>

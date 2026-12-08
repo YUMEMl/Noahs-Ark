@@ -84,4 +84,21 @@ describe("i18n helpers and EN/JA parity", () => {
 
     expect(leaks).toEqual([]);
   });
+
+  test("no raw native <select> elements remain in UI components (uses SelectMenu / custom popover)", () => {
+    const srcRoot = join(import.meta.dir, "..", "src", "components");
+    const files = collectTsxFiles(srcRoot);
+    const nativeSelects: string[] = [];
+    for (const file of files) {
+      const raw = readFileSync(file, "utf8");
+      const noComments = raw
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, "")
+        .replace(/\/\/.*/g, "");
+      if (/<select\b/.test(noComments)) {
+        nativeSelects.push(file.split(/[\\/]/).pop() ?? file);
+      }
+    }
+    expect(nativeSelects).toEqual([]);
+  });
 });

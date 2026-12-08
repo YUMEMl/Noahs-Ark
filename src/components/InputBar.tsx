@@ -4,9 +4,14 @@ import {
   BookOpen,
   Bot,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  Cpu,
   FileCode2,
   FileText,
   Film,
+  Gauge,
   Globe,
   Hand,
   Image as ImageIcon,
@@ -15,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Route,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Square,
@@ -152,6 +158,8 @@ export function InputBar({ centered = false }: InputBarProps) {
   const [dragging, setDragging] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [permMenuOpen, setPermMenuOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [usagePanelOpen, setUsagePanelOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
@@ -163,6 +171,7 @@ export function InputBar({ centered = false }: InputBarProps) {
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const permMenuRef = useRef<HTMLDivElement | null>(null);
+  const modelMenuRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const sendingRef = useRef(false);
 
@@ -595,7 +604,7 @@ export function InputBar({ centered = false }: InputBarProps) {
   const permissionLevel: PermissionLevel = config?.permissionLevel ?? "off";
 
   useEffect(() => {
-    if (!permMenuOpen && !plusMenuOpen) return;
+    if (!permMenuOpen && !plusMenuOpen && !modelMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (
         permMenuOpen &&
@@ -611,11 +620,21 @@ export function InputBar({ centered = false }: InputBarProps) {
       ) {
         setPlusMenuOpen(false);
       }
+      if (
+        modelMenuOpen &&
+        modelMenuRef.current &&
+        !modelMenuRef.current.contains(e.target as Node)
+      ) {
+        setModelMenuOpen(false);
+        setUsagePanelOpen(false);
+      }
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         setPermMenuOpen(false);
         setPlusMenuOpen(false);
+        setModelMenuOpen(false);
+        setUsagePanelOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -624,7 +643,7 @@ export function InputBar({ centered = false }: InputBarProps) {
       document.removeEventListener("mousedown", onDocClick);
       window.removeEventListener("keydown", onKey);
     };
-  }, [permMenuOpen, plusMenuOpen]);
+  }, [permMenuOpen, plusMenuOpen, modelMenuOpen]);
 
   const isStreaming = Boolean(
     currentSession &&
@@ -942,7 +961,7 @@ export function InputBar({ centered = false }: InputBarProps) {
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
       className={
-        centered ? "w-full max-w-[680px] px-4" : "w-full px-4 pb-4 pt-1"
+        centered ? "w-full max-w-[740px] px-4" : "w-full px-4 pb-4 pt-1"
       }
     >
       <div className={centered ? "w-full" : "mx-auto max-w-[740px]"}>
@@ -968,27 +987,15 @@ export function InputBar({ centered = false }: InputBarProps) {
           }}
         />
 
-        {/* Linear / Zed 準拠の端正な 1px ヘアライン・コンポーザー */}
+        {/* Unified elevated rounded composer shell */}
         <div
-          className={`relative rounded-[10px] border transition-colors duration-75 ${
+          className={`ui-composer-shell relative ${
             dragging ? "ring-1 ring-[var(--accent)]" : ""
           }`}
-          style={{
-            backgroundColor: "var(--bg-input)",
-            borderColor: dragging
-              ? "var(--accent)"
-              : "var(--border-strong)",
-          }}
+          style={dragging ? { borderColor: "var(--accent)" } : undefined}
         >
           {isSlashMode && matchedSlash.length > 0 && (
-            <div
-              className="animate-popover-in absolute bottom-full left-0 right-0 z-40 mb-1.5 overflow-hidden rounded-lg border p-1"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-strong)",
-                color: "var(--text-primary)",
-              }}
-            >
+            <div className="ui-popover animate-popover-in absolute bottom-full left-0 right-0 z-40 mb-2 overflow-hidden p-1.5">
               <div
                 className="px-2.5 py-1 text-[10px] font-medium"
                 style={{ color: "var(--text-muted)" }}
@@ -1210,18 +1217,18 @@ export function InputBar({ centered = false }: InputBarProps) {
                     "過去の会話を要約して圧縮中...",
                     "Compacting conversation context...",
                   )
-                : tr(lang, "メッセージを入力...", "Send a message...")
+                : tr(lang, "何でも質問してください...", "Ask anything...")
             }
             disabled={isStreaming || compacting}
-            className={`max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-sm leading-relaxed outline-none disabled:opacity-50 ${
+            className={`max-h-48 min-h-[54px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-[14.5px] leading-relaxed outline-none disabled:opacity-50 ${
               isLight
                 ? "text-zinc-900 placeholder-zinc-400"
                 : "text-zinc-100 placeholder-zinc-500"
             }`}
           />
 
-          {/* Bionic / Ollama 準拠の引き算ツールバー: 左 = + 統合メニュー + 権限 / 右 = モデル + マイク + 円形送信 */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 pb-2 pt-0.5">
+          {/* Composer toolbar: Left = + | Model & Profile Picker (with right-side Usage flyout) | Permission + Modes / Right = Mic + Send */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 pb-2.5 pt-1">
             <div className="flex flex-wrap items-center gap-1">
               {/* + 統合アクションポップオーバー */}
               <div ref={plusMenuRef} className="relative">
@@ -1245,14 +1252,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                 </button>
 
                 {plusMenuOpen && (
-                  <div
-                    className="animate-popover-in absolute bottom-9 left-0 z-40 w-64 overflow-hidden rounded-lg border p-1"
-                    style={{
-                      backgroundColor: "var(--bg-elevated)",
-                      borderColor: "var(--border-strong)",
-                      color: "var(--text-primary)",
-                    }}
-                  >
+                  <div className="ui-popover animate-popover-in absolute bottom-9 left-0 z-40 w-64 overflow-hidden p-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -1372,6 +1372,435 @@ export function InputBar({ centered = false }: InputBarProps) {
                 )}
               </div>
 
+              {/* Unified Model & Profile Picker (positioned right next to +; Usage flyout opens to the RIGHT) */}
+              {(() => {
+                const activeProfile = (config?.profiles ?? []).find(
+                  (p) =>
+                    p.apiUrl.replace(/\/+$/, "") ===
+                    (config?.apiUrl ?? "").replace(/\/+$/, ""),
+                );
+                const isLocalEndpoint =
+                  /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(
+                    config?.apiUrl ?? "",
+                  );
+                const activeModelName =
+                  currentSession?.model ||
+                  models[0] ||
+                  tr(lang, "モデル未選択", "No model");
+                const allModels =
+                  currentSession?.model && !models.includes(currentSession.model)
+                    ? [currentSession.model, ...models]
+                    : models;
+                const ctxLeftPct = Math.max(0, 100 - ctxPct);
+                const vramFreePct =
+                  gpuTelemetry && gpuTelemetry.vramTotalMb > 0
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          Math.round(
+                            ((gpuTelemetry.vramTotalMb - gpuTelemetry.vramUsedMb) /
+                              gpuTelemetry.vramTotalMb) *
+                              100,
+                          ),
+                        ),
+                      )
+                    : null;
+                const renderUsageRing = (pctLeft: number) => {
+                  const r = 7;
+                  const c = 2 * Math.PI * r;
+                  const offset = c * (1 - pctLeft / 100);
+                  const stroke =
+                    pctLeft <= 15
+                      ? "#f43f5e"
+                      : pctLeft <= 35
+                        ? "#f59e0b"
+                        : "#4ade80";
+                  return (
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 18 18"
+                      className="shrink-0 -rotate-90"
+                    >
+                      <circle
+                        cx="9"
+                        cy="9"
+                        r={r}
+                        fill="none"
+                        stroke={
+                          isLight
+                            ? "rgba(0,0,0,0.1)"
+                            : "rgba(255,255,255,0.14)"
+                        }
+                        strokeWidth="2"
+                      />
+                      <circle
+                        cx="9"
+                        cy="9"
+                        r={r}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeDasharray={c}
+                        strokeDashoffset={offset}
+                      />
+                    </svg>
+                  );
+                };
+
+                return (
+                  <div ref={modelMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelMenuOpen((v) => {
+                          if (v) setUsagePanelOpen(false);
+                          return !v;
+                        });
+                        setPlusMenuOpen(false);
+                        setPermMenuOpen(false);
+                      }}
+                      className={`flex h-7 max-w-[270px] items-center gap-1.5 rounded-lg px-2 text-[12.5px] transition-colors duration-100 ${
+                        modelMenuOpen
+                          ? isLight
+                            ? "bg-black/[0.07]"
+                            : "bg-white/[0.09]"
+                          : isLight
+                            ? "hover:bg-black/[0.05]"
+                            : "hover:bg-white/[0.06]"
+                      }`}
+                      style={{ color: "var(--text-primary)" }}
+                      title={tr(
+                        lang,
+                        "モデル・プロファイル・使用状況を切替",
+                        "Switch model, profile, and inspect usage",
+                      )}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        className="shrink-0"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M8 1.2L9.8 6.2L14.8 8L9.8 9.8L8 14.8L6.2 9.8L1.2 8L6.2 6.2L8 1.2Z"
+                          fill={
+                            connectionStatus === "connected"
+                              ? "#4ade80"
+                              : connectionStatus === "error"
+                                ? "#f43f5e"
+                                : "#71717a"
+                          }
+                        />
+                      </svg>
+                      <span className="truncate font-semibold tracking-tight">
+                        {activeModelName}
+                      </span>
+                      <span
+                        className="hidden shrink-0 text-[12px] font-normal sm:inline"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        {activeProfile?.name ??
+                          (isLocalEndpoint
+                            ? tr(lang, "ローカル", "Local")
+                            : tr(lang, "クラウド", "Cloud"))}
+                      </span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-100 ${
+                          modelMenuOpen ? "rotate-180" : ""
+                        }`}
+                        style={{ color: "var(--text-muted)" }}
+                      />
+                    </button>
+
+                    {modelMenuOpen && (
+                      <div className="animate-popover-in absolute bottom-full left-0 z-50 mb-2.5 flex items-end gap-2">
+                        {/* Main Unified Model + Profile Popover (LEFT) */}
+                        <div className="ui-popover w-[300px] p-1.5">
+                          <div className="max-h-[210px] overflow-y-auto">
+                            {allModels.length > 0 ? (
+                              allModels.map((m) => {
+                                const isActive =
+                                  (currentSession?.model ?? "") === m;
+                                return (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    onClick={() => {
+                                      void setModel(m);
+                                      setModelMenuOpen(false);
+                                      setUsagePanelOpen(false);
+                                    }}
+                                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors duration-75 ${
+                                      isActive
+                                        ? isLight
+                                          ? "bg-black/[0.06]"
+                                          : "bg-white/[0.08]"
+                                        : isLight
+                                          ? "hover:bg-black/[0.04]"
+                                          : "hover:bg-white/[0.05]"
+                                    }`}
+                                  >
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      {isLocalEndpoint ? (
+                                        <Cpu className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                      ) : (
+                                        <Cloud className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                                      )}
+                                      <span className="truncate font-semibold">
+                                        {m}
+                                      </span>
+                                      <span
+                                        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                                          isLight
+                                            ? "bg-black/[0.06] text-zinc-600"
+                                            : "bg-white/[0.09] text-zinc-300"
+                                        }`}
+                                      >
+                                        {isLocalEndpoint
+                                          ? tr(lang, "ローカル", "Local")
+                                          : tr(lang, "クラウド", "Cloud")}
+                                      </span>
+                                    </div>
+                                    {isActive ? (
+                                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                    ) : (
+                                      <ChevronRight
+                                        className="h-3.5 w-3.5 shrink-0 opacity-35"
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void refreshModels()}
+                                disabled={modelsLoading}
+                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] ${
+                                  isLight
+                                    ? "hover:bg-black/[0.04]"
+                                    : "hover:bg-white/[0.05]"
+                                }`}
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <RefreshCw
+                                    className={`h-3.5 w-3.5 ${modelsLoading ? "animate-spin" : ""}`}
+                                  />
+                                  {modelsLoading
+                                    ? tr(lang, "モデル読込中...", "Loading models...")
+                                    : tr(
+                                        lang,
+                                        "サーバーからモデル一覧を取得",
+                                        "Fetch models from server",
+                                      )}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+
+                          {(config?.profiles?.length ?? 0) > 0 && (
+                            <>
+                              <div
+                                className="my-1.5 border-t"
+                                style={{ borderColor: "var(--border-subtle)" }}
+                              />
+                              <div
+                                className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                {tr(lang, "接続プロファイル", "Profiles")}
+                              </div>
+                              <div className="max-h-[145px] overflow-y-auto">
+                                {(config?.profiles ?? []).map((p) => {
+                                  const isProfActive =
+                                    activeProfile?.id === p.id;
+                                  const profLocal =
+                                    /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(
+                                      p.apiUrl,
+                                    );
+                                  return (
+                                    <button
+                                      key={p.id}
+                                      type="button"
+                                      onClick={() => {
+                                        void applyProfile(p);
+                                        setModelMenuOpen(false);
+                                        setUsagePanelOpen(false);
+                                      }}
+                                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors duration-75 ${
+                                        isProfActive
+                                          ? isLight
+                                            ? "bg-black/[0.06]"
+                                            : "bg-white/[0.08]"
+                                          : isLight
+                                            ? "hover:bg-black/[0.04]"
+                                            : "hover:bg-white/[0.05]"
+                                      }`}
+                                    >
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        {profLocal ? (
+                                          <Server
+                                            className="h-3.5 w-3.5 shrink-0"
+                                            style={{
+                                              color: "var(--text-muted)",
+                                            }}
+                                          />
+                                        ) : (
+                                          <Cloud className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                                        )}
+                                        <span className="truncate">
+                                          {p.name}
+                                        </span>
+                                      </div>
+                                      {isProfActive ? (
+                                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                      ) : (
+                                        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-35" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+
+                          <div
+                            className="my-1.5 border-t"
+                            style={{ borderColor: "var(--border-subtle)" }}
+                          />
+                          <button
+                            type="button"
+                            onMouseEnter={() => setUsagePanelOpen(true)}
+                            onClick={() => setUsagePanelOpen((v) => !v)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors duration-75 ${
+                              usagePanelOpen
+                                ? isLight
+                                  ? "bg-black/[0.07]"
+                                  : "bg-white/[0.09]"
+                                : isLight
+                                  ? "hover:bg-black/[0.04]"
+                                  : "hover:bg-white/[0.05]"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              <Gauge className="h-3.5 w-3.5" />
+                              {tr(lang, "使用状況を表示", "View Usage")}
+                            </span>
+                            <ChevronRight
+                              className="h-3.5 w-3.5"
+                              style={{ color: "var(--text-muted)" }}
+                            />
+                          </button>
+                        </div>
+
+                        {/* Side Usage Flyout Card (RIGHT) */}
+                        {usagePanelOpen && (
+                          <div className="ui-popover w-[256px] p-3.5">
+                            <div
+                              className="mb-2.5 text-[11px] font-medium"
+                              style={{ color: "var(--text-muted)" }}
+                            >
+                              {tr(lang, "使用状況", "Usage")}
+                            </div>
+
+                            <div className="mb-3">
+                              <div className="mb-1.5 text-[12.5px] font-semibold">
+                                {tr(lang, "コンテキスト", "Context Window")}
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <div
+                                    className="text-[11.5px]"
+                                    style={{ color: "var(--text-secondary)" }}
+                                  >
+                                    {tr(lang, "残り容量", "Remaining")}
+                                  </div>
+                                  <div
+                                    className="font-mono text-[10.5px] tabular-nums"
+                                    style={{ color: "var(--text-muted)" }}
+                                  >
+                                    {estTokens.toLocaleString()} /{" "}
+                                    {formatCompactCtx(ctxLimit)} tok
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-[11.5px] tabular-nums">
+                                    {ctxLeftPct}% {tr(lang, "残", "left")}
+                                  </span>
+                                  {renderUsageRing(ctxLeftPct)}
+                                </div>
+                              </div>
+                            </div>
+
+                            {gpuTelemetry && vramFreePct !== null && (
+                              <div
+                                className="border-t pt-2.5"
+                                style={{ borderColor: "var(--border-subtle)" }}
+                              >
+                                <div className="mb-1.5 truncate text-[12.5px] font-semibold">
+                                  {gpuTelemetry.name}
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div>
+                                    <div
+                                      className="text-[11.5px]"
+                                      style={{ color: "var(--text-secondary)" }}
+                                    >
+                                      {tr(lang, "VRAM 空き", "VRAM Free")}
+                                    </div>
+                                    <div
+                                      className="font-mono text-[10.5px] tabular-nums"
+                                      style={{ color: "var(--text-muted)" }}
+                                    >
+                                      {(gpuTelemetry.vramUsedMb / 1024).toFixed(
+                                        1,
+                                      )}{" "}
+                                      /{" "}
+                                      {(
+                                        gpuTelemetry.vramTotalMb / 1024
+                                      ).toFixed(1)}{" "}
+                                      GiB · {gpuTelemetry.temperatureC}°C
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono text-[11.5px] tabular-nums">
+                                      {vramFreePct}% {tr(lang, "残", "left")}
+                                    </span>
+                                    {renderUsageRing(vramFreePct)}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            <div
+                              className="mt-2.5 flex items-center justify-between border-t pt-2 text-[11px]"
+                              style={{
+                                borderColor: "var(--border-subtle)",
+                                color: "var(--text-muted)",
+                              }}
+                            >
+                              <span>
+                                {tr(lang, "126M ルーター", "126M Router")}
+                              </span>
+                              <span className="font-mono">
+                                {routerCfg.enabled
+                                  ? tr(lang, "有効", "ON")
+                                  : tr(lang, "無効", "OFF")}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* 4 段階コマンド実行権限セレクター */}
               <div ref={permMenuRef} className="relative">
                 <button
@@ -1391,14 +1820,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                 </button>
 
                 {permMenuOpen && (
-                  <div
-                    className="animate-popover-in absolute bottom-9 left-0 z-40 w-72 overflow-hidden rounded-lg border p-1"
-                    style={{
-                      backgroundColor: "var(--bg-elevated)",
-                      borderColor: "var(--border-strong)",
-                      color: "var(--text-primary)",
-                    }}
-                  >
+                  <div className="ui-popover animate-popover-in absolute bottom-9 left-0 z-40 w-72 overflow-hidden p-1.5">
                     <div
                       className="px-2.5 py-1.5 text-[11px] font-medium"
                       style={{ color: "var(--text-muted)" }}
@@ -1561,109 +1983,6 @@ export function InputBar({ centered = false }: InputBarProps) {
             </div>
 
             <div className="ml-auto flex items-center gap-1.5">
-              {/* v3.0.0: Local ⇄ Cloud エンドポイントプロファイル 1 クリック切替 */}
-              {(config?.profiles?.length ?? 0) > 1 && (
-                <select
-                  value={
-                    config?.profiles.find(
-                      (p) =>
-                        p.apiUrl.replace(/\/+$/, "") ===
-                        (config.apiUrl ?? "").replace(/\/+$/, ""),
-                    )?.id ?? ""
-                  }
-                  onChange={(e) => {
-                    const prof = config?.profiles.find((p) => p.id === e.target.value);
-                    if (prof) void applyProfile(prof);
-                  }}
-                  className="h-6 max-w-[130px] truncate rounded-full border px-2 text-[11px] outline-none"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                  title={tr(
-                    lang,
-                    "ローカル / クラウド API プロファイルを 1 クリック切替",
-                    "1-click switch between Local and Cloud API profiles",
-                  )}
-                >
-                  <option value="" disabled>
-                    {tr(lang, "プロファイル", "Profile")}
-                  </option>
-                  {(config?.profiles ?? []).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <div
-                className="flex items-center gap-1.5 rounded-full border px-2 py-0.5"
-                style={{
-                  backgroundColor: "var(--bg-surface)",
-                  borderColor: "var(--border-subtle)",
-                }}
-              >
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    connectionStatus === "connected"
-                      ? "bg-emerald-400"
-                      : connectionStatus === "error"
-                        ? "bg-rose-400"
-                        : "bg-zinc-500"
-                  }`}
-                  title={
-                    connectionStatus === "connected"
-                      ? tr(lang, "接続済み", "Connected")
-                      : connectionStatus === "error"
-                        ? tr(lang, "未接続", "Disconnected")
-                        : tr(lang, "接続待機中", "Waiting for connection")
-                  }
-                />
-                {models.length > 0 ? (
-                  <select
-                    value={currentSession?.model ?? ""}
-                    onChange={(e) => void setModel(e.target.value)}
-                    className="h-6 max-w-[180px] truncate bg-transparent pr-1 text-[11.5px] outline-none"
-                    style={{ color: "var(--text-secondary)" }}
-                    title={tr(lang, "使用モデルを選択", "Select active model")}
-                  >
-                    {currentSession?.model &&
-                      !models.includes(currentSession.model) && (
-                        <option value={currentSession.model}>
-                          {currentSession.model}
-                        </option>
-                      )}
-                    {models.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void refreshModels()}
-                    disabled={modelsLoading}
-                    className="flex h-6 items-center gap-1.5 px-1 text-[11.5px]"
-                    style={{ color: "var(--text-secondary)" }}
-                    title={tr(
-                      lang,
-                      "サーバーからモデル一覧を再取得",
-                      "Refresh model list from server",
-                    )}
-                  >
-                    <RefreshCw
-                      className={`h-3 w-3 ${modelsLoading ? "animate-spin" : ""}`}
-                    />
-                    {modelsLoading
-                      ? tr(lang, "読込中...", "Loading...")
-                      : currentSession?.model ||
-                        tr(lang, "未接続", "Disconnected")}
-                  </button>
-                )}
-              </div>
-
               <button
                 type="button"
                 onClick={toggleVoiceInput}
@@ -1697,29 +2016,26 @@ export function InputBar({ centered = false }: InputBarProps) {
                 <button
                   type="button"
                   onClick={() => void abortCurrentSession()}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-950 transition-opacity duration-100 hover:opacity-90"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 shadow-sm transition-opacity duration-100 hover:bg-white"
                   title={tr(lang, "停止 (Esc)", "Stop (Esc)")}
                   aria-label="Stop generation"
                 >
-                  <Square className="h-2.5 w-2.5 fill-current" />
+                  <Square className="h-3 w-3 fill-current" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!canSend}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-100 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
-                  style={
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-100 disabled:cursor-not-allowed disabled:opacity-30 ${
                     canSend
-                      ? {
-                          backgroundColor: "var(--accent)",
-                          color: "var(--accent-fg)",
-                        }
-                      : {
-                          backgroundColor: "var(--slider-track)",
-                          color: "var(--text-muted)",
-                        }
-                  }
+                      ? isLight
+                        ? "bg-zinc-900 text-white shadow-sm hover:bg-zinc-800"
+                        : "bg-zinc-100 text-zinc-950 shadow-sm hover:bg-white"
+                      : isLight
+                        ? "bg-black/[0.08] text-zinc-400"
+                        : "bg-white/[0.08] text-zinc-500"
+                  }`}
                   title={
                     config?.ui.sendOnEnter === false
                       ? tr(lang, "送信 (Ctrl+Enter)", "Send (Ctrl+Enter)")
@@ -1727,7 +2043,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                   }
                   aria-label="Send message"
                 >
-                  <ArrowUp className="h-3.5 w-3.5 stroke-[2.4]" />
+                  <ArrowUp className="h-4 w-4 stroke-[2.5]" />
                 </button>
               )}
             </div>

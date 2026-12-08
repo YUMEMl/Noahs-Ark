@@ -1,4 +1,4 @@
-import { ArrowDown, Cpu, Radar, X } from "lucide-react";
+import { ArrowDown, Check, Cpu, Radar, ShieldAlert, Terminal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
@@ -30,6 +30,8 @@ export function ChatView() {
   const applyThreeTierPresetAndStart = useChatStore(
     (s) => s.applyThreeTierPresetAndStart,
   );
+  const pendingCommandApproval = useChatStore((s) => s.pendingCommandApproval);
+  const respondCommandApproval = useChatStore((s) => s.respondCommandApproval);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -113,18 +115,40 @@ export function ChatView() {
 
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-4 pb-16">
-        <div className="mb-3 w-full max-w-[680px] px-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <h1
-              className="text-[15px] font-medium tracking-[-0.015em]"
-              style={{ color: "var(--text-primary)" }}
+        <div className="mb-5 flex w-full max-w-[740px] flex-col items-center text-center px-4">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.03] shadow-sm">
+            <svg
+              className="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
             >
-              {currentSession.model || config?.defaultModel || "Noah's Ark"}
-            </h1>
-            <span
-              className="font-mono text-[11px]"
-              style={{ color: "var(--text-muted)" }}
-            >
+              <defs>
+                <linearGradient id="ark-hero-star" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#60a5fa" />
+                  <stop offset="48%" stopColor="#a78bfa" />
+                  <stop offset="100%" stopColor="#34d399" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
+                fill="url(#ark-hero-star)"
+              />
+            </svg>
+          </div>
+          <h1
+            className="text-[22px] font-medium tracking-[-0.025em]"
+            style={{ color: "var(--text-primary)" }}
+          >
+            {tr(lang, "何をお手伝いしましょうか？", "What can I help you with?")}
+          </h1>
+          <div
+            className="mt-1.5 flex items-center gap-2 font-mono text-[11px]"
+            style={{ color: "var(--text-muted)" }}
+          >
+            <span>{currentSession.model || config?.defaultModel || "Noah's Ark"}</span>
+            <span>·</span>
+            <span>
               {isServerStarting
                 ? tr(lang, "ローカルサーバー起動中...", "Starting local server...")
                 : connectionStatus === "connected"
@@ -136,7 +160,7 @@ export function ChatView() {
 
         {/* 3-Tier 自動起動中の静かな 1 行ステータス */}
         {isServerStarting && (
-          <div className="mb-2.5 w-full max-w-[680px] px-4">
+          <div className="mb-2.5 w-full max-w-[740px] px-4">
             <div
               className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
               style={{
@@ -164,7 +188,7 @@ export function ChatView() {
 
         {/* 未接続時のみ表示する 1 行の静かな再接続バー */}
         {showOfflineBanner && (
-          <div className="mb-2.5 w-full max-w-[680px] px-4">
+          <div className="mb-2.5 w-full max-w-[740px] px-4">
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
               style={{
@@ -274,7 +298,7 @@ export function ChatView() {
         <InputBar centered />
 
         {presets.length > 0 && (
-          <div className="mt-2.5 flex w-full max-w-[680px] flex-wrap items-center gap-1 px-4">
+          <div className="mt-3 flex w-full max-w-[740px] flex-wrap items-center justify-center gap-1.5 px-4">
             {presets.map((preset) => {
               const active = config?.systemPrompt === preset.content;
               return (
@@ -282,14 +306,17 @@ export function ChatView() {
                   key={preset.id}
                   type="button"
                   onClick={() => void setSystemPrompt(preset.content)}
-                  className="rounded-md px-2 py-1 text-[11.5px] transition-colors duration-75 hover:bg-black/5 dark:hover:bg-white/[0.05]"
+                  className="rounded-full border px-3 py-1 text-[11.5px] transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                   style={{
                     backgroundColor: active
                       ? "var(--nav-active-bg)"
                       : "transparent",
+                    borderColor: active
+                      ? "var(--border-strong)"
+                      : "var(--border-subtle)",
                     color: active
                       ? "var(--text-primary)"
-                      : "var(--text-muted)",
+                      : "var(--text-secondary)",
                     fontWeight: active ? 500 : 400,
                   }}
                 >
@@ -367,15 +394,104 @@ export function ChatView() {
         <button
           type="button"
           onClick={scrollToBottom}
-          className={`absolute bottom-32 right-6 flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition-colors duration-75 ${
+          className={`absolute bottom-32 right-6 flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs shadow-md transition-colors duration-100 ${
             isLight
               ? "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100"
-              : "border-white/10 bg-[#1c1d21] text-zinc-200 hover:bg-[#25272d]"
+              : "border-white/[0.1] bg-[#16171a] text-zinc-200 hover:bg-[#1f2025]"
           }`}
         >
           <ArrowDown className="h-3.5 w-3.5" />
           {tr(lang, "最新へ", "Latest")}
         </button>
+      )}
+
+      {pendingCommandApproval && (
+        <div className="mx-auto mb-2 w-full max-w-[780px] px-4">
+          <div
+            className="rounded-lg border px-3.5 py-2.5 text-xs"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor:
+                pendingCommandApproval.risk === "high_risk"
+                  ? "rgba(239, 68, 68, 0.45)"
+                  : "rgba(245, 158, 11, 0.4)",
+            }}
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-medium">
+                {pendingCommandApproval.risk === "high_risk" ? (
+                  <ShieldAlert className="h-3.5 w-3.5 text-red-400" />
+                ) : (
+                  <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                <span style={{ color: "var(--text-primary)" }}>
+                  {pendingCommandApproval.risk === "high_risk"
+                    ? tr(
+                        lang,
+                        "高リスクコマンドの実行確認",
+                        "High-risk command approval required",
+                      )
+                    : tr(
+                        lang,
+                        "エージェントからのコマンド実行確認",
+                        "Agent command approval required",
+                      )}
+                </span>
+              </div>
+              {pendingCommandApproval.cwd && (
+                <span
+                  className="max-w-[260px] truncate font-mono text-[10px]"
+                  style={{ color: "var(--text-muted)" }}
+                  title={pendingCommandApproval.cwd}
+                >
+                  {pendingCommandApproval.cwd}
+                </span>
+              )}
+            </div>
+            <pre
+              className="mb-2.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-md border px-2.5 py-1.5 font-mono text-[11px]"
+              style={{
+                backgroundColor: "var(--bg-base)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {pendingCommandApproval.command}
+            </pre>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void respondCommandApproval(false)}
+                className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75"
+                style={{
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <X className="h-3 w-3" />
+                {tr(lang, "拒否", "Deny")}
+              </button>
+              <button
+                type="button"
+                onClick={() => void respondCommandApproval(true)}
+                className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
+                style={{
+                  backgroundColor:
+                    pendingCommandApproval.risk === "high_risk"
+                      ? "#dc2626"
+                      : "var(--accent)",
+                  color:
+                    pendingCommandApproval.risk === "high_risk"
+                      ? "#ffffff"
+                      : "var(--accent-fg)",
+                }}
+              >
+                <Check className="h-3 w-3" />
+                {tr(lang, "許可して実行", "Allow & Run")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <InputBar />

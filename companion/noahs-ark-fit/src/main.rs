@@ -20,6 +20,8 @@ pub struct FitSummary {
     pub architecture: String,
     pub quant: String,
     pub layers: u32,
+    pub kv_layers: u32,
+    pub context_length: u32,
     pub kv_heads: u32,
     pub weights_gb: f64,
     pub kv_cache_gb: f64,
@@ -52,15 +54,56 @@ fn read_str(c: &mut Cursor<&[u8]>) -> Result<String, String> {
 }
 
 fn skip_val(c: &mut Cursor<&[u8]>, t: u32) -> Result<(), String> {
-    let jump = match t {
-        0 | 1 | 7 => 1u64,
-        2 | 3 => 2,
-        4..=6 => 4,
-        10..=12 => 8,
-        8 => read_u64(c)?,
+    match t {
+        0 | 1 | 7 => {
+            let next = c.position().saturating_add(1);
+            if next > c.get_ref().len() as u64 {
+                return Err("Header slice boundary".to_string());
+            }
+            c.set_position(next);
+        }
+        2 | 3 => {
+            let next = c.position().saturating_add(2);
+            if next > c.get_ref().len() as u64 {
+                return Err("Header slice boundary".to_string());
+            }
+            c.set_position(next);
+        }
+        4..=6 => {
+            let next = c.position().saturating_add(4);
+            if next > c.get_ref().len() as u64 {
+                return Err("Header slice boundary".to_string());
+            }
+            c.set_position(next);
+        }
+        10..=12 => {
+            let next = c.position().saturating_add(8);
+            if next > c.get_ref().len() as u64 {
+                return Err("Header slice boundary".to_string());
+            }
+            c.set_position(next);
+        }
+        8 => {
+            let len = read_u64(c)?;
+            let next = c.position().saturating_add(len);
+            if next > c.get_ref().len() as u64 {
+                return Err("Header slice boundary".to_string());
+            }
+            c.set_position(next);
+        }
         9 => {
             let et = read_u32(c)?;
             let cnt = read_u64(c)?;
+            if et == 8 {
+                // general.tags 等の小規模文字列配列を安全にスキップ（巨大 vocab 配列は境界で停止）
+                if cnt > 4096 {
+                    return Err("Large string array boundary".to_string());
+                }
+                for _ in 0..cnt {
+                    skip_val(c, 8)?;
+                }
+                return Ok(());
+            }
             let sz: u64 = match et {
                 0 | 1 | 7 => 1,
                 2 | 3 => 2,
@@ -68,15 +111,14 @@ fn skip_val(c: &mut Cursor<&[u8]>, t: u32) -> Result<(), String> {
                 10..=12 => 8,
                 _ => return Err("Non-scalar array boundary".to_string()),
             };
-            cnt.saturating_mul(sz)
+            let next = c.position().saturating_add(cnt.saturating_mul(sz));
+            if next > c.get_ref().len() as u64 {
+                return Err("Header slice boundary".to_string());
+            }
+            c.set_position(next);
         }
         _ => return Err("Unknown GGUF type".to_string()),
-    };
-    let next = c.position().saturating_add(jump);
-    if next > c.get_ref().len() as u64 {
-        return Err("Header slice boundary".to_string());
     }
-    c.set_position(next);
     Ok(())
 }
 
@@ -101,6 +143,7 @@ pub fn parse_and_fit(
 
     let mut strings: HashMap<String, String> = HashMap::new();
     let mut uints: HashMap<String, u32> = HashMap::new();
+    let mut recurrent_flags: Option<Vec<bool>> = None;
 
     for _ in 0..kv_count {
         let Ok(key) = read_str(&mut cur) else { break };
@@ -116,14 +159,39 @@ pub fn parse_and_fit(
         } else if vt == 4
             && (key == "general.file_type"
                 || key.ends_with(".block_count")
+                || key.ends_with(".context_length")
                 || key.ends_with(".embedding_length")
                 || key.ends_with(".attention.head_count")
                 || key.ends_with(".attention.head_count_kv")
                 || key.ends_with(".attention.key_length")
-                || key.ends_with(".attention.value_length"))
+                || key.ends_with(".attention.value_length")
+                || key.ends_with(".full_attention_interval")
+                || key.ends_with(".nextn_predict_layers"))
         {
             if let Ok(v) = read_u32(&mut cur) {
                 uints.insert(key, v);
+            } else {
+                break;
+            }
+        } else if vt == 9 && key.ends_with(".attention.recurrent_layers") {
+            let Ok(et) = read_u32(&mut cur) else { break };
+            let Ok(cnt) = read_u64(&mut cur) else { break };
+            if et == 7 && cnt <= 512 {
+                let mut flags = Vec::with_capacity(cnt as usize);
+                let mut ok = true;
+                for _ in 0..cnt {
+                    let mut b = [0u8; 1];
+                    if cur.read_exact(&mut b).is_err() {
+                        ok = false;
+                        break;
+                    }
+                    flags.push(b[0] != 0);
+                }
+                if ok {
+                    recurrent_flags = Some(flags);
+                } else {
+                    break;
+                }
             } else {
                 break;
             }
@@ -141,6 +209,24 @@ pub fn parse_and_fit(
         .cloned()
         .unwrap_or_else(|| "GGUF Model".to_string());
     let layers = uints.get(&format!("{}.block_count", arch)).copied().unwrap_or(32);
+    let nextn = uints.get(&format!("{}.nextn_predict_layers", arch)).copied().unwrap_or(0);
+    let active_layers = layers.saturating_sub(nextn).max(1);
+    let kv_layers = if let Some(flags) = recurrent_flags.as_ref() {
+        let slice = &flags[..flags.len().min(active_layers as usize)];
+        (slice.iter().filter(|&&r| !r).count() as u32).max(1)
+    } else if let Some(interval) = uints.get(&format!("{}.full_attention_interval", arch)).copied() {
+        if interval > 1 {
+            (active_layers / interval).max(1)
+        } else {
+            active_layers
+        }
+    } else {
+        active_layers
+    };
+    let context_length = uints
+        .get(&format!("{}.context_length", arch))
+        .copied()
+        .unwrap_or(8192);
     let embd = uints.get(&format!("{}.embedding_length", arch)).copied().unwrap_or(4096);
     let heads = uints.get(&format!("{}.attention.head_count", arch)).copied().unwrap_or(32);
     let kv_heads = uints
@@ -161,22 +247,34 @@ pub fn parse_and_fit(
         Some(15) => "Q4_K_M",
         Some(17) => "Q5_K_M",
         Some(18) => "Q6_K",
-        Some(26) => "IQ4_XS",
+        Some(26 | 30) => "IQ4_XS",
+        Some(31) => "IQ4_NL",
+        Some(29 | 32) => "BF16",
         _ => "GGUF",
     }
     .to_string();
 
     let bpe = match kv_type.to_ascii_lowercase().as_str() {
-        "q4_0" => 0.56,
-        "q8_0" => 1.06,
-        "f16" => 2.0,
-        _ => 1.06,
+        "q4_0" => 18.0 / 32.0,
+        "q4_1" => 20.0 / 32.0,
+        "q5_0" => 22.0 / 32.0,
+        "q8_0" => 34.0 / 32.0,
+        "f16" | "bf16" => 2.0,
+        _ => 34.0 / 32.0,
     };
     let gib = 1024.0 * 1024.0 * 1024.0;
     let weights_gb = file_size_bytes as f64 / gib;
     let kv_cache_gb =
-        (layers as f64 * ctx as f64 * kv_heads as f64 * (klen + vlen) as f64 * bpe) / gib;
-    let overhead = (0.55 + weights_gb * 0.05).clamp(0.55, 1.4);
+        (kv_layers as f64 * ctx as f64 * kv_heads as f64 * (klen + vlen) as f64 * bpe) / gib;
+    let is_hybrid = kv_layers < layers;
+    let long_ctx_compute = if ctx > 32768 {
+        ((ctx - 32768) as f64 / 229_376.0) * 0.95
+    } else {
+        0.0
+    };
+    let overhead = (0.55 + weights_gb * 0.05).clamp(0.55, 1.25)
+        + if is_hybrid { 0.06 } else { 0.0 }
+        + long_ctx_compute;
     let total = weights_gb + kv_cache_gb + overhead;
     let verdict = if total <= vram_gb * 0.85 {
         "FITS_COMFORTABLY"
@@ -192,6 +290,8 @@ pub fn parse_and_fit(
         architecture: arch,
         quant,
         layers,
+        kv_layers,
+        context_length,
         kv_heads,
         weights_gb: (weights_gb * 100.0).round() / 100.0,
         kv_cache_gb: (kv_cache_gb * 100.0).round() / 100.0,
@@ -547,5 +647,44 @@ mod tests {
         assert!(validate_remote_gguf_url("http://huggingface.co/a.gguf").is_err());
         assert!(validate_remote_gguf_url("https://evil.example.com/model.gguf").is_err());
         assert!(validate_remote_gguf_url("file:///C:/Windows/win.ini").is_err());
+    }
+
+    #[test]
+    fn hybrid_qwen35_256k_uses_full_attention_layer_count_only() {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"GGUF");
+        raw.extend_from_slice(&3u32.to_le_bytes());
+        raw.extend_from_slice(&379u64.to_le_bytes());
+        raw.extend_from_slice(&11u64.to_le_bytes());
+        for (k, v) in [("general.architecture", "qwen35"), ("general.name", "Noah's Ark 9B")] {
+            raw.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            raw.extend_from_slice(k.as_bytes());
+            raw.extend_from_slice(&8u32.to_le_bytes());
+            raw.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            raw.extend_from_slice(v.as_bytes());
+        }
+        for (k, v) in [
+            ("general.file_type", 30u32),
+            ("qwen35.block_count", 33u32),
+            ("qwen35.nextn_predict_layers", 1u32),
+            ("qwen35.full_attention_interval", 4u32),
+            ("qwen35.context_length", 262_144u32),
+            ("qwen35.attention.head_count", 16u32),
+            ("qwen35.attention.head_count_kv", 4u32),
+            ("qwen35.attention.key_length", 256u32),
+            ("qwen35.attention.value_length", 256u32),
+        ] {
+            raw.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            raw.extend_from_slice(k.as_bytes());
+            raw.extend_from_slice(&4u32.to_le_bytes());
+            raw.extend_from_slice(&v.to_le_bytes());
+        }
+        let iq4_sz = 5_259_349_152u64;
+        let fit = parse_and_fit(&raw, iq4_sz, 262_144, "q4_0", 11.0).unwrap();
+        assert_eq!(fit.quant, "IQ4_XS");
+        assert_eq!(fit.kv_layers, 8);
+        assert_eq!(fit.context_length, 262_144);
+        assert!((fit.kv_cache_gb - 2.25).abs() <= 0.02);
+        assert_eq!(fit.verdict, "FITS_COMFORTABLY");
     }
 }

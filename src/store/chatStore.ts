@@ -11,6 +11,7 @@ import type {
   ArtifactPayload,
   AutoRouterConfig,
   ChatMessage,
+  CommandApprovalRequest,
   CompareSlotConfig,
   CompareStreamEvent,
   ConnectionCheckResult,
@@ -86,11 +87,13 @@ interface ChatStore {
   rightDrawerTab: "params" | "rag" | "memory" | "server";
 
   streamingMessages: Record<string, ChatMessage>;
+  pendingCommandApproval: CommandApprovalRequest | null;
   compacting: boolean;
   lastError: string | null;
   toast: { message: string; tone: "success" | "info" } | null;
   initialized: boolean;
 
+  respondCommandApproval: (approved: boolean) => Promise<void>;
   showToast: (message: string, tone?: "success" | "info") => void;
   dismissToast: () => void;
 
@@ -276,10 +279,22 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   rightDrawerTab: "params",
 
   streamingMessages: {},
+  pendingCommandApproval: null,
   compacting: false,
   lastError: null,
   toast: null,
   initialized: false,
+
+  respondCommandApproval: async (approved: boolean) => {
+    const req = get().pendingCommandApproval;
+    if (!req) return;
+    set({ pendingCommandApproval: null });
+    try {
+      await tauriApi.respondCommandApproval(req.requestId, approved);
+    } catch {
+      // タイムアウト・中断済みの場合は無視
+    }
+  },
 
   showToast: (message: string, tone: "success" | "info" = "success") => {
     set({ toast: { message, tone } });
@@ -401,21 +416,29 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   init: async () => {
-    const [unlistenStream, unlistenCompare, unlistenLog, unlistenServerStatus] =
-      await Promise.all([
-        tauriApi.onStreamEvent((event) => {
-          get().handleStreamEvent(event);
-        }),
-        tauriApi.onCompareStreamEvent((event) => {
-          get().handleCompareEvent(event);
-        }),
-        tauriApi.onServerLog((line) => {
-          get().appendServerLog(line);
-        }),
-        tauriApi.onServerStatus((status) => {
-          get().handleServerStatus(status);
-        }),
-      ]);
+    const [
+      unlistenStream,
+      unlistenCompare,
+      unlistenLog,
+      unlistenServerStatus,
+      unlistenCommandApproval,
+    ] = await Promise.all([
+      tauriApi.onStreamEvent((event) => {
+        get().handleStreamEvent(event);
+      }),
+      tauriApi.onCompareStreamEvent((event) => {
+        get().handleCompareEvent(event);
+      }),
+      tauriApi.onServerLog((line) => {
+        get().appendServerLog(line);
+      }),
+      tauriApi.onServerStatus((status) => {
+        get().handleServerStatus(status);
+      }),
+      tauriApi.onCommandApproval((req) => {
+        set({ pendingCommandApproval: req });
+      }),
+    ]);
 
     try {
       const [
@@ -481,6 +504,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       unlistenCompare();
       unlistenLog();
       unlistenServerStatus();
+      unlistenCommandApproval();
     };
   },
 

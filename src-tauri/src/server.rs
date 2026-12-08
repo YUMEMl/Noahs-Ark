@@ -520,6 +520,8 @@ fn spawn_llama_process(
         cmd.current_dir(bin_dir);
     }
     cmd.args(args)
+        // 最新 llama-server の既定 CORS ワイルドカード (*) をループバック限定へ引き締める（旧版は無害に無視）
+        .env("LLAMA_ARG_CORS_ORIGINS", "http://127.0.0.1,http://localhost")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(kill_on_drop);

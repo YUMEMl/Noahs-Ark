@@ -81,13 +81,15 @@ export function TaskProgressCard({
   if (!titleText && !hasSteps) return null;
 
   return (
-    <div className="mb-2.5 text-xs">
+    <div className="mb-2 text-xs">
       <button
         type="button"
         onClick={() => hasSteps && setExpanded((prev) => !prev)}
         disabled={!hasSteps}
-        className={`flex w-full items-center gap-2 py-0.5 text-left font-mono text-[11.5px] transition-colors duration-100 ${
-          hasSteps ? "cursor-pointer hover:opacity-100" : "cursor-default"
+        className={`-ml-2 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded-lg px-2 py-1 text-left font-mono text-[11.5px] transition-colors duration-100 ${
+          hasSteps
+            ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.045]"
+            : "cursor-default"
         }`}
         style={{ color: "var(--text-secondary)" }}
         aria-expanded={hasSteps ? expanded : undefined}

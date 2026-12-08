@@ -24,11 +24,12 @@ import {
   type RagSourceHit,
 } from "../types/llm";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { SelectMenu } from "./ui/SelectMenu";
 
 type DrawerTab = "params" | "rag" | "memory" | "server";
 
 /**
- * Bionic / OpenCode-inspired flat native right inspector drawer.
+ * Flat native right inspector drawer.
  */
 export function RightDrawer() {
   const tab = useChatStore((s) => s.rightDrawerTab);
@@ -87,6 +88,7 @@ export function RightDrawer() {
   const [flashAttn, setFlashAttn] = useState(true);
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
+  const [sysPromptOpen, setSysPromptOpen] = useState(false);
 
   useEffect(() => {
     void refreshGpuTelemetry();
@@ -234,62 +236,62 @@ export function RightDrawer() {
         color: "var(--text-primary)",
       }}
     >
-      {/* フラットな 1px アンダーラインタブバー */}
-      <div
-        className="flex items-center border-b px-2 pt-1.5"
-        style={hairline}
-      >
-        {tabs.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className="flex flex-1 items-center justify-center gap-1 border-b-2 pb-2 pt-1 text-[11px] font-medium transition-colors duration-100"
-              style={{
-                borderColor: active ? "var(--accent)" : "transparent",
-                color: active ? "var(--text-primary)" : "var(--text-muted)",
-              }}
-            >
-              <Icon className="h-3 w-3 shrink-0" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+      {/* Segmented pill tab bar (macOS / Linear Inspector style) */}
+      <div className="border-b px-3 py-2.5" style={hairline}>
+        <div
+          className="grid grid-cols-4 gap-0.5 rounded-xl p-1"
+          style={{ backgroundColor: "var(--bg-surface)" }}
+        >
+          {tabs.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-all duration-100 ${
+                  active ? "shadow-sm" : "opacity-70 hover:opacity-100"
+                }`}
+                style={{
+                  backgroundColor: active ? "var(--bg-elevated)" : "transparent",
+                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                }}
+              >
+                <Icon className="h-3 w-3 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-3.5 py-4">
         {tab === "params" && (
           <>
-            {/* 稼働サマリー（1px 区切りのフラットシート） */}
-            <div
-              className="divide-y rounded-lg border text-[11px]"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
+            {/* Elevated telemetry card */}
+            <div className="ui-card divide-y text-[11px]" style={hairline}>
               <div className="flex items-center justify-between px-3 py-2">
                 <span style={{ color: "var(--text-secondary)" }}>
                   {tr(lang, "接続", "Status")}
                 </span>
                 <span
-                  className={
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10.5px] ${
                     connectionStatus === "connected"
-                      ? "font-mono text-emerald-400"
-                      : "font-mono"
-                  }
-                  style={
-                    connectionStatus === "connected"
-                      ? undefined
-                      : { color: "var(--text-muted)" }
-                  }
+                      ? "bg-emerald-500/10 text-emerald-400"
+                      : "bg-white/[0.05] text-zinc-400"
+                  }`}
                 >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      connectionStatus === "connected"
+                        ? "bg-emerald-400"
+                        : "bg-zinc-500"
+                    }`}
+                  />
                   {connectionStatus === "connected"
                     ? `${lastLatencyMs ?? 0}ms`
-                    : tr(lang, "未接続", "Disconnected")}
+                    : tr(lang, "未接続", "Offline")}
                 </span>
               </div>
               <div
@@ -299,12 +301,12 @@ export function RightDrawer() {
                 <span style={{ color: "var(--text-secondary)" }}>
                   {tr(lang, "モデル", "Model")}
                 </span>
-                <span className="max-w-[165px] truncate font-mono">
+                <span className="max-w-[165px] truncate font-mono font-medium">
                   {currentSession?.model || "default"}
                 </span>
               </div>
               {gpuTelemetry && (
-                <div className="space-y-1.5 px-3 py-2" style={hairline}>
+                <div className="space-y-1.5 px-3 py-2.5" style={hairline}>
                   <div className="flex items-center justify-between font-mono text-[10.5px]">
                     <span style={{ color: "var(--text-secondary)" }}>VRAM</span>
                     <span>
@@ -314,7 +316,7 @@ export function RightDrawer() {
                     </span>
                   </div>
                   <div
-                    className="h-1 w-full overflow-hidden rounded-full"
+                    className="h-1.5 w-full overflow-hidden rounded-full"
                     style={{ backgroundColor: "var(--slider-track)" }}
                   >
                     <div
@@ -332,8 +334,12 @@ export function RightDrawer() {
                           gpuTelemetry.vramUsedMb /
                             Math.max(1, gpuTelemetry.vramTotalMb) >
                           0.88
-                            ? "#ef4444"
-                            : "var(--accent)",
+                            ? "#f43f5e"
+                            : gpuTelemetry.vramUsedMb /
+                                  Math.max(1, gpuTelemetry.vramTotalMb) >
+                                0.72
+                              ? "#f59e0b"
+                              : "#34d399",
                       }}
                     />
                   </div>
@@ -350,41 +356,41 @@ export function RightDrawer() {
                 >
                   {tr(lang, "プリセット", "Preset")}
                 </label>
-                <select
+                <SelectMenu
                   value=""
-                  onChange={(e) => {
+                  onChange={(val) => {
                     const found = (config.paramPresets ?? []).find(
-                      (p) => p.id === e.target.value,
+                      (p) => p.id === val,
                     );
                     if (found) void updateParams(found.params);
                   }}
-                  className={inputCls}
-                  style={inputStyle}
-                >
-                  <option value="">
-                    {tr(
-                      lang,
-                      "プリセットを選択して適用...",
-                      "Select a preset to apply...",
-                    )}
-                  </option>
-                  {(config.paramPresets ?? []).map((pp) => (
-                    <option key={pp.id} value={pp.id}>
-                      {pp.name} ({pp.description})
-                    </option>
-                  ))}
-                </select>
+                  placeholder={tr(
+                    lang,
+                    "プリセットを選択して適用...",
+                    "Select a preset to apply...",
+                  )}
+                  className="w-full"
+                  options={(config.paramPresets ?? []).map((pp) => ({
+                    value: pp.id,
+                    label: pp.name,
+                    description: pp.description,
+                  }))}
+                  ariaLabel="Parameter preset"
+                />
               </div>
             )}
 
-            {/* コアスライダー */}
-            <div className="space-y-3.5">
+            {/* Filled-track precision sliders */}
+            <div className="space-y-4">
               <div>
-                <div className="mb-1 flex justify-between text-[11px]">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
                   <span style={{ color: "var(--text-secondary)" }}>
                     Temperature
                   </span>
-                  <span className="font-mono tabular-nums">
+                  <span
+                    className="rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums"
+                    style={{ backgroundColor: "var(--nav-active-bg)" }}
+                  >
                     {params.temperature.toFixed(2)}
                   </span>
                 </div>
@@ -394,6 +400,9 @@ export function RightDrawer() {
                   max={2}
                   step={0.01}
                   value={params.temperature}
+                  style={{
+                    ["--range-pct" as string]: `${Math.min(100, Math.max(0, (params.temperature / 2) * 100))}%`,
+                  }}
                   onChange={(e) =>
                     void updateParams({
                       ...params,
@@ -405,9 +414,12 @@ export function RightDrawer() {
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between text-[11px]">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
                   <span style={{ color: "var(--text-secondary)" }}>Top-P</span>
-                  <span className="font-mono tabular-nums">
+                  <span
+                    className="rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums"
+                    style={{ backgroundColor: "var(--nav-active-bg)" }}
+                  >
                     {params.topP.toFixed(2)}
                   </span>
                 </div>
@@ -417,6 +429,9 @@ export function RightDrawer() {
                   max={1}
                   step={0.01}
                   value={params.topP}
+                  style={{
+                    ["--range-pct" as string]: `${Math.min(100, Math.max(0, ((params.topP - 0.01) / 0.99) * 100))}%`,
+                  }}
                   onChange={(e) =>
                     void updateParams({
                       ...params,
@@ -582,10 +597,9 @@ export function RightDrawer() {
                       >
                         Reasoning
                       </label>
-                      <select
+                      <SelectMenu
                         value={params.reasoningEffort ?? ""}
-                        onChange={(e) => {
-                          const v = e.target.value;
+                        onChange={(v) => {
                           void updateParams({
                             ...params,
                             reasoningEffort:
@@ -594,35 +608,66 @@ export function RightDrawer() {
                                 : null,
                           });
                         }}
-                        className={inputCls}
-                        style={inputStyle}
-                      >
-                        <option value="">{tr(lang, "自動", "Auto")}</option>
-                        <option value="low">low</option>
-                        <option value="medium">medium</option>
-                        <option value="high">high</option>
-                      </select>
+                        size="sm"
+                        className="w-full"
+                        options={[
+                          { value: "", label: tr(lang, "自動", "Auto") },
+                          { value: "low", label: "low" },
+                          { value: "medium", label: "medium" },
+                          { value: "high", label: "high" },
+                        ]}
+                        ariaLabel="Reasoning effort"
+                      />
                     </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* システムプロンプト */}
+            {/* Collapsible System Prompt (eliminates gaping empty textarea box) */}
             <div className="border-t pt-3" style={hairline}>
-              <label
-                className="mb-1.5 block text-[11px] font-medium"
+              <button
+                type="button"
+                onClick={() => setSysPromptOpen((v) => !v)}
+                className="flex w-full items-center justify-between text-[11px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
-                {tr(lang, "システムプロンプト", "System Prompt")}
-              </label>
-              <textarea
-                rows={3}
-                value={config.systemPrompt}
-                onChange={(e) => void setSystemPrompt(e.target.value)}
-                className={`${inputCls} resize-y`}
-                style={inputStyle}
-              />
+                <span className="flex items-center gap-1.5">
+                  {tr(lang, "システムプロンプト", "System Prompt")}
+                  {config.systemPrompt.trim() && (
+                    <span
+                      className="rounded px-1.5 py-0.5 font-mono text-[9.5px]"
+                      style={{
+                        backgroundColor: "var(--nav-active-bg)",
+                        color: "var(--text-muted)",
+                      }}
+                    >
+                      {config.systemPrompt.trim().length}c
+                    </span>
+                  )}
+                </span>
+                {sysPromptOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <div className="accordion-grid" data-open={sysPromptOpen}>
+                <div className="accordion-inner">
+                  <textarea
+                    rows={4}
+                    value={config.systemPrompt}
+                    onChange={(e) => void setSystemPrompt(e.target.value)}
+                    placeholder={tr(
+                      lang,
+                      "モデルの役割や回答スタイルを指定...",
+                      "Define assistant role and response style...",
+                    )}
+                    className={`${inputCls} mt-2 resize-y`}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
             </div>
 
             {/* GBNF（折りたたみでスッキリ） */}
@@ -1172,27 +1217,25 @@ export function RightDrawer() {
                   </button>
                 </div>
                 {ggufModels.length > 0 && (
-                  <select
+                  <SelectMenu
                     value={modelPath}
-                    onChange={(e) => {
-                      setModelPath(e.target.value);
+                    onChange={(nextPath) => {
+                      setModelPath(nextPath);
                       void updateServerConfig({
                         ...buildServerCfg(),
-                        modelPath: e.target.value,
+                        modelPath: nextPath,
                       });
                     }}
-                    className={`${inputCls} mt-1.5`}
-                    style={inputStyle}
-                  >
-                    <option value="">
-                      {tr(lang, "検出済み", "Detected")} ({ggufModels.length})...
-                    </option>
-                    {ggufModels.map((m) => (
-                      <option key={m.path} value={m.path}>
-                        {m.name} ({(m.sizeMb / 1024).toFixed(1)} GB)
-                      </option>
-                    ))}
-                  </select>
+                    placeholder={`${tr(lang, "検出済み", "Detected")} (${ggufModels.length})...`}
+                    size="sm"
+                    className="mt-1.5 w-full"
+                    options={ggufModels.map((m) => ({
+                      value: m.path,
+                      label: m.name,
+                      badge: `${(m.sizeMb / 1024).toFixed(1)} GB`,
+                    }))}
+                    ariaLabel="Detected GGUF models"
+                  />
                 )}
               </div>
 
@@ -1228,6 +1271,42 @@ export function RightDrawer() {
                     className={`${inputCls} font-mono`}
                     style={inputStyle}
                   />
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {[
+                      { label: "32K", value: 32768 },
+                      { label: "128K", value: 131072 },
+                      { label: "256K", value: 262144 },
+                    ].map((preset) => {
+                      const active = ctxSize === preset.value;
+                      return (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => {
+                            setCtxSize(preset.value);
+                            void updateServerConfig({
+                              ...buildServerCfg(),
+                              ctxSize: preset.value,
+                            });
+                          }}
+                          className="rounded border px-1.5 py-0.5 font-mono text-[9.5px] transition-colors duration-100"
+                          style={{
+                            backgroundColor: active
+                              ? "var(--accent)"
+                              : "transparent",
+                            color: active
+                              ? "var(--accent-fg)"
+                              : "var(--text-secondary)",
+                            borderColor: active
+                              ? "transparent"
+                              : "var(--border-subtle)",
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1283,7 +1362,7 @@ export function RightDrawer() {
               >
                 {tr(lang, "ログ", "Logs")} ({serverStatus.logs.length})
               </p>
-              <div className="h-40 overflow-y-auto rounded-md border border-white/[0.08] bg-[#090b0f] p-2 font-mono text-[10px] leading-relaxed text-zinc-300">
+              <div className="h-40 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0b0b0d] p-2 font-mono text-[10px] leading-relaxed text-zinc-300">
                 {serverStatus.logs.length === 0 ? (
                   <span className="text-zinc-600">
                     {tr(lang, "ログなし", "No logs")}

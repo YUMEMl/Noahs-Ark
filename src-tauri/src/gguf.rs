@@ -24,6 +24,9 @@ pub struct GgufMetadata {
     pub name: String,
     pub file_type_label: String,
     pub block_count: u32,
+    /// Full-Attention で KV キャッシュを実際に消費する層数（ハイブリッド SSM/Attention モデルでは block_count より小さい）
+    #[serde(default)]
+    pub kv_layer_count: u32,
     pub context_length: u32,
     pub embedding_length: u32,
     pub head_count: u32,
@@ -60,6 +63,7 @@ enum GgufValue {
     Float(f64),
     Bool(bool),
     Str(String),
+    BoolArray(Vec<bool>),
     ArrayLen(usize),
 }
 
@@ -204,6 +208,14 @@ fn read_gguf_value(cur: &mut Cursor<&[u8]>, val_type: u32) -> Result<GgufValue, 
         9 => {
             let elem_type = read_u32(cur)?;
             let count = read_u64(cur)?;
+            // 小規模 bool 配列（attention.recurrent_layers 等）は実値を保持してハイブリッド層数を厳密算出
+            if elem_type == 7 && count <= 512 {
+                let mut flags = Vec::with_capacity(count as usize);
+                for _ in 0..count {
+                    flags.push(read_u8(cur)? != 0);
+                }
+                return Ok(GgufValue::BoolArray(flags));
+            }
             let fixed_elem_size: Option<u64> = match elem_type {
                 0 | 1 | 7 => Some(1),
                 2 | 3 => Some(2),
@@ -259,10 +271,12 @@ pub fn file_type_to_label(ft: u32) -> String {
         23 => "IQ4_NL",
         24 => "IQ3_S",
         25 => "IQ2_S",
-        26 => "IQ4_XS",
+        26 | 30 => "IQ4_XS",
         27 => "IQ3_M",
         28 => "IQ1_M",
         29 => "BF16",
+        31 => "IQ4_NL",
+        32 => "BF16",
         _ => "UNKNOWN",
     }
     .to_string()
@@ -306,6 +320,9 @@ pub fn parse_gguf_header_bytes(bytes: &[u8], total_file_size: u64) -> Result<Ggu
             || key.ends_with(".attention.head_count_kv")
             || key.ends_with(".attention.key_length")
             || key.ends_with(".attention.value_length")
+            || key.ends_with(".attention.recurrent_layers")
+            || key.ends_with(".full_attention_interval")
+            || key.ends_with(".nextn_predict_layers")
             || key == "tokenizer.chat_template";
 
         if is_wanted {
@@ -342,6 +359,23 @@ pub fn parse_gguf_header_bytes(bytes: &[u8], total_file_size: u64) -> Result<Ggu
         .unwrap_or_else(|| "UNKNOWN".to_string());
 
     let block_count = get_u32(&format!("{}.block_count", architecture)).unwrap_or(32);
+    let nextn_layers = get_u32(&format!("{}.nextn_predict_layers", architecture)).unwrap_or(0);
+    let active_blocks = block_count.saturating_sub(nextn_layers).max(1);
+    let kv_layer_count = if let Some(GgufValue::BoolArray(flags)) =
+        kv.get(&format!("{}.attention.recurrent_layers", architecture))
+    {
+        let active_slice = &flags[..flags.len().min(active_blocks as usize)];
+        let non_recurrent = active_slice.iter().filter(|&&is_rec| !is_rec).count() as u32;
+        non_recurrent.max(1)
+    } else if let Some(interval) = get_u32(&format!("{}.full_attention_interval", architecture)) {
+        if interval > 1 {
+            (active_blocks / interval).max(1)
+        } else {
+            active_blocks
+        }
+    } else {
+        active_blocks
+    };
     let context_length = get_u32(&format!("{}.context_length", architecture)).unwrap_or(8192);
     let embedding_length =
         get_u32(&format!("{}.embedding_length", architecture)).unwrap_or(4096);
@@ -362,6 +396,7 @@ pub fn parse_gguf_header_bytes(bytes: &[u8], total_file_size: u64) -> Result<Ggu
         name,
         file_type_label,
         block_count,
+        kv_layer_count,
         context_length,
         embedding_length,
         head_count,
@@ -450,13 +485,27 @@ pub async fn inspect_remote_gguf(
 
 fn kv_bytes_per_element(kv_cache_type: &str) -> f64 {
     match kv_cache_type.trim().to_ascii_lowercase().as_str() {
-        "q4_0" | "q4_1" => 0.56,
-        "q5_0" | "q5_1" => 0.69,
-        "q8_0" => 1.06,
+        "q4_0" => 18.0 / 32.0, // GGML block_q4_0 = 18 B / 32 elems = 0.5625
+        "q4_1" => 20.0 / 32.0, // 0.625
+        "q5_0" => 22.0 / 32.0, // 0.6875
+        "q5_1" => 24.0 / 32.0, // 0.75
+        "q8_0" => 34.0 / 32.0, // GGML block_q8_0 = 34 B / 32 elems = 1.0625
         "f16" | "bf16" => 2.0,
         "f32" => 4.0,
-        _ => 1.06,
+        _ => 34.0 / 32.0,
     }
+}
+
+fn estimate_runtime_overhead_gb(weights_gb: f64, ctx: u32, is_hybrid: bool) -> f64 {
+    // ベース CUDA コンテキスト + 計算グラフ（長文 128K〜256K では Flash-Attn 計算バッファが増加）
+    let base = (0.55 + weights_gb * 0.05).clamp(0.55, 1.25);
+    let ssm_state_gb = if is_hybrid { 0.06 } else { 0.0 };
+    let long_ctx_compute_gb = if ctx > 32768 {
+        ((ctx - 32768) as f64 / 229_376.0) * 0.95
+    } else {
+        0.0
+    };
+    base + ssm_state_gb + long_ctx_compute_gb
 }
 
 /// 抽出済み GGUF メタデータから正確な重み + KV キャッシュ + ランタイム VRAM と適合判定を算出する
@@ -476,17 +525,22 @@ pub fn estimate_vram_fit(
 
     let gib = 1024.0 * 1024.0 * 1024.0;
     let weights_gb = (metadata.file_size_bytes as f64) / gib;
+    let effective_kv_layers = if metadata.kv_layer_count > 0 {
+        metadata.kv_layer_count
+    } else {
+        metadata.block_count.max(1)
+    };
+    let is_hybrid = effective_kv_layers < metadata.block_count;
 
-    // KV Cache = layers * ctx * head_count_kv * (key_length + value_length) * bytes_per_elem
-    let kv_bytes = (metadata.block_count as f64)
+    // KV Cache = kv_layers * ctx * head_count_kv * (key_length + value_length) * bytes_per_elem
+    let kv_bytes = (effective_kv_layers as f64)
         * (ctx as f64)
         * (metadata.head_count_kv as f64)
         * ((metadata.key_length + metadata.value_length) as f64)
         * bpe;
     let kv_cache_gb = kv_bytes / gib;
 
-    // CUDA コンテキスト + compute buffer の現実的な安全マージン（モデル規模に応じて 0.55〜1.1 GB）
-    let runtime_overhead_gb = (0.55 + weights_gb * 0.05).clamp(0.55, 1.4);
+    let runtime_overhead_gb = estimate_runtime_overhead_gb(weights_gb, ctx, is_hybrid);
     let total_vram_gb = weights_gb + kv_cache_gb + runtime_overhead_gb;
     let avail = available_vram_gb.max(1.0);
 
@@ -499,23 +553,24 @@ pub fn estimate_vram_fit(
     }
     .to_string();
 
-    // 収まる最大の推奨コンテキスト長と KV 量子化を自動算出
+    // 収まる最大の推奨コンテキスト長（最大 256K）と KV 量子化を自動算出
     let (recommended_ctx, recommended_kv_type) = {
         let mut best_ctx = 4096u32;
         let mut best_kv = "q8_0".to_string();
         'outer: for kv_cand in ["q8_0", "q4_0"] {
             let bpe_c = kv_bytes_per_element(kv_cand);
-            for &ctx_cand in &[32768u32, 16384, 8192, 4096, 2048] {
+            for &ctx_cand in &[262_144u32, 131_072, 65_536, 32_768, 16_384, 8_192, 4_096, 2_048] {
                 if ctx_cand > metadata.context_length.max(2048) {
                     continue;
                 }
-                let kv_c = (metadata.block_count as f64)
+                let kv_c = (effective_kv_layers as f64)
                     * (ctx_cand as f64)
                     * (metadata.head_count_kv as f64)
                     * ((metadata.key_length + metadata.value_length) as f64)
                     * bpe_c
                     / gib;
-                if weights_gb + kv_c + runtime_overhead_gb <= avail * 0.92 {
+                let overhead_c = estimate_runtime_overhead_gb(weights_gb, ctx_cand, is_hybrid);
+                if weights_gb + kv_c + overhead_c <= avail * 0.92 {
                     best_ctx = ctx_cand;
                     best_kv = kv_cand.to_string();
                     break 'outer;
@@ -653,5 +708,69 @@ mod tests {
     fn rejects_invalid_magic_and_truncated_headers() {
         assert!(parse_gguf_header_bytes(b"NOPE123456789012345678901234", 100).is_err());
         assert!(parse_gguf_header_bytes(b"GGUF", 4).is_err());
+    }
+
+    #[test]
+    fn computes_exact_hybrid_qwen35_256k_kv_cache_and_recommendations() {
+        // Noah's Ark 9B (qwen35) と同一のハイブリッド構造: 33 block (MTP 1) + full_attention_interval=4 → KV 8 層
+        let mut out = Vec::new();
+        out.extend_from_slice(b"GGUF");
+        out.extend_from_slice(&3u32.to_le_bytes());
+        out.extend_from_slice(&379u64.to_le_bytes());
+        out.extend_from_slice(&13u64.to_le_bytes());
+
+        let push_str_kv = |buf: &mut Vec<u8>, k: &str, v: &str| {
+            push_str(buf, k);
+            buf.extend_from_slice(&8u32.to_le_bytes());
+            push_str(buf, v);
+        };
+        let push_u32_kv = |buf: &mut Vec<u8>, k: &str, v: u32| {
+            push_str(buf, k);
+            buf.extend_from_slice(&4u32.to_le_bytes());
+            buf.extend_from_slice(&v.to_le_bytes());
+        };
+
+        push_str_kv(&mut out, "general.architecture", "qwen35");
+        push_str_kv(&mut out, "general.name", "Noah's Ark 9B");
+        push_u32_kv(&mut out, "general.file_type", 30); // IQ4_XS
+        push_u32_kv(&mut out, "qwen35.block_count", 33);
+        push_u32_kv(&mut out, "qwen35.nextn_predict_layers", 1);
+        push_u32_kv(&mut out, "qwen35.full_attention_interval", 4);
+        push_u32_kv(&mut out, "qwen35.context_length", 262_144);
+        push_u32_kv(&mut out, "qwen35.embedding_length", 4096);
+        push_u32_kv(&mut out, "qwen35.attention.head_count", 16);
+        push_u32_kv(&mut out, "qwen35.attention.head_count_kv", 4);
+        push_u32_kv(&mut out, "qwen35.attention.key_length", 256);
+        push_u32_kv(&mut out, "qwen35.attention.value_length", 256);
+        // recurrent_layers: [1,1,1,0]*8 + [0] (MTP)
+        push_str(&mut out, "qwen35.attention.recurrent_layers");
+        out.extend_from_slice(&9u32.to_le_bytes()); // array
+        out.extend_from_slice(&7u32.to_le_bytes()); // bool
+        out.extend_from_slice(&33u64.to_le_bytes());
+        for i in 0..32 {
+            out.push(if i % 4 == 3 { 0u8 } else { 1u8 });
+        }
+        out.push(0u8); // MTP layer
+
+        let iq4_size = 5_259_349_152u64;
+        let meta = parse_gguf_header_bytes(&out, iq4_size).unwrap();
+        assert_eq!(meta.file_type_label, "IQ4_XS");
+        assert_eq!(meta.block_count, 33);
+        assert_eq!(meta.kv_layer_count, 8);
+        assert_eq!(meta.context_length, 262_144);
+
+        // 128K Q8_0 KV = 8 * 131072 * 4 * 512 * (34/32) = 2176 MiB = 2.125 GiB → rounded 2.13 GB
+        let rep_128k = estimate_vram_fit(meta.clone(), 131_072, "q8_0", 11.0);
+        assert!((rep_128k.kv_cache_gb - 2.13).abs() <= 0.02);
+
+        // 256K Q4_0 KV = 2304 MiB = 2.25 GiB → IQ4_XS on 11 GB fits comfortably!
+        let rep_256k_q4 = estimate_vram_fit(meta.clone(), 262_144, "q4_0", 11.0);
+        assert!((rep_256k_q4.kv_cache_gb - 2.25).abs() <= 0.02);
+        assert_eq!(rep_256k_q4.fit_status, "fits_comfortably");
+
+        // 16 GB GPU なら 256K Q8_0 を自動推奨できる
+        let rep_16g = estimate_vram_fit(meta, 262_144, "q8_0", 16.0);
+        assert_eq!(rep_16g.recommended_ctx, 262_144);
+        assert_eq!(rep_16g.recommended_kv_type, "q8_0");
     }
 }

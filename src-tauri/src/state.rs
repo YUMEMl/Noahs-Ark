@@ -1842,6 +1842,14 @@ pub fn append_agent_mode_prompt(system_prompt: &mut String, workspace_dir: &str)
             "Agent Mode is ACTIVE: you have direct workspace tools (`list_files`, `read_file`, `search_files`, and `write_file` when permitted). Always prefer `list_files`, `read_file`, and `search_files` over `run_command` for inspecting files, even if earlier turns before Agent Mode was enabled said tools were unavailable. Never repeat an identical tool call that returned an error.\n",
         );
     }
+    #[cfg(windows)]
+    system_prompt.push_str(
+        "Runtime environment: Windows (PowerShell 5.1). When using `run_command`, always write valid Windows PowerShell cmdlets (e.g. `Get-ChildItem`, `Test-Path`, `Get-ItemProperty`); never use Linux-only flags like `ls -la` or `grep`.\n",
+    );
+    #[cfg(not(windows))]
+    system_prompt.push_str(
+        "Runtime environment: POSIX shell (`sh`).\n",
+    );
     system_prompt.push_str(
         "For simple 1-step questions or casual chat, do NOT call `update_plan`. Only call `update_plan` when handling multi-step tasks (3+ steps) to share your concise checklist (statuses: pending / in_progress / done / failed / skipped) and current `focus` summary with the user.",
     );

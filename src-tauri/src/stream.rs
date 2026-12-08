@@ -3,15 +3,20 @@ use crate::config::{
     ImageAttachment, MessageMetrics, ModelParams, PermissionLevel, PlanStep, PlanStepStatus,
     StreamEvent, TaskProgress, ToolCallRecord,
 };
+use crate::shell::{
+    classify_command_risk_with_extra, CommandApprovalRequest, CommandRisk, SharedCommandApprovals,
+    COMMAND_APPROVAL_EVENT_NAME,
+};
 use crate::tools::{
-    build_openai_tool_schemas, dispatch_agent_tool_detailed, format_web_results_for_prompt,
-    parse_update_plan_args, search_web_ddg, summarize_tool_activity,
+    build_openai_tool_schemas, dispatch_agent_tool_detailed_with_approval,
+    format_web_results_for_prompt, parse_update_plan_args, search_web_ddg, summarize_tool_activity,
 };
 use futures::StreamExt;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Instant;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tokio::sync::oneshot;
 
 const MAX_AGENT_STEPS: usize = 8;
@@ -814,9 +819,17 @@ pub async fn stream_chat_completion(
     message_id: &str,
     abort_rx: oneshot::Receiver<()>,
 ) -> StreamOutcome {
-    stream_chat_completion_with_sink(
+    let approvals = app
+        .try_state::<SharedCommandApprovals>()
+        .map(|s| Arc::clone(s.inner()));
+    let app_for_approval = app.clone();
+    stream_chat_completion_with_sink_and_approval(
         |ev| {
             let _ = app.emit(STREAM_EVENT_NAME, &ev);
+        },
+        approvals,
+        move |req| {
+            let _ = app_for_approval.emit(COMMAND_APPROVAL_EVENT_NAME, &req);
         },
         client,
         api_url,
@@ -861,10 +874,64 @@ pub async fn stream_chat_completion_with_sink<F>(
     rag_source_count: usize,
     session_id: &str,
     message_id: &str,
+    abort_rx: oneshot::Receiver<()>,
+) -> StreamOutcome
+where
+    F: Fn(StreamEvent),
+{
+    stream_chat_completion_with_sink_and_approval(
+        emit_event,
+        None,
+        |_| {},
+        client,
+        api_url,
+        api_key,
+        model,
+        system_prompt,
+        history,
+        last_user_query,
+        params,
+        effective_ctx_size,
+        agent_mode,
+        web_search_enabled,
+        workspace_dir,
+        permission_level,
+        extra_readonly_prefixes,
+        rag_source_count,
+        session_id,
+        message_id,
+        abort_rx,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_chat_completion_with_sink_and_approval<F, A>(
+    emit_event: F,
+    approval_broker: Option<SharedCommandApprovals>,
+    emit_approval: A,
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    last_user_query: &str,
+    params: &ModelParams,
+    effective_ctx_size: u32,
+    agent_mode: bool,
+    web_search_enabled: bool,
+    workspace_dir: &str,
+    permission_level: PermissionLevel,
+    extra_readonly_prefixes: &[String],
+    rag_source_count: usize,
+    session_id: &str,
+    message_id: &str,
     mut abort_rx: oneshot::Receiver<()>,
 ) -> StreamOutcome
 where
     F: Fn(StreamEvent),
+    A: Fn(CommandApprovalRequest),
 {
     let started_at = Instant::now();
     let url = format!(
@@ -1469,30 +1536,100 @@ where
                         .to_string(),
                 )
             } else {
-                tokio::select! {
-                    _ = &mut abort_rx => {
-                        return StreamOutcome {
-                            content: content_acc,
-                            reasoning: reasoning_acc,
-                            metrics: None,
-                            tool_calls: tool_records,
-                            file_checkpoints,
-                            task_progress: tracker.into_option(),
-                            terminal_event: StreamEvent::Aborted {
-                                session_id: session_id.to_string(),
-                                message_id: message_id.to_string(),
-                            },
-                        };
+                // `run_command` が要承認の場合は UI へ承認ダイアログを送り、ユーザーの「許可/拒否」を待つ
+                let mut command_approved_by_user = false;
+                let mut approval_denied_err: Option<String> = None;
+
+                if tool_name == "run_command" && permission_level != PermissionLevel::Off {
+                    if let Some(cmd_str) = parsed_args.get("command").and_then(|v| v.as_str()) {
+                        let risk = classify_command_risk_with_extra(cmd_str, extra_readonly_prefixes);
+                        let auto_ok = matches!(permission_level, PermissionLevel::AllowAll)
+                            || (matches!(permission_level, PermissionLevel::AutoReview)
+                                && risk == CommandRisk::SafeReadOnly);
+                        if !auto_ok {
+                            if let Some(ref broker) = approval_broker {
+                                let req_id = uuid::Uuid::new_v4().to_string();
+                                let approval_rx = {
+                                    let mut guard = broker.lock().await;
+                                    guard.register(req_id.clone())
+                                };
+                                emit_approval(CommandApprovalRequest {
+                                    request_id: req_id.clone(),
+                                    session_id: session_id.to_string(),
+                                    command: cmd_str.to_string(),
+                                    risk,
+                                    cwd: if workspace_dir.trim().is_empty() {
+                                        None
+                                    } else {
+                                        Some(workspace_dir.to_string())
+                                    },
+                                });
+                                tokio::select! {
+                                    _ = &mut abort_rx => {
+                                        broker.lock().await.cancel(&req_id);
+                                        return StreamOutcome {
+                                            content: content_acc,
+                                            reasoning: reasoning_acc,
+                                            metrics: None,
+                                            tool_calls: tool_records,
+                                            file_checkpoints,
+                                            task_progress: tracker.into_option(),
+                                            terminal_event: StreamEvent::Aborted {
+                                                session_id: session_id.to_string(),
+                                                message_id: message_id.to_string(),
+                                            },
+                                        };
+                                    }
+                                    decision = approval_rx => {
+                                        if decision.unwrap_or(false) {
+                                            command_approved_by_user = true;
+                                        } else {
+                                            approval_denied_err = Some(
+                                                "[USER_DENIED] The user declined execution of this shell command.".to_string(),
+                                            );
+                                        }
+                                    }
+                                    _ = tokio::time::sleep(std::time::Duration::from_secs(120)) => {
+                                        broker.lock().await.cancel(&req_id);
+                                        approval_denied_err = Some(
+                                            "[USER_DENIED] Command approval timed out after 120s.".to_string(),
+                                        );
+                                    }
+                                }
+                            }
+                        }
                     }
-                    res = dispatch_agent_tool_detailed(
-                        client,
-                        workspace_dir,
-                        permission_level,
-                        web_search_enabled,
-                        extra_readonly_prefixes,
-                        &tool_name,
-                        &parsed_args,
-                    ) => res,
+                }
+
+                if let Some(err_msg) = approval_denied_err {
+                    Err(err_msg)
+                } else {
+                    tokio::select! {
+                        _ = &mut abort_rx => {
+                            return StreamOutcome {
+                                content: content_acc,
+                                reasoning: reasoning_acc,
+                                metrics: None,
+                                tool_calls: tool_records,
+                                file_checkpoints,
+                                task_progress: tracker.into_option(),
+                                terminal_event: StreamEvent::Aborted {
+                                    session_id: session_id.to_string(),
+                                    message_id: message_id.to_string(),
+                                },
+                            };
+                        }
+                        res = dispatch_agent_tool_detailed_with_approval(
+                            client,
+                            workspace_dir,
+                            permission_level,
+                            web_search_enabled,
+                            extra_readonly_prefixes,
+                            &tool_name,
+                            &parsed_args,
+                            command_approved_by_user,
+                        ) => res,
+                    }
                 }
             };
 

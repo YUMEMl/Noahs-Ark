@@ -257,6 +257,7 @@ export interface GgufMetadata {
   name: string;
   fileTypeLabel: string;
   blockCount: number;
+  kvLayerCount?: number;
   contextLength: number;
   embeddingLength: number;
   headCount: number;
@@ -353,6 +354,14 @@ export interface GpuTelemetry {
   vramTotalMb: number;
   utilizationPct: number;
   temperatureC: number;
+}
+
+export interface CommandApprovalRequest {
+  requestId: string;
+  sessionId: string;
+  command: string;
+  risk: CommandRisk;
+  cwd: string | null;
 }
 
 export interface CompareSlotConfig {
