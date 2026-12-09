@@ -179,16 +179,16 @@ When **Agent Mode** is enabled for a workspace folder, the model can list/read/s
 
 MIT-licensed models tuned for Noah's Ark are hosted on Hugging Face and available via 1-click download in **Settings → Local Models → Runtime → Built-in Model Hub**:
 
-- **Tier 1 — [Noah's Ark 9B v2 (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)** (`noahs-ark-9b`): Hybrid Gated DeltaNet + Full Attention 9B model with native **262,144 (256K)** context across all 5 quants (`Q8_0`, `Q6_K`, `Q5_K_M`, `Q4_K_M`, `IQ4_XS`) plus optional `Noahs-Ark-9B-mmproj-F16.gguf` Vision projector (verified 5/5 Vision E2E, `IFEval 541` 68.0%, `MMMLU-JA` 70.5%, `MATH-500` 65.0%, `HumanEval 164` 75.6% / `Q4_K_M` 75.0%, internal 36-task 86.1% across 18,936 evaluations).
+- **Tier 1 — [Noah's Ark 9B v3 (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)** (`noahs-ark-9b`): Hybrid Gated DeltaNet + Full Attention 9B model with native **262,144 (256K)** context across all 5 quants (`Q8_0`, `Q6_K`, `Q5_K_M`, `Q4_K_M`, `IQ4_XS`) plus optional `Noahs-Ark-9B-mmproj-F16.gguf` Vision projector (3-Way Task-Arithmetic Soup; verified 5/5 Vision E2E, #1 `Macro-7` 68.7%, `MMLU-Pro Think` 84.0%, `IFEval 541` 71.7%, `MMLU-Pro` 53.9%, `MMMLU-JA` 70.8%, `TruthfulQA` 66.6% / `Q4_K_M` 67.0%, internal 36-task 86.1% with 0.0% loop rate across 29,321 cumulative evaluations).
 - **Tier 2 — [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)** (`noahs-ark-router-126m`): Full-scratch 125.86M 4-class intent router (`chat` / `code` / `rag` / `agent`, 96.7% held-out accuracy, ~20 ms GPU or `0 MiB` VRAM on CPU). Full reproducible training code is included in [`training/router-126m/`](training/router-126m/README.md).
 
-#### Measured on RTX 2080 Ti (11 GB VRAM, Noah's Ark 9B v2)
+#### Measured on RTX 2080 Ti (11 GB VRAM, Noah's Ark 9B v3)
 
 | Quantization | Context | KV Cache | Peak VRAM | Generation Speed | Long-Context Recall / Standard Eval |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`Q6_K`** | `128K` | `q8_0` | 9,635 MiB (1.6 GiB free) | **63.8 tok/s** | **110K tokens Code NIAH PASS** |
-| **`Q4_K_M`** | `32K`–`64K` | `q8_0` | ~6.4 GiB | **68.8–72.2 tok/s** | `HumanEval 164` 75.0% / `MMLU-Pro` 52.4% |
-| **`IQ4_XS`** | **`256K`** | `q4_0` | 8,679 MiB (2.5+ GiB free) | **82.5 tok/s** | **110K, 156K & 227K tokens Code NIAH PASS** |
+| **`Q6_K`** | `128K` | `q8_0` | 10,002 MiB (1.2 GiB free) | **~45–55 tok/s** | **110K tokens Code NIAH PASS** / `MMLU-Pro Think` 84.0% · `IFEval` 71.7% |
+| **`Q4_K_M`** | `32K`–`64K` | `q8_0` | ~6.4 GiB | **~54–61 tok/s** | `TruthfulQA` 67.0% / `MMLU-Pro` 53.1% / `HumanEval 164` 73.8% |
+| **`IQ4_XS`** | **`256K`** | `q4_0` | 9,040 MiB (2.2 GiB free) | **~55–62 tok/s** | **110K & 227K tokens Code NIAH PASS** |
 
 ---
 
