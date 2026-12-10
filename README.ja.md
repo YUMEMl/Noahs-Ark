@@ -181,18 +181,18 @@ powershell -ExecutionPolicy Bypass -File .\start-3tier.ps1 -Stop
 
 Noah's Ark 向けに最適化したオープンモデル（MIT ライセンス）を Hugging Face で公開しています。アプリ内の **設定 → ローカルモデル → ランタイム → 内蔵 Model Hub** から直接ダウンロードできます。
 
-- **主力モデル — [Noah's Ark 9B v3 (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)**（`noahs-ark-9b`）
-  ネイティブ **262,144 トークン（256K）** に対応したハイブリッド構造（Gated DeltaNet + Full Attention）の 9B モデルです。3-Way Task-Arithmetic Soup（`0.15×v1 + 0.15×v2 + 0.75×v3`）により、用途別全 5 量子化（`Q8_0` / `Q6_K` / `Q5_K_M` / `Q4_K_M` / `IQ4_XS`）と画像認識用 `Noahs-Ark-9B-mmproj-F16.gguf`（Vision E2E 5/5 通過）を提供。累積 29,321 問の標準ベンチマーク（7 大ベンチ平均 `Macro-7` 68.7% で単独 1 位、`MMLU-Pro Think` 84.0%、`IFEval 541` 71.7%、`MMLU-Pro` 53.9%、`MMMLU-JA` 70.8%、`TruthfulQA` 66.6% / `Q4_K_M` 67.0%、内部 36 問 86.1%・ループ率 0.0%）で検証済みです。
+- **主力モデル — [Noah's Ark 9B v4 (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF)**（`noahs-ark-9b`）
+  ネイティブ **262,144 トークン（256K）** に対応したハイブリッド構造（Gated DeltaNet + Full Attention）の 9B モデルです。親モデル `Qwen3.5-9B` との FP64-SLERP ハイブリッド合成・Epistemic-Preserving Gram-Schmidt Abliteration・28 ドメインゼロリーク ORPO・Stage-2 簡潔思考ポリッシュにより、全 5 量子化（`Q8_0` / `Q6_K` / `Q5_K_M` / `Q4_K_M` / `IQ4_XS`）と画像認識用 `Noahs-Ark-9B-mmproj-F16.gguf`（Vision E2E 5/5 通過）を提供。累積 48,301 問の標準ベンチマーク（7 大ベンチ統合 `Pooled 2,722` 67.8%・`Big-5` 69.4% で単独 1 位、`IFEval 541` 75.6%、`TruthfulQA` 71.2% で無改造 Base 超え、`MMLU-Pro` 55.1% で親 `Qwen3.5-9B` 超え、`MMMLU-JA` 70.8%、`HumanEval` 74.4%、内部 36 問 91.7% 過去最高、`Hard Refusal 0/16`）で検証済みです。
 - **高速ルーター — [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M)**（`noahs-ark-router-126m`）
   ユーザーの発言が「通常会話 / コーディング / 文書検索（RAG）/ PC 作業（Agent）」のどれかを約 20 ms（CPU 動作時は VRAM `0 MiB`）で自動判別し、最適な設定へ切り替える超小型モデルです（評価データ正答率 96.7%、フルスクラッチ学習コード一式を [`training/router-126m/`](training/router-126m/README.md) に同梱）。
 
-#### RTX 2080 Ti（VRAM 11 GB）での v3 実機検証結果
+#### RTX 2080 Ti（VRAM 11 GB）での v4 実機検証結果
 
 | モデル量子化 | コンテキスト長 | KV キャッシュ | ピーク VRAM | 生成速度 | 長文抽出テスト（Code NIAH） / 標準ベンチ |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`Q6_K`**（高精細主力） | `128K` | `q8_0` | 10,002 MiB（空き 1.2 GiB） | **~45–55 tok/s** | **110K トークン PASS** / `MMLU-Pro Think` 84.0%・`IFEval` 71.7% |
-| **`Q4_K_M`**（8 GB 標準） | `32K`–`64K` | `q8_0` | ~6.4 GiB | **~54–61 tok/s** | `TruthfulQA` 67.0% / `MMLU-Pro` 53.1% / `HumanEval` 73.8% |
-| **`IQ4_XS`**（軽量 256K） | **`256K`** | `q4_0` | 9,040 MiB（空き 2.2 GiB） | **~55–62 tok/s** | **110K・227K トークン PASS** |
+| **`Q6_K`**（高精細主力） | `128K` | `q8_0` | 9,767 MiB（空き 1.5 GiB） | **~55–64 tok/s** | **110K トークン PASS** / `TruthfulQA` 71.2%・`MMLU-Pro` 55.1%・`IFEval` 75.6% |
+| **`Q4_K_M`**（8 GB 標準） | `32K`–`64K` | `q8_0` | ~6.4 GiB | **~70–72 tok/s** | `TruthfulQA` 69.4% / `MMLU-Pro` 54.5% / `MMMLU-JA` 70.5% / `HumanEval` 73.2% |
+| **`IQ4_XS`**（軽量 256K） | **`256K`** | `q4_0` | 8,805 MiB（空き 2.4 GiB） | **~76–79 tok/s** | **110K・227K トークン PASS** |
 
 ---
 
