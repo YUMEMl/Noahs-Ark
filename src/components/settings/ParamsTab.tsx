@@ -76,6 +76,10 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     (activeParams.stop ?? []).join("\n"),
   );
   const [grammarDraft, setGrammarDraft] = useState(activeParams.grammar ?? "");
+  const [jsonSchemaDraft, setJsonSchemaDraft] = useState(
+    activeParams.responseFormatJsonSchema ?? "",
+  );
+  const [jsonSchemaError, setJsonSchemaError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!config) return;
@@ -88,6 +92,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     setContextSliderDraft(contextSliderIndex(activeParams.contextLimit));
     setStopDraft((activeParams.stop ?? []).join("\n"));
     setGrammarDraft(activeParams.grammar ?? "");
+    setJsonSchemaDraft(activeParams.responseFormatJsonSchema ?? "");
+    setJsonSchemaError(null);
   }, [activeParams]);
 
   if (!config) return null;
@@ -692,6 +698,66 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                     className={`${inputCls} font-mono`}
                     style={inputStyle}
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium">
+                    {tr(
+                      lang,
+                      "Structured Outputs JSON Schema（ローカル・クラウド両対応）",
+                      "Structured Outputs JSON Schema (Local & Cloud)",
+                    )}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={jsonSchemaDraft}
+                    onChange={(e) => {
+                      setJsonSchemaDraft(e.target.value);
+                      setJsonSchemaError(null);
+                    }}
+                    onBlur={() => {
+                      const trimmed = jsonSchemaDraft.trim();
+                      if (!trimmed) {
+                        setJsonSchemaError(null);
+                        void patchParams({ responseFormatJsonSchema: null });
+                        return;
+                      }
+                      try {
+                        const parsed: unknown = JSON.parse(trimmed);
+                        if (
+                          !parsed ||
+                          typeof parsed !== "object" ||
+                          Array.isArray(parsed)
+                        ) {
+                          setJsonSchemaError(
+                            tr(
+                              lang,
+                              "JSON Schema オブジェクト ({...}) を指定してください",
+                              "Specify a JSON Schema object ({...})",
+                            ),
+                          );
+                          return;
+                        }
+                        setJsonSchemaError(null);
+                        void patchParams({ responseFormatJsonSchema: trimmed });
+                      } catch {
+                        setJsonSchemaError(
+                          tr(
+                            lang,
+                            "有効な JSON 構文ではありません",
+                            "Invalid JSON syntax",
+                          ),
+                        );
+                      }
+                    }}
+                    placeholder='{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                  {jsonSchemaError && (
+                    <p className="mt-1 text-[10.5px] text-rose-400">
+                      {jsonSchemaError}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

@@ -59,6 +59,7 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
   const connectionStatus = useChatStore((s) => s.connectionStatus);
   const lastLatencyMs = useChatStore((s) => s.lastLatencyMs);
   const serverCtxSize = useChatStore((s) => s.serverCtxSize);
+  const serverIsSleeping = useChatStore((s) => s.serverIsSleeping);
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
 
   const refreshModels = useChatStore((s) => s.refreshModels);
@@ -145,7 +146,9 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           <span
             className={`h-1.5 w-1.5 rounded-full ${
               connectionStatus === "connected"
-                ? "bg-emerald-400"
+                ? serverIsSleeping
+                  ? "bg-amber-400"
+                  : "bg-emerald-400"
                 : connectionStatus === "error"
                   ? "bg-rose-400"
                   : "bg-zinc-500"
@@ -153,11 +156,13 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
           />
           <span className="font-sans">
             {connectionStatus === "connected"
-              ? tr(
-                  lang,
-                  `接続中 ${lastLatencyMs ?? 0}ms`,
-                  `Connected ${lastLatencyMs ?? 0}ms`,
-                )
+              ? serverIsSleeping
+                ? tr(lang, "スリープ中 (VRAM解放)", "Sleeping (VRAM freed)")
+                : tr(
+                    lang,
+                    `接続中 ${lastLatencyMs ?? 0}ms`,
+                    `Connected ${lastLatencyMs ?? 0}ms`,
+                  )
               : connectionStatus === "error"
                 ? tr(lang, "未接続", "Disconnected")
                 : tr(lang, "待機中", "Idle")}

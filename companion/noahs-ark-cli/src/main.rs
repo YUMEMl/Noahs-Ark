@@ -1,7 +1,8 @@
-//! noahs-ark-cli — GUI と同じ SQLite DB・長期記憶・RAG を共有するパイプ対応ヘッドレス CLI
+//! noahs-ark-cli — GUI と同じ SQLite DB・長期記憶・RAG を共有するパイプ対応ヘッドレス CLI ＋ 外部コーディングツールランチャー
 //!
 //! 使い方:
 //!   git diff | noahs-ark-cli ask "バグを指摘して" [--url http://127.0.0.1:1235] [--model noahs-ark-9b]
+//!   noahs-ark-cli launch <claude|opencode|codex|cline> [--url http://127.0.0.1:1240] [--model noahs-ark-9b] [--dry-run] [-- <args...>]
 //!   noahs-ark-cli rag "<クエリ>" [--db path/to/llm_desktop.db]
 //!   noahs-ark-cli memories [--db path/to/llm_desktop.db]
 //!   noahs-ark-cli sessions [--db path/to/llm_desktop.db]
@@ -128,12 +129,158 @@ pub async fn run_ask(url: &str, model: &str, prompt: &str) -> Result<String, Str
         .to_string())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchSpec {
+    pub tool: String,
+    pub binary: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// 接続先 `llama-server` / Gateway の `/props` から実効コンテキスト長を軽量取得する（未対応時は `None`）
+pub async fn probe_context_window(base_url: &str) -> Option<u32> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(1))
+        .build()
+        .ok()?;
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let root = trimmed.strip_suffix("/v1").unwrap_or(trimmed);
+    let resp = client.get(format!("{}/props", root)).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: Value = resp.json().await.ok()?;
+    val.pointer("/default_generation_settings/n_ctx")
+        .or_else(|| val.get("n_ctx"))
+        .and_then(|v| v.as_u64())
+        .filter(|n| (256..=2_097_152).contains(n))
+        .map(|n| n as u32)
+}
+
+/// Claude Code / OpenCode / Codex / Cline を Noah's Ark ローカルサーバー／Gateway へ接続する起動仕様を生成する
+pub fn build_launch_spec(
+    tool: &str,
+    base_url: &str,
+    model: &str,
+    ctx_tokens: Option<u32>,
+    extra_args: &[String],
+) -> Result<LaunchSpec, String> {
+    let clean_base = base_url.trim().trim_end_matches('/');
+    let root_url = clean_base.strip_suffix("/v1").unwrap_or(clean_base);
+    let openai_v1 = format!("{}/v1", root_url);
+    let model_name = if model.trim().is_empty() {
+        "noahs-ark-9b"
+    } else {
+        model.trim()
+    };
+
+    match tool.trim().to_ascii_lowercase().as_str() {
+        "claude" | "claude-code" => {
+            let mut env = vec![
+                ("ANTHROPIC_BASE_URL".to_string(), root_url.to_string()),
+                ("ANTHROPIC_API_KEY".to_string(), String::new()),
+                ("ANTHROPIC_AUTH_TOKEN".to_string(), "noahs-ark".to_string()),
+                ("ANTHROPIC_DEFAULT_OPUS_MODEL".to_string(), model_name.to_string()),
+                ("ANTHROPIC_DEFAULT_SONNET_MODEL".to_string(), model_name.to_string()),
+                ("ANTHROPIC_DEFAULT_HAIKU_MODEL".to_string(), model_name.to_string()),
+                ("CLAUDE_CODE_SUBAGENT_MODEL".to_string(), model_name.to_string()),
+                ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST".to_string(), "1".to_string()),
+                ("CLAUDE_CODE_USE_BEDROCK".to_string(), String::new()),
+                ("CLAUDE_CODE_USE_VERTEX".to_string(), String::new()),
+                ("CLAUDE_CODE_USE_FOUNDRY".to_string(), String::new()),
+                ("ENABLE_CLAUDEAI_MCP_SERVERS".to_string(), "false".to_string()),
+                ("CLAUDE_CODE_ATTRIBUTION_HEADER".to_string(), "0".to_string()),
+                ("DISABLE_ERROR_REPORTING".to_string(), "1".to_string()),
+                ("DISABLE_FEEDBACK_COMMAND".to_string(), "1".to_string()),
+                ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY".to_string(), "1".to_string()),
+                ("CLAUDE_CODE_AUTO_MODE_SERVER".to_string(), "0".to_string()),
+            ];
+            if let Some(ctx) = ctx_tokens {
+                env.push(("CLAUDE_CODE_MAX_CONTEXT_TOKENS".to_string(), ctx.to_string()));
+            }
+            let mut args = vec!["--model".to_string(), model_name.to_string()];
+            args.extend(extra_args.iter().cloned());
+            Ok(LaunchSpec {
+                tool: "claude".to_string(),
+                binary: "claude".to_string(),
+                args,
+                env,
+            })
+        }
+        "opencode" => {
+            let ctx_limit = ctx_tokens.unwrap_or(32_768);
+            let inline_cfg = json!({
+                "$schema": "https://opencode.ai/config.json",
+                "provider": {
+                    "noahs-ark": {
+                        "npm": "@ai-sdk/openai-compatible",
+                        "name": "Noah's Ark",
+                        "options": {
+                            "baseURL": openai_v1,
+                            "apiKey": "noahs-ark"
+                        },
+                        "models": {
+                            model_name: {
+                                "name": model_name,
+                                "limit": {
+                                    "context": ctx_limit,
+                                    "output": 8192
+                                }
+                            }
+                        }
+                    }
+                },
+                "model": format!("noahs-ark/{}", model_name)
+            });
+            let mut args = vec!["--model".to_string(), format!("noahs-ark/{}", model_name)];
+            args.extend(extra_args.iter().cloned());
+            Ok(LaunchSpec {
+                tool: "opencode".to_string(),
+                binary: "opencode".to_string(),
+                args,
+                env: vec![("OPENCODE_CONFIG_CONTENT".to_string(), inline_cfg.to_string())],
+            })
+        }
+        "codex" => {
+            let mut args = vec!["-m".to_string(), model_name.to_string()];
+            args.extend(extra_args.iter().cloned());
+            Ok(LaunchSpec {
+                tool: "codex".to_string(),
+                binary: "codex".to_string(),
+                args,
+                env: vec![
+                    ("OPENAI_BASE_URL".to_string(), openai_v1),
+                    ("OPENAI_API_KEY".to_string(), "noahs-ark".to_string()),
+                ],
+            })
+        }
+        "cline" => {
+            let mut args = vec!["--model".to_string(), model_name.to_string()];
+            args.extend(extra_args.iter().cloned());
+            Ok(LaunchSpec {
+                tool: "cline".to_string(),
+                binary: "cline".to_string(),
+                args,
+                env: vec![
+                    ("OPENAI_BASE_URL".to_string(), openai_v1),
+                    ("OPENAI_API_KEY".to_string(), "noahs-ark".to_string()),
+                ],
+            })
+        }
+        other => Err(format!(
+            "Unsupported launch target '{}'. Supported: claude, opencode, codex, cline",
+            other
+        )),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         println!(
-            "noahs-ark-cli v{}\nCommands:\n  ask <prompt> [--url http://127.0.0.1:1235] [--model noahs-ark-9b]  (reads piped stdin automatically)\n  rag <query> [--db path]\n  memories [--db path]\n  sessions [--db path]",
+            "noahs-ark-cli v{}\nCommands:\n  ask <prompt> [--url http://127.0.0.1:1235] [--model noahs-ark-9b]  (reads piped stdin automatically)\n  launch <claude|opencode|codex|cline> [--url http://127.0.0.1:1240] [--model noahs-ark-9b] [--dry-run] [-- <args...>]\n  rag <query> [--db path]\n  memories [--db path]\n  sessions [--db path]",
             env!("CARGO_PKG_VERSION")
         );
         return;
@@ -141,11 +288,18 @@ async fn main() {
 
     let mut db_path = default_noahs_ark_db_path();
     let mut url = std::env::var("NOAHS_ARK_URL").unwrap_or_else(|_| "http://127.0.0.1:1235".to_string());
+    let mut url_explicit = false;
     let mut model = std::env::var("NOAHS_ARK_MODEL").unwrap_or_else(|_| "noahs-ark-9b".to_string());
+    let mut dry_run = false;
     let mut positional = Vec::new();
+    let mut passthrough = Vec::new();
 
     let mut i = 1;
     while i < args.len() {
+        if args[i] == "--" {
+            passthrough.extend(args[i + 1..].iter().cloned());
+            break;
+        }
         match args[i].as_str() {
             "--db" if i + 1 < args.len() => {
                 db_path = PathBuf::from(&args[i + 1]);
@@ -153,11 +307,16 @@ async fn main() {
             }
             "--url" if i + 1 < args.len() => {
                 url = args[i + 1].clone();
+                url_explicit = true;
                 i += 2;
             }
             "--model" if i + 1 < args.len() => {
                 model = args[i + 1].clone();
                 i += 2;
+            }
+            "--dry-run" => {
+                dry_run = true;
+                i += 1;
             }
             other => {
                 positional.push(other.to_string());
@@ -188,6 +347,56 @@ async fn main() {
                 Ok(ans) => println!("{}", ans),
                 Err(err) => {
                     eprintln!("Error: {}", err);
+                    std::process::exit(1);
+                }
+            }
+        }
+        "launch" => {
+            let Some(tool) = positional.first() else {
+                eprintln!("Usage: noahs-ark-cli launch <claude|opencode|codex|cline> [--url ...] [--model ...] [--dry-run]");
+                std::process::exit(1);
+            };
+            // Claude Code は Anthropic /v1/messages 互換のため既定で noahs-ark-gateway (:1240) を優先
+            let effective_url = if !url_explicit
+                && matches!(tool.to_ascii_lowercase().as_str(), "claude" | "claude-code")
+                && std::env::var("NOAHS_ARK_URL").is_err()
+            {
+                "http://127.0.0.1:1240".to_string()
+            } else {
+                url.clone()
+            };
+            let ctx_tokens = probe_context_window(&effective_url).await;
+            let spec = match build_launch_spec(tool, &effective_url, &model, ctx_tokens, &passthrough) {
+                Ok(s) => s,
+                Err(err) => {
+                    eprintln!("Error: {}", err);
+                    std::process::exit(1);
+                }
+            };
+            if dry_run {
+                println!("# Noah's Ark launch ({})", spec.tool);
+                for (k, v) in &spec.env {
+                    println!("{}={}", k, v);
+                }
+                println!("{} {}", spec.binary, spec.args.join(" "));
+                return;
+            }
+            let mut cmd = std::process::Command::new(&spec.binary);
+            cmd.args(&spec.args);
+            for (k, v) in &spec.env {
+                cmd.env(k, v);
+            }
+            match cmd.status() {
+                Ok(status) => {
+                    if !status.success() {
+                        std::process::exit(status.code().unwrap_or(1));
+                    }
+                }
+                Err(err) => {
+                    eprintln!(
+                        "Failed to start '{}' ({}). Ensure it is installed on PATH, or run with --dry-run to view environment variables.",
+                        spec.binary, err
+                    );
                     std::process::exit(1);
                 }
             }
@@ -309,5 +518,49 @@ mod tests {
             !missing.exists(),
             "Read-only CLI must never create an empty SQLite DB file at a missing path"
         );
+    }
+
+    #[test]
+    fn launch_specs_build_accurate_env_for_claude_opencode_codex_and_cline() {
+        let claude = build_launch_spec(
+            "claude",
+            "http://127.0.0.1:1240/v1",
+            "noahs-ark-9b",
+            Some(32768),
+            &["--print".to_string()],
+        )
+        .unwrap();
+        assert_eq!(claude.binary, "claude");
+        assert!(claude.env.contains(&("ANTHROPIC_BASE_URL".to_string(), "http://127.0.0.1:1240".to_string())));
+        assert!(claude.env.contains(&("CLAUDE_CODE_MAX_CONTEXT_TOKENS".to_string(), "32768".to_string())));
+        assert!(claude.env.contains(&("ANTHROPIC_DEFAULT_SONNET_MODEL".to_string(), "noahs-ark-9b".to_string())));
+        assert_eq!(claude.args, vec!["--model", "noahs-ark-9b", "--print"]);
+
+        let opencode = build_launch_spec(
+            "opencode",
+            "http://127.0.0.1:1235",
+            "noahs-ark-9b",
+            Some(65536),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(opencode.binary, "opencode");
+        let cfg_str = opencode
+            .env
+            .iter()
+            .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
+            .map(|(_, v)| v.as_str())
+            .unwrap();
+        let parsed: Value = serde_json::from_str(cfg_str).unwrap();
+        assert_eq!(parsed["provider"]["noahs-ark"]["options"]["baseURL"], "http://127.0.0.1:1235/v1");
+        assert_eq!(parsed["provider"]["noahs-ark"]["models"]["noahs-ark-9b"]["limit"]["context"], 65536);
+
+        let codex = build_launch_spec("codex", "http://127.0.0.1:1235", "noahs-ark-9b", None, &[]).unwrap();
+        assert!(codex.env.contains(&("OPENAI_BASE_URL".to_string(), "http://127.0.0.1:1235/v1".to_string())));
+
+        let cline = build_launch_spec("cline", "http://127.0.0.1:1235", "noahs-ark-9b", None, &[]).unwrap();
+        assert_eq!(cline.binary, "cline");
+
+        assert!(build_launch_spec("unknown-tool", "http://127.0.0.1:1235", "m", None, &[]).is_err());
     }
 }

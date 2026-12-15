@@ -209,6 +209,13 @@ impl AppState {
         let base_system_prompt = self.config.system_prompt.clone();
         let http_client = self.http_client.clone();
 
+        if self.config.offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
+            return Err(format!(
+                "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外のエンドポイント ({}) へ送信できません。",
+                api_url
+            ));
+        }
+
         // アクティブ経路履歴を取得
         let (history, model, params, last_user_query, last_user_has_images) = {
             let session = self
@@ -343,7 +350,7 @@ impl AppState {
             rag_already_enabled: self.config.rag.enabled,
             has_rag_chunks,
             agent_mode: self.config.agent_mode,
-            web_search_enabled: self.config.web_search_enabled,
+            web_search_enabled: self.config.web_search_enabled && !self.config.offline_mode,
             workspace_dir: self.config.workspace_dir.clone(),
             permission_level: self.config.permission_level,
             auto_review_extra_readonly_prefixes: self

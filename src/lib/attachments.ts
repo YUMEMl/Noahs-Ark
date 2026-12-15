@@ -5,6 +5,7 @@ export const MAX_IMAGES_PER_MESSAGE = 15;
 export const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 export const MAX_TOTAL_ATTACHMENTS_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB (巨大画像は canvas で自動圧縮して安全送信)
+export const MAX_EXTRACTABLE_DOC_BYTES = 8 * 1024 * 1024; // 8 MB (PDF / DOCX Pure-Rust 抽出上限)
 
 const INLINE_TEXT_FULL_LIMIT = 512 * 1024; // 512 KB 以下は全文展開
 const LARGE_TEXT_HEAD_BYTES = 64 * 1024; // 512 KB 超〜5GB は先頭 64KB + 末尾 16KB をゼロ OOM スライス
@@ -108,6 +109,35 @@ export function isSupportedVideoFile(file: {
 }): boolean {
   if (file.type.startsWith("video/")) return true;
   return VIDEO_EXTENSIONS.has(getExtension(file.name));
+}
+
+export function isExtractableDocumentFile(file: {
+  name: string;
+  type: string;
+}): boolean {
+  const ext = getExtension(file.name);
+  if (ext === "pdf" || ext === "docx") return true;
+  return (
+    file.type === "application/pdf" ||
+    file.type ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  );
+}
+
+export function readFileAsBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Failed to read file as base64"));
+        return;
+      }
+      const comma = reader.result.indexOf(",");
+      resolve(comma >= 0 ? reader.result.slice(comma + 1) : reader.result);
+    };
+    reader.onerror = () => reject(new Error("Failed reading file"));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function isLikelyTextFile(file: {

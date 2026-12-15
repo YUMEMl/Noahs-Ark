@@ -289,6 +289,8 @@ fn main() {
             commands::set_workspace_dir,
             commands::set_agent_mode,
             commands::set_web_search_enabled,
+            commands::set_offline_mode,
+            commands::extract_attachment_document_text,
             commands::set_router_config,
             commands::test_router_connection,
             commands::list_workspace_files,

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import {
   buildClaudeCodeBridgeSnippets,
+  buildExternalToolLaunchSnippets,
   maskServerLogLine,
 } from "../../lib/settingsUtils";
 import { useChatStore } from "../../store/chatStore";
@@ -40,7 +41,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
   );
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
-  const [bridgeCopied, setBridgeCopied] = useState<"ps" | "sh" | null>(null);
+  const [bridgeCopied, setBridgeCopied] = useState<string | null>(null);
 
   useEffect(() => {
     if (config) setServerDraft(config.server);
@@ -515,6 +516,56 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         </div>
       </div>
 
+      {/* アイドル時 VRAM 自動解放 (--sleep-idle-seconds) */}
+      <div
+        className="flex items-center justify-between gap-4 border-t pt-3"
+        style={hairline}
+      >
+        <div>
+          <p className="text-xs font-medium">
+            {tr(
+              lang,
+              "アイドル時 VRAM 自動解放 (--sleep-idle-seconds)",
+              "Idle VRAM Auto-Unload (--sleep-idle-seconds)",
+            )}
+          </p>
+          <p
+            className="mt-0.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {tr(
+              lang,
+              "一定時間操作がないとモデルの VRAM を自動解放し、次の送信で自動復帰します（Ollama keep_alive 相当）",
+              "Automatically releases GPU VRAM after inactivity and reloads seamlessly on the next prompt",
+            )}
+          </p>
+        </div>
+        <div className="w-36 shrink-0">
+          <SelectMenu
+            value={String(serverDraft.sleepIdleSeconds ?? 0)}
+            onChange={(val) => {
+              const sec = Math.max(0, Math.min(86400, Number(val) || 0));
+              const next = { ...serverDraft, sleepIdleSeconds: sec };
+              setServerDraft(next);
+              void updateServerConfig(next);
+              onSavedPulse();
+            }}
+            className="w-full font-mono"
+            options={[
+              { value: "0", label: tr(lang, "オフ（常時保持）", "Off (Always loaded)") },
+              { value: "300", label: tr(lang, "5 分", "5 min") },
+              { value: "900", label: tr(lang, "15 分", "15 min") },
+              { value: "1800", label: tr(lang, "30 分", "30 min") },
+            ]}
+            ariaLabel={tr(
+              lang,
+              "アイドル時 VRAM 自動解放",
+              "Idle VRAM auto-unload timeout",
+            )}
+          />
+        </div>
+      </div>
+
       {/* Vision (mmproj) */}
       <div
         className="space-y-2.5 border-t pt-3"
@@ -897,20 +948,27 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
 
   {/* Claude Code / External Agent Bridge (llama-server native Anthropic /v1/messages) */}
   {(() => {
+    const activeBridgeModel =
+      (serverDraft.modelAlias ?? "").trim() ||
+      config.defaultModel ||
+      "noahs-ark-9b";
     const {
       baseUrl: bridgeBaseUrl,
       powershell: psSnippet,
       bash: shSnippet,
     } = buildClaudeCodeBridgeSnippets({
-        serverUrl: serverStatus.url,
-        host: serverDraft.host,
-        port: serverDraft.port,
-        model:
-          (serverDraft.modelAlias ?? "").trim() ||
-          config.defaultModel ||
-          "noahs-ark-9b",
-      });
-    const copySnippet = (kind: "ps" | "sh", textToCopy: string) => {
+      serverUrl: serverStatus.url,
+      host: serverDraft.host,
+      port: serverDraft.port,
+      model: activeBridgeModel,
+    });
+    const launchSnippets = buildExternalToolLaunchSnippets({
+      serverUrl: serverStatus.url,
+      host: serverDraft.host,
+      port: serverDraft.port,
+      model: activeBridgeModel,
+    });
+    const copySnippet = (kind: string, textToCopy: string) => {
       void navigator.clipboard
         ?.writeText(textToCopy)
         .then(() => {
@@ -918,8 +976,8 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
           showToast(
             tr(
               lang,
-              "Claude Code 接続コマンドをコピーしました",
-              "Copied Claude Code connection snippet",
+              "外部ツール接続コマンドをコピーしました",
+              "Copied external tool command",
             ),
           );
           setTimeout(() => setBridgeCopied(null), 1800);
@@ -1007,6 +1065,51 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
                 {shSnippet}
               </pre>
+            </div>
+          </div>
+          <div className="space-y-1.5 pt-1">
+            <p className="text-[11px] font-medium">
+              {tr(
+                lang,
+                "CLI 1 コマンド起動（noahs-ark-cli launch）",
+                "One-Command CLI Launcher (noahs-ark-cli launch)",
+              )}
+            </p>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {(
+                [
+                  { id: "launch-claude", label: "Claude Code", cmd: launchSnippets.claudeCli },
+                  { id: "launch-opencode", label: "OpenCode", cmd: launchSnippets.opencodeCli },
+                  { id: "launch-codex", label: "Codex CLI", cmd: launchSnippets.codexCli },
+                  { id: "launch-cline", label: "Cline", cmd: launchSnippets.clineCli },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => copySnippet(item.id, item.cmd)}
+                  className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition hover:bg-black/5 dark:hover:bg-white/[0.05]"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                  title={item.cmd}
+                >
+                  <span className="truncate">
+                    <span className="font-sans font-medium" style={{ color: "var(--text-primary)" }}>
+                      {item.label}
+                    </span>
+                    <span className="ml-1.5" style={{ color: "var(--text-muted)" }}>
+                      launch {item.id.replace("launch-", "")}
+                    </span>
+                  </span>
+                  {bridgeCopied === item.id ? (
+                    <Check className="h-3 w-3 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3 shrink-0" style={{ color: "var(--text-muted)" }} />
+                  )}
+                </button>
+              ))}
             </div>
           </div>
           <p

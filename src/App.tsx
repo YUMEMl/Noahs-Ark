@@ -228,6 +228,7 @@ export default function App() {
   const streamingMessages = useChatStore((s) => s.streamingMessages);
   const connectionStatus = useChatStore((s) => s.connectionStatus);
   const lastLatencyMs = useChatStore((s) => s.lastLatencyMs);
+  const serverIsSleeping = useChatStore((s) => s.serverIsSleeping);
   const lastError = useChatStore((s) => s.lastError);
   const refreshModels = useChatStore((s) => s.refreshModels);
   const refreshGpuTelemetry = useChatStore((s) => s.refreshGpuTelemetry);
@@ -744,6 +745,20 @@ export default function App() {
                 </span>
               )}
 
+              {config?.offlineMode && (
+                <span
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-amber-400"
+                  style={{ backgroundColor: "var(--nav-active-bg)" }}
+                  title={tr(
+                    lang,
+                    "完全オフラインロック有効中（ローカル以外への全通信を遮断）",
+                    "Offline Mode active (all non-local network traffic blocked)",
+                  )}
+                >
+                  {tr(lang, "オフラインロック", "Offline Lock")}
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => void refreshModels()}
@@ -758,14 +773,18 @@ export default function App() {
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     connectionStatus === "connected"
-                      ? "bg-emerald-400"
+                      ? serverIsSleeping
+                        ? "bg-amber-400"
+                        : "bg-emerald-400"
                       : connectionStatus === "error"
                         ? "bg-rose-400"
                         : "bg-zinc-500"
                   }`}
                 />
                 {connectionStatus === "connected"
-                  ? `${lastLatencyMs ?? 0}ms`
+                  ? serverIsSleeping
+                    ? tr(lang, "スリープ中", "Sleeping")
+                    : `${lastLatencyMs ?? 0}ms`
                   : connectionStatus === "error"
                     ? tr(lang, "未接続", "Offline")
                     : tr(lang, "待機", "Idle")}

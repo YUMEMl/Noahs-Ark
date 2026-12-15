@@ -278,6 +278,108 @@ pub fn extract_document_text(path: &Path) -> Result<String, String> {
     }
 }
 
+/// 依存クレート不要の有界 Pure-Rust Base64 デコーダ（チャット添付 PDF/DOCX 抽出用）
+pub fn decode_base64_bounded(input: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.is_empty() {
+        return Err("Empty document payload".to_string());
+    }
+    let estimated_max = (clean.len() / 4 + 1) * 3;
+    if estimated_max > max_bytes.saturating_add(4) {
+        return Err(format!(
+            "Document exceeds maximum allowed size ({} bytes)",
+            max_bytes
+        ));
+    }
+
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
+            _ => None,
+        }
+    };
+
+    let mut out = Vec::with_capacity(estimated_max.min(max_bytes));
+    let mut i = 0usize;
+    while i < clean.len() {
+        let rem = clean.len() - i;
+        if rem < 2 {
+            return Err("Invalid base64 padding".to_string());
+        }
+        let a = val(clean[i]).ok_or_else(|| "Invalid base64 character".to_string())?;
+        let b = val(clean[i + 1]).ok_or_else(|| "Invalid base64 character".to_string())?;
+        out.push((a << 2) | (b >> 4));
+
+        if rem >= 3 && clean[i + 2] != b'=' {
+            let c = val(clean[i + 2]).ok_or_else(|| "Invalid base64 character".to_string())?;
+            out.push((b << 4) | (c >> 2));
+            if rem >= 4 && clean[i + 3] != b'=' {
+                let d = val(clean[i + 3]).ok_or_else(|| "Invalid base64 character".to_string())?;
+                out.push((c << 6) | d);
+            }
+        }
+        if out.len() > max_bytes {
+            return Err(format!(
+                "Document exceeds maximum allowed size ({} bytes)",
+                max_bytes
+            ));
+        }
+        i += 4;
+    }
+    Ok(out)
+}
+
+/// メモリ上の PDF / DOCX バイナリからテキストを安全抽出する（チャット直接ドロップ用・上限 8 MiB）
+pub fn extract_document_text_from_bytes(filename: &str, bytes: &[u8]) -> Result<String, String> {
+    if bytes.is_empty() {
+        return Err("Document file is empty".to_string());
+    }
+    if bytes.len() as u64 > MAX_RAG_BINARY_DOC_BYTES {
+        return Err(format!(
+            "Document exceeds {} MB extraction limit",
+            MAX_RAG_BINARY_DOC_BYTES / (1024 * 1024)
+        ));
+    }
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let extracted = match ext.as_str() {
+        "pdf" => extract_pdf_text(bytes)?,
+        "docx" => extract_docx_text(bytes)?,
+        other => {
+            return Err(format!(
+                "Unsupported document type '.{}' (supported: .pdf, .docx)",
+                other
+            ));
+        }
+    };
+    let trimmed = extracted.trim();
+    if trimmed.is_empty() {
+        return Err("No selectable text could be extracted (scanned/image-only PDF or empty document).".to_string());
+    }
+    // コンテキスト爆発を防ぐため最大 200,000 文字で安全クリップ
+    const MAX_EXTRACTED_CHARS: usize = 200_000;
+    let mut chars = trimmed.chars();
+    let head: String = chars.by_ref().take(MAX_EXTRACTED_CHARS).collect();
+    if chars.next().is_some() {
+        Ok(format!(
+            "{}\n\n... [Truncated at {} characters to protect context window] ...",
+            head, MAX_EXTRACTED_CHARS
+        ))
+    } else {
+        Ok(head)
+    }
+}
+
 /// Pure-Rust DOCX テキスト抽出（ZIP ローカルヘッダー + flate2 + quick-xml、ZIP ボム 4MB 上限付き）
 pub fn extract_docx_text(zip_bytes: &[u8]) -> Result<String, String> {
     use flate2::read::DeflateDecoder;

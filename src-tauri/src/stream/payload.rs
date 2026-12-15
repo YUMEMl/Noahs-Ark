@@ -60,6 +60,29 @@ pub(super) fn apply_model_params_to_payload(
             obj.insert("reasoning_effort".to_string(), serde_json::json!(trimmed));
         }
     }
+    // OpenAI 互換 Structured Outputs (JSON Schema) — GBNF grammar 未指定時のみ付与（ローカル・クラウド共通）
+    if grammar.is_none() {
+        if let Some(ref schema_raw) = params.response_format_json_schema {
+            let trimmed = schema_raw.trim();
+            if !trimmed.is_empty() {
+                if let Ok(schema_val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                    if schema_val.is_object() {
+                        obj.insert(
+                            "response_format".to_string(),
+                            serde_json::json!({
+                                "type": "json_schema",
+                                "json_schema": {
+                                    "name": "structured_output",
+                                    "strict": true,
+                                    "schema": schema_val,
+                                }
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     // llama.cpp / ローカルサーバー固有の拡張サンプラーは、ローカル／LAN 接続時のみ送信
     // （OpenAI / Gemini / Groq 等の厳格なクラウド API で HTTP 400 Unknown parameter を防ぐ）

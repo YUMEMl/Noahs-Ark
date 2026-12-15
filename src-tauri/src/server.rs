@@ -288,6 +288,11 @@ pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
     args.push("-np".to_string());
     args.push("1".to_string());
 
+    if cfg.sleep_idle_seconds > 0 {
+        args.push("--sleep-idle-seconds".to_string());
+        args.push(cfg.sleep_idle_seconds.clamp(1, 86_400).to_string());
+    }
+
     if !cfg.router_mode {
         let alias = cfg.model_alias.trim();
         if !alias.is_empty() {

@@ -5,6 +5,7 @@ import {
   composePromptWithAttachments,
   formatBytes,
   inferCodeLanguage,
+  isExtractableDocumentFile,
   isSupportedVideoFile,
   validateAttachmentCandidate,
   validateImageCandidate,
@@ -72,5 +73,14 @@ describe("attachments utilities", () => {
     expect(
       validateImageCandidate("sixteenth.png", "image/png", 1024, 15, 0),
     ).toContain("15");
+  });
+
+  test("detects PDF and DOCX files for direct Rust text extraction", () => {
+    expect(isExtractableDocumentFile({ name: "report.pdf", type: "" })).toBe(true);
+    expect(isExtractableDocumentFile({ name: "spec.DOCX", type: "" })).toBe(true);
+    expect(
+      isExtractableDocumentFile({ name: "blob", type: "application/pdf" }),
+    ).toBe(true);
+    expect(isExtractableDocumentFile({ name: "notes.txt", type: "text/plain" })).toBe(false);
   });
 });

@@ -168,6 +168,7 @@ export const DEFAULT_MODEL_PARAMS: ModelParams = {
   stop: [],
   reasoningEffort: null,
   grammar: null,
+  responseFormatJsonSchema: null,
 };
 
 export const DEFAULT_SERVER_CONFIG: ServerLaunchConfig = {
@@ -179,6 +180,7 @@ export const DEFAULT_SERVER_CONFIG: ServerLaunchConfig = {
   gpuLayers: 99,
   kvCacheType: "q8_0",
   flashAttn: true,
+  sleepIdleSeconds: 0,
 };
 
 export const INPUT_STYLE = {

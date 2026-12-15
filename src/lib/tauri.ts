@@ -157,6 +157,10 @@ export const tauriApi = {
     invoke<AppConfig>("set_agent_mode", { enabled }),
   setWebSearchEnabled: (enabled: boolean) =>
     invoke<AppConfig>("set_web_search_enabled", { enabled }),
+  setOfflineMode: (enabled: boolean) =>
+    invoke<AppConfig>("set_offline_mode", { enabled }),
+  extractAttachmentDocumentText: (filename: string, base64Data: string) =>
+    invoke<string>("extract_attachment_document_text", { filename, base64Data }),
   setRouterConfig: (router: AutoRouterConfig) =>
     invoke<AppConfig>("set_router_config", { router }),
   testRouterConnection: (router?: AutoRouterConfig, samplePrompt?: string) =>

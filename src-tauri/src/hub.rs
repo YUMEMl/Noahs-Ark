@@ -8,12 +8,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{oneshot, watch, Mutex};
 
 pub const DOWNLOAD_PROGRESS_EVENT_NAME: &str = "llm:download-progress";
+/// 並列チャンク Range DL を発動する既定サイズ閾値（32 MiB 以上で 4 並列接続を使用）
+const DEFAULT_MULTIPART_MIN_BYTES: u64 = 32 * 1024 * 1024;
+const DEFAULT_MULTIPART_WORKERS: usize = 4;
 
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "huggingface.co",
@@ -178,7 +182,7 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             min_vram_gb: 0.2,
             filename: "Noahs-Ark-Router-126M-Q8_0.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-Router-126M/resolve/main/Noahs-Ark-Router-126M-Q8_0.gguf".to_string(),
-            sha256: None,
+            sha256: Some("971a85da5f822aa1119486d67b54ce9dd0af08c35336b813c3d99032ed85aa9c".to_string()),
             description_ja: "CPU のみ（VRAM 0 MiB）でも ~70ms で 4 クラス意図分類する超軽量ルーター".to_string(),
             description_en: "Ultra-fast 126M intent classifier (~70ms on CPU, 0 MiB VRAM)".to_string(),
         },
@@ -191,7 +195,7 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             min_vram_gb: 0.4,
             filename: "Noahs-Ark-Router-126M-F16.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-Router-126M/resolve/main/Noahs-Ark-Router-126M-F16.gguf".to_string(),
-            sha256: None,
+            sha256: Some("5dde2b02900aa3133fe93b31464f602c1bd581dd3b5bce54cdd136b64fea80a3".to_string()),
             description_ja: "最高精度（96.7%）の 126M 意図ルーター（F16 量子化なし）".to_string(),
             description_en: "Full-precision F16 126M intent classifier (96.7% accuracy)".to_string(),
         },
@@ -363,7 +367,131 @@ async fn compute_file_sha256(path: &Path) -> Result<String, String> {
     Ok(digest.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
-/// HTTP Range 再開・キャンセル・SHA-256 検証・アトミックリネーム付きの純粋非同期ダウンローダー（テスト可能）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChunkPartState {
+    start: u64,
+    end: u64,
+    done: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChunkManifest {
+    total_bytes: u64,
+    chunks: Vec<ChunkPartState>,
+}
+
+/// Windows NTFS 上で巨大ファイルの事前サイズ確保時のゼロ埋め I/O を抑止する (`FSCTL_SET_SPARSE`)
+#[cfg(windows)]
+fn try_set_sparse_file(file: &std::fs::File) {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn DeviceIoControl(
+            h_device: *mut c_void,
+            dw_io_control_code: u32,
+            lp_in_buffer: *mut c_void,
+            n_in_buffer_size: u32,
+            lp_out_buffer: *mut c_void,
+            n_out_buffer_size: u32,
+            lp_bytes_returned: *mut u32,
+            lp_overlapped: *mut c_void,
+        ) -> i32;
+    }
+
+    let mut bytes_returned: u32 = 0;
+    unsafe {
+        let _ = DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut bytes_returned,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn try_set_sparse_file(_file: &std::fs::File) {}
+
+fn write_all_at_offset(file: &std::fs::File, mut data: &[u8], mut offset: u64) -> Result<(), String> {
+    while !data.is_empty() {
+        #[cfg(windows)]
+        let written = std::os::windows::fs::FileExt::seek_write(file, data, offset)
+            .map_err(|e| format!("Failed writing chunk at offset {}: {}", offset, e))?;
+        #[cfg(unix)]
+        let written = std::os::unix::fs::FileExt::write_at(file, data, offset)
+            .map_err(|e| format!("Failed writing chunk at offset {}: {}", offset, e))?;
+        if written == 0 {
+            return Err("Zero-byte write while saving download chunk".to_string());
+        }
+        data = &data[written..];
+        offset = offset.saturating_add(written as u64);
+    }
+    Ok(())
+}
+
+fn build_chunk_plan(total_bytes: u64, workers: usize) -> Vec<ChunkPartState> {
+    let n = workers.clamp(2, 6) as u64;
+    let chunk_size = total_bytes.div_ceil(n);
+    let mut chunks = Vec::new();
+    let mut start = 0u64;
+    while start < total_bytes {
+        let end = (start.saturating_add(chunk_size).saturating_sub(1)).min(total_bytes - 1);
+        chunks.push(ChunkPartState {
+            start,
+            end,
+            done: false,
+        });
+        start = end.saturating_add(1);
+    }
+    chunks
+}
+
+/// サーバーが `Accept-Ranges: bytes` かつ `Content-Length >= min_bytes` を返すか `HEAD` で軽量確認する
+async fn probe_multipart_support(
+    client: &reqwest::Client,
+    url: &str,
+    min_bytes: u64,
+) -> Option<u64> {
+    let resp = client
+        .head(url)
+        .timeout(std::time::Duration::from_secs(12))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let accepts_ranges = resp
+        .headers()
+        .get(reqwest::header::ACCEPT_RANGES)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_ascii_lowercase().contains("bytes"))
+        .unwrap_or(false);
+    if !accepts_ranges {
+        return None;
+    }
+    // reqwest 0.12 / hyper 1.x では HEAD 応答の body size_hint が 0 になるため、ヘッダーから直接 Content-Length を読む
+    let total = resp
+        .headers()
+        .get(reqwest::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .or_else(|| resp.content_length())?;
+    if total >= min_bytes {
+        Some(total)
+    } else {
+        None
+    }
+}
+
+/// HTTP Range 再開・並列チャンク高速化・キャンセル・SHA-256 検証・アトミックリネーム付きダウンローダー
 #[allow(clippy::too_many_arguments)]
 pub async fn download_file_resumable<F>(
     client: &reqwest::Client,
@@ -372,7 +500,38 @@ pub async fn download_file_resumable<F>(
     dest_dir: &Path,
     filename: &str,
     expected_sha256: Option<&str>,
+    cancel_rx: oneshot::Receiver<()>,
+    on_progress: F,
+) -> Result<(PathBuf, String), String>
+where
+    F: FnMut(DownloadProgressEvent),
+{
+    download_file_resumable_with_threshold(
+        client,
+        id,
+        url,
+        dest_dir,
+        filename,
+        expected_sha256,
+        cancel_rx,
+        DEFAULT_MULTIPART_MIN_BYTES,
+        DEFAULT_MULTIPART_WORKERS,
+        on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn download_file_resumable_with_threshold<F>(
+    client: &reqwest::Client,
+    id: &str,
+    url: &str,
+    dest_dir: &Path,
+    filename: &str,
+    expected_sha256: Option<&str>,
     mut cancel_rx: oneshot::Receiver<()>,
+    multipart_min_bytes: u64,
+    multipart_workers: usize,
     mut on_progress: F,
 ) -> Result<(PathBuf, String), String>
 where
@@ -393,12 +552,36 @@ where
 
     let final_path = dest_dir.join(&safe_name);
     let part_path = dest_dir.join(format!("{}.part", safe_name));
+    let manifest_path = dest_dir.join(format!("{}.part.chunks.json", safe_name));
     if crate::tools::is_symlink_or_junction(&final_path)
         || crate::tools::is_symlink_or_junction(&part_path)
+        || crate::tools::is_symlink_or_junction(&manifest_path)
     {
         return Err(
             "[SECURITY_BLOCKED] Refusing to overwrite a symlink or junction file.".to_string(),
         );
+    }
+
+    // 既存の単一ストリーム `.part`（チャンクマニフェスト無し）が存在する場合は既存レジュームを優先
+    let has_legacy_partial = part_path.exists() && !manifest_path.exists();
+    if !has_legacy_partial && multipart_workers >= 2 {
+        if let Some(total_bytes) = probe_multipart_support(client, url, multipart_min_bytes).await {
+            return download_multipart_range(
+                client,
+                id,
+                url,
+                &safe_name,
+                &final_path,
+                &part_path,
+                &manifest_path,
+                total_bytes,
+                multipart_workers,
+                expected_sha256,
+                cancel_rx,
+                on_progress,
+            )
+            .await;
+        }
     }
 
     let mut existing_len = tokio::fs::metadata(&part_path)
@@ -558,6 +741,320 @@ where
     Ok((final_path, actual_sha))
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn download_multipart_range<F>(
+    client: &reqwest::Client,
+    id: &str,
+    url: &str,
+    safe_name: &str,
+    final_path: &Path,
+    part_path: &Path,
+    manifest_path: &Path,
+    total_bytes: u64,
+    workers: usize,
+    expected_sha256: Option<&str>,
+    mut cancel_rx: oneshot::Receiver<()>,
+    mut on_progress: F,
+) -> Result<(PathBuf, String), String>
+where
+    F: FnMut(DownloadProgressEvent),
+{
+    // 既存チャンクマニフェスト＋同サイズ .part が揃っていれば完了済みチャンクをスキップして再開
+    let mut manifest = if part_path.exists() && manifest_path.exists() {
+        let same_size = std::fs::metadata(part_path)
+            .map(|m| m.len() == total_bytes)
+            .unwrap_or(false);
+        let loaded = std::fs::read_to_string(manifest_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<ChunkManifest>(&s).ok())
+            .filter(|m| m.total_bytes == total_bytes && !m.chunks.is_empty());
+        if same_size {
+            loaded.unwrap_or_else(|| ChunkManifest {
+                total_bytes,
+                chunks: build_chunk_plan(total_bytes, workers),
+            })
+        } else {
+            ChunkManifest {
+                total_bytes,
+                chunks: build_chunk_plan(total_bytes, workers),
+            }
+        }
+    } else {
+        ChunkManifest {
+            total_bytes,
+            chunks: build_chunk_plan(total_bytes, workers),
+        }
+    };
+
+    let shared_file = {
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(part_path)
+            .map_err(|e| format!("Failed to open multipart download file: {}", e))?;
+        try_set_sparse_file(&f);
+        if f.metadata().map(|m| m.len()).unwrap_or(0) != total_bytes {
+            f.set_len(total_bytes)
+                .map_err(|e| format!("Failed sizing multipart download file: {}", e))?;
+        }
+        Arc::new(f)
+    };
+
+    if let Ok(json) = serde_json::to_string(&manifest) {
+        let _ = std::fs::write(manifest_path, json);
+    }
+
+    let initial_done: u64 = manifest
+        .chunks
+        .iter()
+        .filter(|c| c.done)
+        .map(|c| c.end.saturating_sub(c.start).saturating_add(1))
+        .sum();
+    let downloaded_atomic = Arc::new(AtomicU64::new(initial_done));
+    let manifest_arc = Arc::new(Mutex::new(manifest.clone()));
+    let (cancel_tx, cancel_watch_rx) = watch::channel(false);
+
+    let mut handles = Vec::new();
+    for (idx, chunk) in manifest.chunks.iter().enumerate() {
+        if chunk.done {
+            continue;
+        }
+        let c_client = client.clone();
+        let c_url = url.to_string();
+        let c_file = Arc::clone(&shared_file);
+        let c_downloaded = Arc::clone(&downloaded_atomic);
+        let c_manifest = Arc::clone(&manifest_arc);
+        let c_manifest_path = manifest_path.to_path_buf();
+        let mut c_cancel = cancel_watch_rx.clone();
+        let start = chunk.start;
+        let end = chunk.end;
+        let expected_len = end.saturating_sub(start).saturating_add(1);
+
+        handles.push(tokio::spawn(async move {
+            let mut last_err = String::new();
+            for attempt in 0..3u8 {
+                if *c_cancel.borrow() {
+                    return Err("Download cancelled by user.".to_string());
+                }
+                let mut offset = start;
+                let mut chunk_written = 0u64;
+                let req = c_client
+                    .get(&c_url)
+                    .header(reqwest::header::RANGE, format!("bytes={}-{}", start, end));
+                let resp = tokio::select! {
+                    _ = c_cancel.changed() => {
+                        return Err("Download cancelled by user.".to_string());
+                    }
+                    r = req.send() => r,
+                };
+                let resp = match resp {
+                    Ok(r) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT || (start == 0 && r.status().is_success()) => r,
+                    Ok(r) => {
+                        last_err = format!("Chunk {} failed with HTTP {}", idx, r.status());
+                        if attempt < 2 {
+                            tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempt + 1))).await;
+                            continue;
+                        }
+                        return Err(last_err);
+                    }
+                    Err(e) => {
+                        last_err = format!("Chunk {} request error: {}", idx, e);
+                        if attempt < 2 {
+                            tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempt + 1))).await;
+                            continue;
+                        }
+                        return Err(last_err);
+                    }
+                };
+
+                let mut stream = resp.bytes_stream();
+                let mut failed = false;
+                loop {
+                    tokio::select! {
+                        _ = c_cancel.changed() => {
+                            if *c_cancel.borrow() {
+                                return Err("Download cancelled by user.".to_string());
+                            }
+                        }
+                        next = stream.next() => {
+                            match next {
+                                Some(Ok(bytes)) => {
+                                    let rem = expected_len.saturating_sub(chunk_written) as usize;
+                                    let take_len = bytes.len().min(rem);
+                                    if take_len > 0 {
+                                        let write_res = write_all_at_offset(&c_file, &bytes[..take_len], offset);
+                                        if let Err(e) = write_res {
+                                            last_err = e;
+                                            failed = true;
+                                            break;
+                                        }
+                                        offset = offset.saturating_add(take_len as u64);
+                                        chunk_written = chunk_written.saturating_add(take_len as u64);
+                                        c_downloaded.fetch_add(take_len as u64, Ordering::Relaxed);
+                                    }
+                                    if chunk_written >= expected_len {
+                                        break;
+                                    }
+                                }
+                                Some(Err(e)) => {
+                                    last_err = format!("Chunk {} stream interrupted: {}", idx, e);
+                                    failed = true;
+                                    break;
+                                }
+                                None => break,
+                            }
+                        }
+                    }
+                }
+
+                if !failed && chunk_written == expected_len {
+                    let mut guard = c_manifest.lock().await;
+                    if let Some(slot) = guard.chunks.get_mut(idx) {
+                        slot.done = true;
+                    }
+                    if let Ok(json) = serde_json::to_string(&*guard) {
+                        let _ = std::fs::write(&c_manifest_path, json);
+                    }
+                    return Ok(());
+                }
+
+                // 未完了リトライ時は本試行で加算した分を巻き戻す
+                c_downloaded.fetch_sub(chunk_written, Ordering::Relaxed);
+                if last_err.is_empty() {
+                    last_err = format!(
+                        "Chunk {} incomplete ({}/{} bytes)",
+                        idx, chunk_written, expected_len
+                    );
+                }
+                if attempt < 2 {
+                    tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempt + 1))).await;
+                }
+            }
+            Err(last_err)
+        }));
+    }
+
+    let mut progress_tick = tokio::time::interval(std::time::Duration::from_millis(120));
+    let mut join_fut = Box::pin(futures::future::try_join_all(handles));
+    let mut cancelled = false;
+
+    let worker_results = loop {
+        tokio::select! {
+            _ = &mut cancel_rx => {
+                cancelled = true;
+                let _ = cancel_tx.send(true);
+                break None;
+            }
+            _ = progress_tick.tick() => {
+                let done_now = downloaded_atomic.load(Ordering::Relaxed).min(total_bytes);
+                on_progress(DownloadProgressEvent {
+                    id: id.to_string(),
+                    filename: safe_name.to_string(),
+                    downloaded_bytes: done_now,
+                    total_bytes,
+                    percent: if total_bytes > 0 {
+                        ((done_now as f64 / total_bytes as f64) * 100.0).min(100.0)
+                    } else {
+                        0.0
+                    },
+                    phase: "downloading".to_string(),
+                    saved_path: None,
+                    sha256: None,
+                    error: None,
+                });
+            }
+            res = &mut join_fut => {
+                break Some(res);
+            }
+        }
+    };
+
+    if cancelled {
+        let done_now = downloaded_atomic.load(Ordering::Relaxed).min(total_bytes);
+        on_progress(DownloadProgressEvent {
+            id: id.to_string(),
+            filename: safe_name.to_string(),
+            downloaded_bytes: done_now,
+            total_bytes,
+            percent: if total_bytes > 0 {
+                (done_now as f64 / total_bytes as f64) * 100.0
+            } else {
+                0.0
+            },
+            phase: "cancelled".to_string(),
+            saved_path: None,
+            sha256: None,
+            error: None,
+        });
+        return Err("Download cancelled by user.".to_string());
+    }
+
+    let results = worker_results
+        .ok_or_else(|| "Multipart download cancelled".to_string())?
+        .map_err(|e| format!("Download worker panic: {}", e))?;
+    for r in results {
+        if let Err(err) = r {
+            let _ = cancel_tx.send(true);
+            return Err(err);
+        }
+    }
+
+    manifest = manifest_arc.lock().await.clone();
+    if !manifest.chunks.iter().all(|c| c.done) {
+        return Err("Multipart download did not complete all chunks.".to_string());
+    }
+    let _ = shared_file.sync_all();
+    drop(shared_file);
+
+    on_progress(DownloadProgressEvent {
+        id: id.to_string(),
+        filename: safe_name.to_string(),
+        downloaded_bytes: total_bytes,
+        total_bytes,
+        percent: 100.0,
+        phase: "verifying".to_string(),
+        saved_path: None,
+        sha256: None,
+        error: None,
+    });
+
+    let actual_sha = compute_file_sha256(part_path).await?;
+    if let Some(expected) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) {
+        if !actual_sha.eq_ignore_ascii_case(expected) {
+            let _ = tokio::fs::remove_file(part_path).await;
+            let _ = tokio::fs::remove_file(manifest_path).await;
+            return Err(format!(
+                "SHA-256 verification failed: expected {}, got {}",
+                expected, actual_sha
+            ));
+        }
+    }
+
+    if final_path.exists() {
+        let _ = tokio::fs::remove_file(final_path).await;
+    }
+    tokio::fs::rename(part_path, final_path)
+        .await
+        .map_err(|e| format!("Failed to finalize downloaded file: {}", e))?;
+    let _ = tokio::fs::remove_file(manifest_path).await;
+
+    on_progress(DownloadProgressEvent {
+        id: id.to_string(),
+        filename: safe_name.to_string(),
+        downloaded_bytes: total_bytes,
+        total_bytes,
+        percent: 100.0,
+        phase: "done".to_string(),
+        saved_path: Some(final_path.to_string_lossy().to_string()),
+        sha256: Some(actual_sha.clone()),
+        error: None,
+    });
+
+    Ok((final_path.to_path_buf(), actual_sha))
+}
+
 /// Tauri イベント通知ラッパー
 pub fn emit_download_progress(app: &AppHandle, event: DownloadProgressEvent) {
     let _ = app.emit(DOWNLOAD_PROGRESS_EVENT_NAME, &event);
@@ -662,6 +1159,99 @@ mod tests {
         assert_eq!(sha, expected_sha);
         assert_eq!(std::fs::read(&saved).unwrap(), payload);
         assert!(!tmp.join("test.gguf.part").exists());
+        assert!(phases.contains(&"done".to_string()));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn e2e_multipart_parallel_download_resume_and_sha256() {
+        let payload: Vec<u8> = (0..16_384u32).map(|i| ((i * 31 + 7) % 251) as u8).collect();
+        let expected_sha: String = Sha256::digest(&payload)
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let p_clone = Arc::new(payload.clone());
+        let range_gets = Arc::new(AtomicU64::new(0));
+        let range_gets_srv = Arc::clone(&range_gets);
+
+        let srv = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let data = Arc::clone(&p_clone);
+                let counter = Arc::clone(&range_gets_srv);
+                tokio::spawn(async move {
+                    let mut req_buf = [0u8; 2048];
+                    let Ok(n) = sock.read(&mut req_buf).await else {
+                        return;
+                    };
+                    let req_str = String::from_utf8_lossy(&req_buf[..n]);
+                    if req_str.starts_with("HEAD ") {
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            data.len()
+                        );
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                        return;
+                    }
+                    counter.fetch_add(1, Ordering::Relaxed);
+                    let (start, end) = req_str
+                        .lines()
+                        .find_map(|l| {
+                            let lower = l.to_ascii_lowercase();
+                            let rest = lower.strip_prefix("range: bytes=")?;
+                            let (a, b) = rest.split_once('-')?;
+                            let s = a.trim().parse::<usize>().ok()?;
+                            let e = b.trim().parse::<usize>().ok().unwrap_or(data.len() - 1);
+                            Some((s, e.min(data.len() - 1)))
+                        })
+                        .unwrap_or((0, data.len() - 1));
+                    let slice = &data[start..=end];
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nConnection: close\r\n\r\n",
+                        slice.len(),
+                        start,
+                        end,
+                        data.len()
+                    );
+                    let _ = sock.write_all(header.as_bytes()).await;
+                    let _ = sock.write_all(slice).await;
+                });
+            }
+        });
+
+        let tmp = std::env::temp_dir().join(format!("noahs_ark_mp_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let (_tx, rx) = oneshot::channel();
+        let mut phases = Vec::new();
+        let (saved, sha) = download_file_resumable_with_threshold(
+            &client,
+            "test-mp",
+            &format!("http://127.0.0.1:{}/big.gguf", port),
+            &tmp,
+            "big.gguf",
+            Some(&expected_sha),
+            rx,
+            4096,
+            4,
+            |ev| phases.push(ev.phase),
+        )
+        .await
+        .unwrap();
+
+        srv.abort();
+        assert_eq!(range_gets.load(Ordering::Relaxed), 4, "expected 4 parallel Range chunk GETs");
+        assert_eq!(sha, expected_sha);
+        assert_eq!(std::fs::read(&saved).unwrap(), payload);
+        assert!(!tmp.join("big.gguf.part").exists());
+        assert!(!tmp.join("big.gguf.part.chunks.json").exists());
+        assert!(phases.contains(&"verifying".to_string()));
         assert!(phases.contains(&"done".to_string()));
         let _ = std::fs::remove_dir_all(&tmp);
     }

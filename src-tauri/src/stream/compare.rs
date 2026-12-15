@@ -96,6 +96,9 @@ pub async fn stream_compare_slot(
     let mut prompt_tokens: Option<u32> = None;
     let mut completion_tokens: Option<u32> = None;
     let mut server_tps: Option<f64> = None;
+    let mut cached_tokens: Option<u32> = None;
+    let mut thinking_started_at: Option<Instant> = None;
+    let mut thinking_ended_at: Option<Instant> = None;
     let mut received_done = false;
 
     loop {
@@ -113,6 +116,9 @@ pub async fn stream_compare_slot(
                                     if ttft_ms.is_none() {
                                         ttft_ms = Some(started_at.elapsed().as_millis() as u64);
                                     }
+                                    if thinking_started_at.is_some() && thinking_ended_at.is_none() {
+                                        thinking_ended_at = Some(Instant::now());
+                                    }
                                     let _ = app.emit(COMPARE_STREAM_EVENT_NAME, &CompareStreamEvent::Chunk {
                                         slot: slot.clone(),
                                         delta: text,
@@ -122,15 +128,19 @@ pub async fn stream_compare_slot(
                                     if ttft_ms.is_none() {
                                         ttft_ms = Some(started_at.elapsed().as_millis() as u64);
                                     }
+                                    if thinking_started_at.is_none() {
+                                        thinking_started_at = Some(Instant::now());
+                                    }
                                     let _ = app.emit(COMPARE_STREAM_EVENT_NAME, &CompareStreamEvent::Reasoning {
                                         slot: slot.clone(),
                                         delta: text,
                                     });
                                 }
-                                SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps } => {
+                                SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps, cached_tokens: cached } => {
                                     if pt.is_some() { prompt_tokens = pt; }
                                     if ct.is_some() { completion_tokens = ct; }
                                     if tps.is_some() { server_tps = tps; }
+                                    if cached.is_some() { cached_tokens = cached; }
                                 }
                                 SseDelta::Done => {
                                     received_done = true;
@@ -180,6 +190,7 @@ pub async fn stream_compare_slot(
                                     prompt_tokens: pt,
                                     completion_tokens: ct,
                                     tokens_per_second: tps,
+                                    cached_tokens: cached,
                                 } => {
                                     if pt.is_some() {
                                         prompt_tokens = pt;
@@ -189,6 +200,9 @@ pub async fn stream_compare_slot(
                                     }
                                     if tps.is_some() {
                                         server_tps = tps;
+                                    }
+                                    if cached.is_some() {
+                                        cached_tokens = cached;
                                     }
                                 }
                                 SseDelta::Done
@@ -203,12 +217,20 @@ pub async fn stream_compare_slot(
         }
     }
 
+    let thinking_ms = thinking_started_at.map(|s| {
+        thinking_ended_at
+            .unwrap_or_else(Instant::now)
+            .saturating_duration_since(s)
+            .as_millis() as u64
+    });
     let metrics = Some(build_metrics(
         started_at,
         ttft_ms,
         prompt_tokens,
         completion_tokens,
         server_tps,
+        thinking_ms,
+        cached_tokens,
     ));
     let _ = app.emit(
         COMPARE_STREAM_EVENT_NAME,

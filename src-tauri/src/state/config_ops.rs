@@ -127,7 +127,19 @@ impl AppState {
     }
 
     pub fn set_web_search_enabled(&mut self, enabled: bool) {
-        self.config.web_search_enabled = enabled;
+        self.config.web_search_enabled = if self.config.offline_mode {
+            false
+        } else {
+            enabled
+        };
+        self.persist_config();
+    }
+
+    pub fn set_offline_mode(&mut self, enabled: bool) {
+        self.config.offline_mode = enabled;
+        if enabled {
+            self.config.web_search_enabled = false;
+        }
         self.persist_config();
     }
 

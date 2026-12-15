@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { APP_VERSION, resolveLanguage, tr } from "../src/lib/i18n";
 import {
+  buildExternalToolLaunchSnippets,
   createSettingsHistory,
   formatCompactCtx,
   goBackSettingsHistory,
@@ -185,5 +186,18 @@ describe("v2.7.0 settings utilities & native features", () => {
     expect(resolveLanguage("en")).toBe("en");
     expect(tr("ja", "設定", "Settings")).toBe("設定");
     expect(tr("en", "設定", "Settings")).toBe("Settings");
+  });
+
+  test("buildExternalToolLaunchSnippets generates clean CLI commands for Claude/OpenCode/Codex/Cline", () => {
+    const snippets = buildExternalToolLaunchSnippets({
+      serverUrl: "http://0.0.0.0:1235",
+      model: "noahs-ark-9b",
+    });
+    expect(snippets.claudeCli).toBe(
+      "noahs-ark-cli launch claude --url http://127.0.0.1:1235 --model noahs-ark-9b",
+    );
+    expect(snippets.opencodeCli).toContain("launch opencode");
+    expect(snippets.codexCli).toContain("launch codex");
+    expect(snippets.clineCli).toContain("launch cline");
   });
 });

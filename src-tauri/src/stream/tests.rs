@@ -55,6 +55,7 @@ fn sse_parser_extracts_usage_and_llama_timings() {
                 prompt_tokens: Some(120),
                 completion_tokens: Some(45),
                 tokens_per_second: Some(38.5),
+                cached_tokens: None,
             },
             SseDelta::Content("OK".to_string()),
             SseDelta::FinishReason("stop".to_string()),
@@ -296,6 +297,7 @@ fn intermediate_layers_strip_think_parse_message_and_stats() {
         prompt_tokens: Some(42),
         completion_tokens: Some(12),
         tokens_per_second: Some(68.4),
+        cached_tokens: None,
     }));
 }
 
@@ -758,4 +760,154 @@ async fn e2e_versioned_openai_endpoint_avoids_duplicate_v1_and_streams_over_real
         "expected Bearer auth header"
     );
     assert_eq!(outcome.content, "Hello Gemini");
+}
+
+#[test]
+fn sse_parser_extracts_cached_tokens_from_llama_and_openai() {
+    let mut parser = SseLineParser::new();
+    let llama_line = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}],",
+        "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":20},",
+        "\"timings\":{\"cache_n\":880,\"predicted_per_second\":52.1}}\n"
+    );
+    let deltas = parser.push_bytes(llama_line.as_bytes());
+    assert!(deltas.contains(&SseDelta::Usage {
+        prompt_tokens: Some(1000),
+        completion_tokens: Some(20),
+        tokens_per_second: Some(52.1),
+        cached_tokens: Some(880),
+    }));
+
+    let mut parser2 = SseLineParser::new();
+    let openai_line = concat!(
+        "data: {\"choices\":[{\"delta\":{}}],",
+        "\"usage\":{\"prompt_tokens\":500,\"completion_tokens\":10,\"prompt_tokens_details\":{\"cached_tokens\":400}}}\n"
+    );
+    let deltas2 = parser2.push_bytes(openai_line.as_bytes());
+    assert!(deltas2.contains(&SseDelta::Usage {
+        prompt_tokens: Some(500),
+        completion_tokens: Some(10),
+        tokens_per_second: None,
+        cached_tokens: Some(400),
+    }));
+}
+
+#[tokio::test]
+async fn e2e_probe_server_props_extracts_vision_sleeping_and_n_ctx() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = vec![0u8; 2048];
+            let n = socket.read(&mut req_buf).await.unwrap();
+            let req_text = String::from_utf8_lossy(&req_buf[..n]);
+            let body = if req_text.contains("GET /props") {
+                r#"{"is_sleeping":true,"modalities":{"vision":true,"audio":false},"default_generation_settings":{"n_ctx":65536}}"#
+            } else {
+                r#"{"object":"list","data":[{"id":"noahs-ark-9b"}]}"#
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+        }
+    });
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let res = test_connection(&client, &format!("http://{}", addr), "").await;
+    server.await.unwrap();
+
+    assert!(res.ok);
+    assert_eq!(res.server_ctx_size, Some(65536));
+    assert_eq!(res.supports_vision, Some(true));
+    assert_eq!(res.is_sleeping, Some(true));
+}
+
+#[test]
+fn v320_sleep_idle_json_schema_offline_mode_router_sha256_and_doc_extract() {
+    use crate::config::{ModelParams, ServerLaunchConfig};
+    use crate::hub::default_hub_catalog;
+    use crate::rag::{decode_base64_bounded, extract_document_text_from_bytes};
+    use crate::server::build_main_server_args;
+    use crate::state::AppState;
+
+    // 1) --sleep-idle-seconds
+    let srv_cfg = ServerLaunchConfig {
+        binary_path: "llama-server.exe".to_string(),
+        model_path: "model.gguf".to_string(),
+        sleep_idle_seconds: 300,
+        ..Default::default()
+    };
+    assert!(srv_cfg.validate().is_ok());
+    let args = build_main_server_args(&srv_cfg);
+    assert!(args.windows(2).any(|w| w == ["--sleep-idle-seconds", "300"]));
+    assert!(ServerLaunchConfig {
+        sleep_idle_seconds: 99_999,
+        ..srv_cfg
+    }
+    .validate()
+    .is_err());
+
+    // 2) JSON Schema Structured Output validation & payload generation
+    let valid_params = ModelParams {
+        response_format_json_schema: Some(
+            r#"{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}"#
+                .to_string(),
+        ),
+        ..Default::default()
+    };
+    assert!(valid_params.validate().is_ok());
+    let mut obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut obj, &valid_params, None, false);
+    assert_eq!(
+        obj.get("response_format")
+            .and_then(|v| v.pointer("/json_schema/strict")),
+        Some(&serde_json::json!(true))
+    );
+    assert!(ModelParams {
+        response_format_json_schema: Some("[1,2,3]".to_string()),
+        ..Default::default()
+    }
+    .validate()
+    .is_err());
+
+    // 3) Offline Mode blocks non-local endpoints and disables web search
+    let mut state = AppState::with_in_memory_db();
+    state.config.api_url = "https://api.openai.com/v1".to_string();
+    state.set_web_search_enabled(true);
+    assert!(state.config.web_search_enabled);
+    state.set_offline_mode(true);
+    assert!(state.config.offline_mode);
+    assert!(!state.config.web_search_enabled);
+    let sid = state.current_session_id.clone();
+    let err = state
+        .begin_user_turn(&sid, "hello".to_string(), vec![])
+        .err()
+        .unwrap_or_default();
+    assert!(err.contains("OFFLINE_MODE"));
+
+    // 4) All default Model Hub catalog entries now have verified 64-hex SHA-256 hashes
+    let catalog = default_hub_catalog();
+    assert_eq!(catalog.len(), 8);
+    for item in &catalog {
+        let sha = item
+            .sha256
+            .as_deref()
+            .expect("every catalog item must pin sha256");
+        assert_eq!(sha.len(), 64, "invalid sha256 length for {}", item.id);
+    }
+
+    // 5) Base64 decoder & PDF text extraction roundtrip
+    let sample_pdf = b"%PDF-1.4\n1 0 obj << /Length 36 >> stream\nBT /F1 12 Tf (Hello Noah PDF) Tj ET\nendstream endobj\n%%EOF";
+    let extracted = extract_document_text_from_bytes("spec.pdf", sample_pdf).unwrap();
+    assert!(extracted.contains("Hello Noah PDF"));
+    let decoded = decode_base64_bounded("SGVsbG8gTm9haA==", 1024).unwrap();
+    assert_eq!(decoded, b"Hello Noah");
 }

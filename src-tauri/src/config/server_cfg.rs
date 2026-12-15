@@ -63,6 +63,9 @@ pub struct ServerLaunchConfig {
     /// 公式ルーターモードの任意プリセット INI ファイルパス（--models-preset）
     #[serde(default)]
     pub models_preset_path: String,
+    /// アイドル時 VRAM 自動解放までの待機秒数（llama-server --sleep-idle-seconds、0 = 無効）
+    #[serde(default)]
+    pub sleep_idle_seconds: u32,
 }
 
 fn default_models_max() -> u32 {
@@ -149,6 +152,7 @@ impl Default for ServerLaunchConfig {
             models_dir: String::new(),
             models_max: default_models_max(),
             models_preset_path: String::new(),
+            sleep_idle_seconds: 0,
         }
     }
 }
@@ -227,6 +231,9 @@ impl ServerLaunchConfig {
         }
         if self.ctx_size < 256 {
             return Err("ctxSize は 256 以上を指定してください".to_string());
+        }
+        if self.sleep_idle_seconds > 86_400 {
+            return Err("sleepIdleSeconds は 0〜86400 秒の範囲で指定してください".to_string());
         }
         if !matches!(
             self.kv_cache_type.as_str(),

@@ -51,6 +51,9 @@ pub struct ModelParams {
     pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub grammar: Option<String>,
+    /// OpenAI 互換 Structured Outputs (`response_format: { type: "json_schema" }`) 向け JSON Schema 文字列
+    #[serde(default)]
+    pub response_format_json_schema: Option<String>,
 }
 
 impl Default for ModelParams {
@@ -80,6 +83,7 @@ impl Default for ModelParams {
             stop: Vec::new(),
             reasoning_effort: None,
             grammar: None,
+            response_format_json_schema: None,
         }
     }
 }
@@ -184,6 +188,19 @@ impl ModelParams {
             let trimmed = effort.trim();
             if !trimmed.is_empty() && !matches!(trimmed, "low" | "medium" | "high") {
                 return Err("reasoningEffort must be 'low', 'medium', or 'high'".to_string());
+            }
+        }
+        if let Some(ref schema_raw) = self.response_format_json_schema {
+            let trimmed = schema_raw.trim();
+            if !trimmed.is_empty() {
+                if trimmed.len() > 32 * 1024 {
+                    return Err("responseFormatJsonSchema must be <= 32 KiB".to_string());
+                }
+                let parsed: serde_json::Value = serde_json::from_str(trimmed)
+                    .map_err(|e| format!("responseFormatJsonSchema is invalid JSON: {}", e))?;
+                if !parsed.is_object() {
+                    return Err("responseFormatJsonSchema must be a JSON Schema object".to_string());
+                }
             }
         }
         Ok(())

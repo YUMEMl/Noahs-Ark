@@ -2,6 +2,28 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.0] - 2026-12-16
+
+### Added
+- **Idle VRAM Auto-Unload (`server_cfg.rs`, `server.rs`, `LocalServerSection.tsx`)**:
+  - Added configurable `sleepIdleSeconds` (`Off` / `5m` / `15m` / `30m`) wired to `llama-server --sleep-idle-seconds`, releasing GPU VRAM automatically when idle and transparently reloading on the next prompt without waking on `/health` or `/props` probes.
+- **Server Capability Introspection (`discovery.rs`, `chatStore.ts`, `StatusBar.tsx`, `App.tsx`, `InputBar.tsx`)**:
+  - Extended `GET /props` probing to detect `modalities.vision` (plus Ollama `/api/show` fallback) and `is_sleeping`, surfacing a `"Sleeping (VRAM freed)"` status badge and warning users when attaching images to a non-vision server.
+- **Thinking Duration Timer & KV Cache Hit Telemetry (`stream/mod.rs`, `stream/sse.rs`, `stream/compare.rs`, `MessageBubble.tsx`, `exportMarkdown.ts`)**:
+  - Tracked per-message `thinkingMs` (with live ticking seconds during streaming and `"Thought for X.Xs"` display) and prompt KV cache hit rate (`KV NN%` from `timings.cache_n` / `prompt_tokens_details.cached_tokens`) with zero SQLite schema breakage.
+- **Direct Chat PDF / DOCX Drag-and-Drop (`rag.rs`, `commands.rs`, `attachments.ts`, `InputBar.tsx`)**:
+  - Connected the Pure-Rust PDF/DOCX extractor (8 MiB bounded, Zip Bomb guarded) to a Tauri IPC command so `.pdf` and `.docx` documents dropped into the chat composer extract text inline instead of falling back to binary metadata.
+- **Fail-Closed Offline Lock / Airplane Mode (`config/mod.rs`, `turns.rs`, `commands.rs`, `GeneralTab.tsx`, `InputBar.tsx`, `App.tsx`)**:
+  - Added a single `offlineMode` switch enforced in Rust that blocks non-loopback API requests, Web Search, remote GGUF inspection, and Hub/Runtime downloads (`/offline` slash command included).
+- **Cross-Vendor Windows GPU/VRAM Detection (`metrics.rs`)**:
+  - Added a zero-dependency Win32 DXGI (`IDXGIFactory1` / `IDXGIAdapter3::QueryVideoMemoryInfo`) fallback alongside `nvidia-smi`, enabling live GPU name and VRAM telemetry across NVIDIA, AMD Radeon, and Intel GPUs.
+- **Multi-Part Parallel Chunk GGUF Downloads + Full Catalog SHA-256 Pinning (`hub.rs`)**:
+  - Added 4-worker parallel HTTP Range downloading (`>= 32 MiB`) with Windows `FSCTL_SET_SPARSE` allocation, resumable `.part.chunks.json` checkpoints, and full SHA-256 verification, and pinned verified SHA-256 hashes for both `Noahs-Ark-Router-126M` catalog entries (8/8 catalog items now pinned).
+- **One-Command External Coding Tool Launcher (`noahs-ark-cli`, `LocalServerSection.tsx`, `settingsUtils.ts`)**:
+  - Added `noahs-ark-cli launch <claude|opencode|codex|cline>` (with `/props` context auto-detection and `--dry-run`) and 1-click copy snippets in Local Server Settings.
+- **Structured Outputs JSON Schema (`presets.rs`, `payload.rs`, `ParamsTab.tsx`)**:
+  - Added OpenAI-compatible `response_format: { type: "json_schema" }` alongside GBNF grammar for both local `llama-server` and cloud endpoints.
+
 ## [3.1.0] - 2026-12-16
 
 ### Added

@@ -66,14 +66,21 @@ pub async fn set_api_key(
 
 #[tauri::command]
 pub async fn get_models(state: tauri::State<'_, SharedState>) -> Result<Vec<String>, String> {
-    let (client, api_url, api_key) = {
+    let (client, api_url, api_key, offline_mode) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             guard.config.api_url.clone(),
             guard.config.api_key.clone(),
+            guard.config.offline_mode,
         )
     };
+    if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外のモデル一覧を取得できません。"
+                .to_string(),
+        );
+    }
     fetch_models(&client, &api_url, &api_key).await
 }
 
@@ -92,6 +99,21 @@ pub async fn check_connection(
         Some(u) => validate_and_normalize_api_url(&u)?,
         None => cfg_snapshot.api_url.clone(),
     };
+    if cfg_snapshot.offline_mode && !crate::config::is_local_llm_endpoint(&target_url) {
+        return Ok(ConnectionCheckResult {
+            ok: false,
+            latency_ms: 0,
+            model_count: 0,
+            models: Vec::new(),
+            error: Some(
+                "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API へ接続できません。"
+                    .to_string(),
+            ),
+            server_ctx_size: None,
+            supports_vision: None,
+            is_sleeping: None,
+        });
+    }
     // 別オリジンの URL テスト時に保存済み API キーを誤転送しない
     let target_key = match api_key {
         Some(ref k) if is_redacted_sentinel(k) => {
@@ -666,15 +688,22 @@ pub async fn run_compare(
         slot.params.validate()?;
     }
 
-    let (client, api_url, api_key, default_model) = {
+    let (client, api_url, api_key, default_model, offline_mode) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             guard.config.api_url.clone(),
             guard.config.api_key.clone(),
             guard.config.default_model.clone(),
+            guard.config.offline_mode,
         )
     };
+    if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API で並列比較を実行できません。"
+                .to_string(),
+        );
+    }
 
     let mut senders = Vec::with_capacity(slots.len());
     let mut jobs = Vec::with_capacity(slots.len());
@@ -811,6 +840,33 @@ pub async fn set_web_search_enabled(
     let mut guard = state.lock().await;
     guard.set_web_search_enabled(enabled);
     Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_offline_mode(
+    state: tauri::State<'_, SharedState>,
+    enabled: bool,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_offline_mode(enabled);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+/// チャット入力欄への PDF / DOCX 直接ドロップ用 Pure-Rust テキスト抽出コマンド（上限 8 MiB・Zip Bomb 防御込み）
+#[tauri::command]
+pub async fn extract_attachment_document_text(
+    filename: String,
+    base64_data: String,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let bytes = crate::rag::decode_base64_bounded(
+            &base64_data,
+            crate::rag::MAX_RAG_BINARY_DOC_BYTES as usize,
+        )?;
+        crate::rag::extract_document_text_from_bytes(&filename, &bytes)
+    })
+    .await
+    .map_err(|e| format!("Document extraction task error: {}", e))?
 }
 
 #[tauri::command]
@@ -1221,6 +1277,13 @@ pub async fn compact_session(
 ) -> Result<Session, String> {
     let prep = {
         let mut guard = state.lock().await;
+        if guard.config.offline_mode && !crate::config::is_local_llm_endpoint(&guard.config.api_url)
+        {
+            return Err(
+                "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API で圧縮要約を実行できません。"
+                    .to_string(),
+            );
+        }
         guard.begin_compaction(&session_id, keep_recent.unwrap_or(4))?
     };
 
@@ -1248,7 +1311,7 @@ pub async fn compact_session(
 
 #[tauri::command]
 pub async fn inspect_gguf(
-    _state: tauri::State<'_, SharedState>,
+    state: tauri::State<'_, SharedState>,
     target: String,
     requested_ctx: Option<u32>,
     kv_cache_type: Option<String>,
@@ -1260,6 +1323,13 @@ pub async fn inspect_gguf(
     }
 
     let metadata = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let offline = state.lock().await.config.offline_mode;
+        if offline {
+            return Err(
+                "[OFFLINE_MODE] 完全オフラインロック有効中はリモート GGUF URL を検査できません。"
+                    .to_string(),
+            );
+        }
         let client = crate::hub::build_hub_http_client();
         crate::gguf::inspect_remote_gguf(&client, &trimmed).await?
     } else {
@@ -1295,7 +1365,7 @@ pub async fn get_hub_catalog() -> Vec<crate::hub::HubCatalogItem> {
 #[allow(clippy::too_many_arguments)]
 pub async fn download_hub_model(
     app: tauri::AppHandle,
-    _state: tauri::State<'_, SharedState>,
+    state: tauri::State<'_, SharedState>,
     downloads: tauri::State<'_, crate::hub::SharedDownloads>,
     id: String,
     url: String,
@@ -1303,6 +1373,12 @@ pub async fn download_hub_model(
     dest_dir: Option<String>,
     expected_sha256: Option<String>,
 ) -> Result<String, String> {
+    if state.lock().await.config.offline_mode {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中は Model Hub ダウンロードを実行できません。"
+                .to_string(),
+        );
+    }
     let cancel_rx = {
         let mut mgr = downloads.lock().await;
         mgr.register(&id)?
@@ -1369,8 +1445,15 @@ pub async fn cancel_hub_download(
 
 #[tauri::command]
 pub async fn check_llama_runtime_release(
+    state: tauri::State<'_, SharedState>,
     backend: String,
 ) -> Result<crate::runtime_hub::RuntimeReleaseInfo, String> {
+    if state.lock().await.config.offline_mode {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中は最新ランタイム確認を実行できません。"
+                .to_string(),
+        );
+    }
     crate::runtime_hub::fetch_latest_llama_cpp_release(
         crate::runtime_hub::LLAMA_CPP_LATEST_RELEASE_API,
         &backend,
@@ -1381,9 +1464,16 @@ pub async fn check_llama_runtime_release(
 #[tauri::command]
 pub async fn install_llama_runtime(
     app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
     downloads: tauri::State<'_, crate::hub::SharedDownloads>,
     backend: String,
 ) -> Result<crate::runtime_hub::RuntimeInstallResult, String> {
+    if state.lock().await.config.offline_mode {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中はランタイム自動導入を実行できません。"
+                .to_string(),
+        );
+    }
     let dl_id = crate::runtime_hub::RUNTIME_DOWNLOAD_ID.to_string();
     let cancel_rx = {
         let mut mgr = downloads.lock().await;

@@ -573,6 +573,7 @@ export function MessageBubble({
   );
   const [ragOpen, setRagOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(isStreaming);
+  const [thinkLiveMs, setThinkLiveMs] = useState<number | null>(null);
   const [revertingId, setRevertingId] = useState<string | null>(null);
   const uiPrefs = useChatStore((s) => s.config?.ui);
   const revertFileCheckpoint = useChatStore((s) => s.revertFileCheckpoint);
@@ -580,6 +581,27 @@ export function MessageBubble({
   const isUser = message.role === "user";
 
   const parsed = splitThinkBlocks(message.content, message.reasoning);
+
+  useEffect(() => {
+    if (!(isStreaming && parsed.isThinkingOpen)) {
+      return;
+    }
+    const started = Date.now();
+    setThinkLiveMs(0);
+    const id = window.setInterval(() => {
+      setThinkLiveMs(Date.now() - started);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [isStreaming, parsed.isThinkingOpen]);
+
+  const effectiveThinkingMs =
+    message.metrics?.thinkingMs ?? (isStreaming ? thinkLiveMs : null);
+  const thinkingDurationLabel =
+    typeof effectiveThinkingMs === "number" && effectiveThinkingMs >= 0
+      ? effectiveThinkingMs < 1000 && !isStreaming
+        ? tr(lang, "一瞬", "a moment")
+        : `${(effectiveThinkingMs / 1000).toFixed(1)}${tr(lang, "秒", "s")}`
+      : null;
 
   useEffect(() => {
     if (isStreaming && parsed.isThinkingOpen) {
@@ -1108,13 +1130,21 @@ export function MessageBubble({
             <span>
               {isStreaming && parsed.isThinkingOpen
                 ? tr(lang, "思考中...", "Thinking...")
-                : tr(lang, "思考プロセス", "Thinking")}
+                : thinkingDurationLabel
+                  ? tr(
+                      lang,
+                      `思考プロセス · ${thinkingDurationLabel}`,
+                      `Thought for ${thinkingDurationLabel}`,
+                    )
+                  : tr(lang, "思考プロセス", "Thinking")}
             </span>
             <span
               className="text-[10.5px] tabular-nums"
               style={{ color: "var(--text-muted)" }}
             >
-              · {parsed.reasoning.length} chars
+              {isStreaming && parsed.isThinkingOpen && thinkingDurationLabel
+                ? `· ${thinkingDurationLabel} · ${parsed.reasoning.length} chars`
+                : `· ${parsed.reasoning.length} chars`}
             </span>
           </button>
           <div className="accordion-grid" data-open={thinkOpen}>

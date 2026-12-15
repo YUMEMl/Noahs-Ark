@@ -70,6 +70,9 @@ pub struct AppConfig {
     /// MCP stdio サーバー定義一覧（v3.0.0）
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
+    /// 完全オフラインロック（Airplane Mode: 非ループバック通信・Web検索・Hub DL を Rust 層で一括遮断）
+    #[serde(default)]
+    pub offline_mode: bool,
 }
 
 pub const MAX_AUTO_REVIEW_PROMPT_CHARS: usize = 2000;
@@ -353,6 +356,7 @@ impl Default for AppConfig {
             auto_review_extra_readonly_prefixes: Vec::new(),
             vram_protection: default_vram_protection(),
             mcp_servers: Vec::new(),
+            offline_mode: false,
         }
     }
 }

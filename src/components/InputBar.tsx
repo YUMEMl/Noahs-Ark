@@ -8,6 +8,7 @@ import {
   Globe,
   Mic,
   MicOff,
+  Plane,
   Route,
   Square,
   X,
@@ -22,11 +23,14 @@ import {
 } from "react";
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_EXTRACTABLE_DOC_BYTES,
   composePromptWithAttachments,
   formatBytes,
+  isExtractableDocumentFile,
   isSupportedImageFile,
   isSupportedVideoFile,
   processVideoAttachment,
+  readFileAsBase64,
   readGeneralFileSafely,
   readImageFileAsAttachment,
   validateAttachmentCandidate,
@@ -109,6 +113,7 @@ export function InputBar({ centered = false }: InputBarProps) {
   const currentSession = useChatStore((s) => s.currentSession);
   const config = useChatStore((s) => s.config);
   const serverCtxSize = useChatStore((s) => s.serverCtxSize);
+  const serverSupportsVision = useChatStore((s) => s.serverSupportsVision);
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
   const models = useChatStore((s) => s.models);
   const workspaceFiles = useChatStore((s) => s.workspaceFiles);
@@ -126,6 +131,8 @@ export function InputBar({ centered = false }: InputBarProps) {
   const updatePermissionLevel = useChatStore((s) => s.updatePermissionLevel);
   const setAgentMode = useChatStore((s) => s.setAgentMode);
   const setWebSearchEnabled = useChatStore((s) => s.setWebSearchEnabled);
+  const setOfflineMode = useChatStore((s) => s.setOfflineMode);
+  const showToast = useChatStore((s) => s.showToast);
   const setRouterConfig = useChatStore((s) => s.setRouterConfig);
   const routerCfg = config?.router ?? DEFAULT_AUTO_ROUTER_CONFIG;
   const refreshWorkspaceFiles = useChatStore((s) => s.refreshWorkspaceFiles);
@@ -202,7 +209,30 @@ export function InputBar({ centered = false }: InputBarProps) {
       ),
       run: async () => {
         if (!config) return;
+        if (config.offlineMode) {
+          setSlashFeedback(
+            tr(
+              lang,
+              "完全オフラインロック有効中は Web 検索を有効化できません",
+              "Disable Offline Mode first to enable Web Search",
+            ),
+          );
+          setTimeout(() => setSlashFeedback(null), 2500);
+          return;
+        }
         await setWebSearchEnabled(!config.webSearchEnabled);
+      },
+    },
+    {
+      cmd: "/offline",
+      desc: tr(
+        lang,
+        `完全オフラインロック (Airplane Mode) を ${config?.offlineMode ? "OFF" : "ON"} に切替`,
+        `Turn Offline Mode (Airplane Mode) ${config?.offlineMode ? "OFF" : "ON"}`,
+      ),
+      run: async () => {
+        if (!config) return;
+        await setOfflineMode(!config.offlineMode);
       },
     },
     {
@@ -626,6 +656,16 @@ export function InputBar({ centered = false }: InputBarProps) {
             nextImageSizes.push(file.size);
             currentCount += 1;
             currentTotalBytes += file.size;
+            if (serverSupportsVision === false) {
+              showToast(
+                tr(
+                  lang,
+                  "接続中サーバーで Vision (mmproj) が未ロードのため、画像を認識できない場合があります",
+                  "Connected server reports Vision (mmproj) disabled; image input may be ignored",
+                ),
+                "info",
+              );
+            }
           } catch {
             setAttachError(
               tr(
@@ -662,6 +702,44 @@ export function InputBar({ centered = false }: InputBarProps) {
                 lang,
                 `動画「${file.name}」の処理に失敗しました`,
                 `Failed to process video "${file.name}"`,
+              ),
+            );
+          }
+          continue;
+        }
+
+        if (isExtractableDocumentFile(file)) {
+          if (file.size > MAX_EXTRACTABLE_DOC_BYTES) {
+            setAttachError(
+              tr(
+                lang,
+                `ドキュメント「${file.name}」は直接抽出上限 (8 MB) を超えています（大容量文書は右パネルの RAG へ登録してください）`,
+                `Document "${file.name}" exceeds the 8 MB inline extraction limit (index large docs in RAG panel)`,
+              ),
+            );
+            continue;
+          }
+          try {
+            const b64 = await readFileAsBase64(file);
+            const extracted = await tauriApi.extractAttachmentDocumentText(
+              file.name,
+              b64,
+            );
+            nextFiles.push({
+              id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name,
+              size: file.size,
+              kind: "text",
+              content: extracted,
+            });
+            currentCount += 1;
+            currentTotalBytes += file.size;
+          } catch (extractErr) {
+            setAttachError(
+              tr(
+                lang,
+                `「${file.name}」のテキスト抽出に失敗しました: ${extractErr instanceof Error ? extractErr.message : String(extractErr)}`,
+                `Failed extracting text from "${file.name}": ${extractErr instanceof Error ? extractErr.message : String(extractErr)}`,
               ),
             );
           }
@@ -1255,7 +1333,23 @@ export function InputBar({ centered = false }: InputBarProps) {
                       RAG
                     </button>
                   )}
-                  {config.webSearchEnabled && (
+                  {config.offlineMode && (
+                    <button
+                      type="button"
+                      onClick={() => void setOfflineMode(false)}
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] text-amber-400 transition-colors duration-100 hover:opacity-80"
+                      style={{ backgroundColor: "var(--nav-active-bg)" }}
+                      title={tr(
+                        lang,
+                        "完全オフラインロック有効中（ローカル以外への全通信を遮断・クリックで OFF）",
+                        "Offline Mode active (all non-local network calls blocked · click to disable)",
+                      )}
+                    >
+                      <Plane className="h-3 w-3" />
+                      {tr(lang, "オフライン", "Offline")}
+                    </button>
+                  )}
+                  {config.webSearchEnabled && !config.offlineMode && (
                     <button
                       type="button"
                       onClick={() => void setWebSearchEnabled(false)}

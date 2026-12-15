@@ -7,7 +7,10 @@ mod sse;
 mod tests;
 
 pub use compare::stream_compare_slot;
-pub use discovery::{discover_local_servers, fetch_models, probe_server_props_ctx, test_connection};
+pub use discovery::{
+    discover_local_servers, fetch_models, probe_server_props, probe_server_props_ctx,
+    test_connection, ServerPropsInfo,
+};
 pub use filters::{
     strip_raw_tool_call_tags, strip_think_blocks_for_history, ProgressTracker,
     MIN_PROGRESS_REASONING_CHARS,
@@ -194,6 +197,9 @@ where
     let mut prompt_tokens: Option<u32> = None;
     let mut completion_tokens: Option<u32> = None;
     let mut server_tps: Option<f64> = None;
+    let mut cached_tokens: Option<u32> = None;
+    let mut thinking_started_at: Option<Instant> = None;
+    let mut thinking_ended_at: Option<Instant> = None;
 
     let emit_plan = |tracker: &ProgressTracker| {
         if let Some(progress) = tracker.snapshot() {
@@ -306,8 +312,14 @@ where
         .map(str::trim)
         .filter(|g| !g.is_empty());
 
-    // GBNF grammar 明示時は llama-server の grammar+tools 競合 (HTTP 400) を防ぐため tools を付与しない
-    let tools_schema = if agent_mode && grammar.is_none() {
+    let has_json_schema = params
+        .response_format_json_schema
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+
+    // GBNF grammar / JSON Schema 明示時は llama-server の grammar+tools 競合 (HTTP 400) を防ぐため tools を付与しない
+    let tools_schema = if agent_mode && grammar.is_none() && !has_json_schema {
         build_openai_tool_schemas(
             !workspace_dir.trim().is_empty(),
             permission_level,
@@ -459,8 +471,22 @@ where
         loop {
             tokio::select! {
                 _ = &mut abort_rx => {
+                    let thinking_ms = thinking_started_at.map(|s| {
+                        thinking_ended_at
+                            .unwrap_or_else(Instant::now)
+                            .saturating_duration_since(s)
+                            .as_millis() as u64
+                    });
                     let metrics = if !content_acc.is_empty() || !reasoning_acc.is_empty() {
-                        Some(build_metrics(started_at, ttft_ms, prompt_tokens, completion_tokens, server_tps))
+                        Some(build_metrics(
+                            started_at,
+                            ttft_ms,
+                            prompt_tokens,
+                            completion_tokens,
+                            server_tps,
+                            thinking_ms,
+                            cached_tokens,
+                        ))
                     } else {
                         None
                     };
@@ -486,6 +512,9 @@ where
                                         if ttft_ms.is_none() {
                                             ttft_ms = Some(started_at.elapsed().as_millis() as u64);
                                         }
+                                        if thinking_started_at.is_some() && thinking_ended_at.is_none() {
+                                            thinking_ended_at = Some(Instant::now());
+                                        }
                                         let visible = tool_tag_filter.push(&text);
                                         if !visible.is_empty() {
                                             if !step_answer_notified {
@@ -507,6 +536,9 @@ where
                                         if ttft_ms.is_none() {
                                             ttft_ms = Some(started_at.elapsed().as_millis() as u64);
                                         }
+                                        if thinking_started_at.is_none() {
+                                            thinking_started_at = Some(Instant::now());
+                                        }
                                         reasoning_acc.push_str(&text);
                                         // 本格推論（300文字以上）のみ進捗カードへ推論フェーズを表示（単純 1 問 1 答の短思考では出さない）
                                         if !step_reasoning_notified
@@ -527,6 +559,9 @@ where
                                         });
                                     }
                                     SseDelta::ToolCallChunk { index, id, name, arguments_delta } => {
+                                        if thinking_started_at.is_some() && thinking_ended_at.is_none() {
+                                            thinking_ended_at = Some(Instant::now());
+                                        }
                                         if pending_tools.len() < 16 || pending_tools.contains_key(&index) {
                                             let entry = pending_tools.entry(index).or_insert_with(|| {
                                                 (format!("call_{}", index), String::new(), String::new())
@@ -543,10 +578,11 @@ where
                                     SseDelta::FinishReason(reason) => {
                                         finish_reason = Some(reason);
                                     }
-                                    SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps } => {
+                                    SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps, cached_tokens: cached } => {
                                         if pt.is_some() { prompt_tokens = pt; }
                                         if ct.is_some() { completion_tokens = ct; }
                                         if tps.is_some() { server_tps = tps; }
+                                        if cached.is_some() { cached_tokens = cached; }
                                     }
                                     SseDelta::Done => {
                                         received_done = true;
@@ -579,6 +615,9 @@ where
                                         if ttft_ms.is_none() {
                                             ttft_ms = Some(started_at.elapsed().as_millis() as u64);
                                         }
+                                        if thinking_started_at.is_some() && thinking_ended_at.is_none() {
+                                            thinking_ended_at = Some(Instant::now());
+                                        }
                                         let visible = tool_tag_filter.push(&text);
                                         if !visible.is_empty() {
                                             step_content.push_str(&visible);
@@ -594,6 +633,9 @@ where
                                         if ttft_ms.is_none() {
                                             ttft_ms = Some(started_at.elapsed().as_millis() as u64);
                                         }
+                                        if thinking_started_at.is_none() {
+                                            thinking_started_at = Some(Instant::now());
+                                        }
                                         reasoning_acc.push_str(&text);
                                         emit_event(StreamEvent::Reasoning {
                                             session_id: session_id.to_string(),
@@ -602,6 +644,9 @@ where
                                         });
                                     }
                                     SseDelta::ToolCallChunk { index, id, name, arguments_delta } => {
+                                        if thinking_started_at.is_some() && thinking_ended_at.is_none() {
+                                            thinking_ended_at = Some(Instant::now());
+                                        }
                                         if pending_tools.len() < 16 || pending_tools.contains_key(&index) {
                                             let entry = pending_tools.entry(index).or_insert_with(|| {
                                                 (format!("call_{}", index), String::new(), String::new())
@@ -618,10 +663,11 @@ where
                                     SseDelta::FinishReason(reason) => {
                                         finish_reason = Some(reason);
                                     }
-                                    SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps } => {
+                                    SseDelta::Usage { prompt_tokens: pt, completion_tokens: ct, tokens_per_second: tps, cached_tokens: cached } => {
                                         if pt.is_some() { prompt_tokens = pt; }
                                         if ct.is_some() { completion_tokens = ct; }
                                         if tps.is_some() { server_tps = tps; }
+                                        if cached.is_some() { cached_tokens = cached; }
                                     }
                                     SseDelta::Done => {
                                         received_done = true;
@@ -945,12 +991,21 @@ where
     tracker.finalize_with_outcome(all_tools_failed);
     emit_plan(&tracker);
 
+    let thinking_ms = thinking_started_at.map(|s| {
+        thinking_ended_at
+            .unwrap_or_else(Instant::now)
+            .saturating_duration_since(s)
+            .as_millis() as u64
+    });
+
     let metrics = Some(build_metrics(
         started_at,
         ttft_ms,
         prompt_tokens,
         completion_tokens,
         server_tps,
+        thinking_ms,
+        cached_tokens,
     ));
 
     StreamOutcome {

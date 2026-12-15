@@ -65,6 +65,8 @@ interface ChatStore {
   connectionStatus: ConnectionStatus;
   lastLatencyMs: number | null;
   serverCtxSize: number | null;
+  serverSupportsVision: boolean | null;
+  serverIsSleeping: boolean | null;
 
   sessions: SessionSummary[];
   archivedSessions: SessionSummary[];
@@ -153,6 +155,7 @@ interface ChatStore {
   setWorkspaceDir: (dir: string) => Promise<void>;
   setAgentMode: (enabled: boolean) => Promise<void>;
   setWebSearchEnabled: (enabled: boolean) => Promise<void>;
+  setOfflineMode: (enabled: boolean) => Promise<void>;
   setRouterConfig: (router: AutoRouterConfig) => Promise<void>;
   testRouterConnection: (
     router?: AutoRouterConfig,
@@ -242,6 +245,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   connectionStatus: "idle",
   lastLatencyMs: null,
   serverCtxSize: null,
+  serverSupportsVision: null,
+  serverIsSleeping: null,
 
   sessions: [],
   archivedSessions: [],
@@ -519,6 +524,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           connectionStatus: "connected",
           lastLatencyMs: result.latencyMs,
           serverCtxSize: result.serverCtxSize ?? null,
+          serverSupportsVision: result.supportsVision ?? null,
+          serverIsSleeping: result.isSleeping ?? null,
           modelsError: null,
         });
 
@@ -535,6 +542,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           connectionStatus: "error",
           lastLatencyMs: result.latencyMs,
           serverCtxSize: null,
+          serverSupportsVision: null,
+          serverIsSleeping: null,
           modelsError: result.error ?? "Failed to connect",
         });
         // 未接続時は標準ポート (8080/1234/11434) の稼働サーバーをバックグラウンド検出して 1 クリック接続候補を提示
@@ -565,6 +574,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         serverCtxSize: isActiveOrigin
           ? (result.serverCtxSize ?? null)
           : state.serverCtxSize,
+        serverSupportsVision: isActiveOrigin
+          ? (result.supportsVision ?? null)
+          : state.serverSupportsVision,
+        serverIsSleeping: isActiveOrigin
+          ? (result.isSleeping ?? null)
+          : state.serverIsSleeping,
         modelsError: null,
       }));
     }
@@ -960,6 +975,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   setWebSearchEnabled: async (enabled: boolean) => {
     try {
       const config = await tauriApi.setWebSearchEnabled(enabled);
+      set({ config, lastError: null });
+    } catch (err) {
+      set({ lastError: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  setOfflineMode: async (enabled: boolean) => {
+    try {
+      const config = await tauriApi.setOfflineMode(enabled);
       set({ config, lastError: null });
     } catch (err) {
       set({ lastError: err instanceof Error ? err.message : String(err) });

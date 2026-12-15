@@ -17,6 +17,7 @@ pub enum SseDelta {
         prompt_tokens: Option<u32>,
         completion_tokens: Option<u32>,
         tokens_per_second: Option<f64>,
+        cached_tokens: Option<u32>,
     },
     Done,
 }
@@ -125,13 +126,26 @@ impl SseLineParser {
                 .or_else(|| stats.and_then(|s| s.get("tokens_per_second")))
                 .and_then(|v| v.as_f64())
                 .filter(|v| v.is_finite() && *v > 0.0);
+            let cached_tokens = timings
+                .and_then(|t| t.get("cache_n"))
+                .or_else(|| {
+                    usage
+                        .and_then(|u| u.get("prompt_tokens_details"))
+                        .and_then(|d| d.get("cached_tokens"))
+                })
+                .and_then(|v| v.as_u64())
+                .map(|n| n as u32);
 
-            if prompt_tokens.is_some() || completion_tokens.is_some() || tokens_per_second.is_some()
+            if prompt_tokens.is_some()
+                || completion_tokens.is_some()
+                || tokens_per_second.is_some()
+                || cached_tokens.is_some()
             {
                 out.push(SseDelta::Usage {
                     prompt_tokens,
                     completion_tokens,
                     tokens_per_second,
+                    cached_tokens,
                 });
             }
         }
@@ -241,6 +255,8 @@ pub(super) fn build_metrics(
     prompt_tokens: Option<u32>,
     completion_tokens: Option<u32>,
     server_tps: Option<f64>,
+    thinking_ms: Option<u64>,
+    cached_tokens: Option<u32>,
 ) -> MessageMetrics {
     let duration_ms = started_at.elapsed().as_millis() as u64;
     let tokens_per_second = server_tps.or_else(|| {
@@ -260,5 +276,7 @@ pub(super) fn build_metrics(
         prompt_tokens,
         completion_tokens,
         tokens_per_second,
+        thinking_ms,
+        cached_tokens,
     }
 }

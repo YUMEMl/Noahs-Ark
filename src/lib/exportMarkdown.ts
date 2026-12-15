@@ -64,6 +64,18 @@ export function formatMetrics(metrics: MessageMetrics | null | undefined): strin
   if (metrics.completionTokens !== null) {
     parts.push(`${metrics.completionTokens} tok`);
   }
+  if (
+    typeof metrics.cachedTokens === "number" &&
+    metrics.cachedTokens > 0 &&
+    typeof metrics.promptTokens === "number" &&
+    metrics.promptTokens > 0
+  ) {
+    const pct = Math.min(
+      100,
+      Math.round((metrics.cachedTokens / metrics.promptTokens) * 100),
+    );
+    parts.push(`KV ${pct}%`);
+  }
   parts.push(`${(metrics.durationMs / 1000).toFixed(1)}s`);
   return parts.join(" · ");
 }

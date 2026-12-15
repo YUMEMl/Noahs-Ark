@@ -82,6 +82,12 @@ pub struct MessageMetrics {
     pub prompt_tokens: Option<u32>,
     pub completion_tokens: Option<u32>,
     pub tokens_per_second: Option<f64>,
+    /// 思考プロセス経過時間 (ms)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_ms: Option<u64>,
+    /// プロンプト KV キャッシュ再利用トークン数 (`timings.cache_n` / `cached_tokens`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u32>,
 }
 
 /// RAG 検索で引用されたチャンク情報
@@ -347,6 +353,12 @@ pub struct ConnectionCheckResult {
     /// llama-server `/props` 等から自動取得した実効コンテキスト長 (`n_ctx`)
     #[serde(default)]
     pub server_ctx_size: Option<u32>,
+    /// `/props` `modalities.vision` または Ollama `/api/show` から取得した画像入力対応有無
+    #[serde(default)]
+    pub supports_vision: Option<bool>,
+    /// `llama-server --sleep-idle-seconds` による VRAM スリープ状態 (`is_sleeping`)
+    #[serde(default)]
+    pub is_sleeping: Option<bool>,
 }
 
 /// 標準ローカル推論サーバー自動検出結果
@@ -359,6 +371,10 @@ pub struct DiscoveredServer {
     pub models: Vec<String>,
     #[serde(default)]
     pub server_ctx_size: Option<u32>,
+    #[serde(default)]
+    pub supports_vision: Option<bool>,
+    #[serde(default)]
+    pub is_sleeping: Option<bool>,
 }
 
 /// SQLite データベース統計情報

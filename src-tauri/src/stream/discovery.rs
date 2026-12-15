@@ -40,13 +40,21 @@ pub async fn fetch_models(
     Ok(models)
 }
 
-/// `llama-server` 等の `/props` エンドポイントから実効 `n_ctx` を安全にプローブする
-/// （非対応の LM Studio / OpenAI 互換 API では無音で `None` を返す）
-pub async fn probe_server_props_ctx(
+/// `/props` (llama-server) や `/api/show` (Ollama) から抽出したサーバー・モデル能力メタデータ
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServerPropsInfo {
+    pub n_ctx: Option<u32>,
+    pub supports_vision: Option<bool>,
+    pub is_sleeping: Option<bool>,
+}
+
+/// `llama-server` 等の `/props` エンドポイントから `n_ctx`・`modalities.vision`・`is_sleeping` を安全にプローブする
+/// （非対応サーバーでは無音でデフォルト値を返す。`/props` は `llama-server --sleep-idle-seconds` を起床させない）
+pub async fn probe_server_props(
     client: &reqwest::Client,
     api_url: &str,
     api_key: &str,
-) -> Option<u32> {
+) -> ServerPropsInfo {
     let url = format!("{}/props", crate::config::strip_trailing_v1(api_url));
     let mut req = client
         .get(&url)
@@ -54,21 +62,71 @@ pub async fn probe_server_props_ctx(
     if !api_key.trim().is_empty() {
         req = req.bearer_auth(api_key.trim());
     }
-    let resp = req.send().await.ok()?;
+    let Ok(resp) = req.send().await else {
+        return ServerPropsInfo::default();
+    };
     if !resp.status().is_success() {
-        return None;
+        return ServerPropsInfo::default();
     }
-    let json = resp.json::<serde_json::Value>().await.ok()?;
+    let Ok(json) = resp.json::<serde_json::Value>().await else {
+        return ServerPropsInfo::default();
+    };
+
     let n_ctx = json
         .get("default_generation_settings")
         .and_then(|s| s.get("n_ctx"))
         .or_else(|| json.get("n_ctx"))
-        .and_then(|v| v.as_u64())?;
-    if (256..=2_097_152).contains(&n_ctx) {
-        Some(n_ctx as u32)
-    } else {
-        None
+        .and_then(|v| v.as_u64())
+        .filter(|n| (256..=2_097_152).contains(n))
+        .map(|n| n as u32);
+
+    let supports_vision = json
+        .get("modalities")
+        .and_then(|m| m.get("vision"))
+        .and_then(|v| v.as_bool());
+
+    let is_sleeping = json.get("is_sleeping").and_then(|v| v.as_bool());
+
+    ServerPropsInfo {
+        n_ctx,
+        supports_vision,
+        is_sleeping,
     }
+}
+
+/// Ollama (`/api/show`) 接続時に先頭モデルの `capabilities` から Vision 対応有無を補助取得する
+async fn probe_ollama_vision_capability(
+    client: &reqwest::Client,
+    api_url: &str,
+    model: &str,
+) -> Option<bool> {
+    if model.trim().is_empty() || !crate::config::is_local_llm_endpoint(api_url) {
+        return None;
+    }
+    let url = format!("{}/api/show", crate::config::strip_trailing_v1(api_url));
+    let resp = client
+        .post(&url)
+        .timeout(std::time::Duration::from_millis(800))
+        .json(&serde_json::json!({ "model": model }))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json = resp.json::<serde_json::Value>().await.ok()?;
+    let caps = json.get("capabilities")?.as_array()?;
+    Some(caps.iter().any(|c| c.as_str() == Some("vision")))
+}
+
+/// `llama-server` 等の `/props` エンドポイントから実効 `n_ctx` を安全にプローブする
+/// （非対応の LM Studio / OpenAI 互換 API では無音で `None` を返す）
+pub async fn probe_server_props_ctx(
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+) -> Option<u32> {
+    probe_server_props(client, api_url, api_key).await.n_ctx
 }
 
 pub async fn test_connection(
@@ -80,14 +138,24 @@ pub async fn test_connection(
     match fetch_models(client, api_url, api_key).await {
         Ok(models) => {
             let latency_ms = start.elapsed().as_millis() as u64;
-            let server_ctx_size = probe_server_props_ctx(client, api_url, api_key).await;
+            let mut props = probe_server_props(client, api_url, api_key).await;
+            if props.supports_vision.is_none() {
+                if let Some(first_model) = models.first() {
+                    if api_url.contains(":11434") {
+                        props.supports_vision =
+                            probe_ollama_vision_capability(client, api_url, first_model).await;
+                    }
+                }
+            }
             ConnectionCheckResult {
                 ok: true,
                 latency_ms,
                 model_count: models.len(),
                 models,
                 error: None,
-                server_ctx_size,
+                server_ctx_size: props.n_ctx,
+                supports_vision: props.supports_vision,
+                is_sleeping: props.is_sleeping,
             }
         }
         Err(err) => ConnectionCheckResult {
@@ -97,6 +165,8 @@ pub async fn test_connection(
             models: Vec::new(),
             error: Some(err),
             server_ctx_size: None,
+            supports_vision: None,
+            is_sleeping: None,
         },
     }
 }
@@ -136,14 +206,22 @@ pub async fn discover_local_servers(client: &reqwest::Client) -> Vec<DiscoveredS
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let server_ctx_size = probe_server_props_ctx(client, url, "").await;
+        let mut props = probe_server_props(client, url, "").await;
+        if props.supports_vision.is_none() && url.contains(":11434") {
+            if let Some(first_model) = models.first() {
+                props.supports_vision =
+                    probe_ollama_vision_capability(client, url, first_model).await;
+            }
+        }
 
         Some(DiscoveredServer {
             label: label.to_string(),
             api_url: url.to_string(),
             latency_ms,
             models,
-            server_ctx_size,
+            server_ctx_size: props.n_ctx,
+            supports_vision: props.supports_vision,
+            is_sleeping: props.is_sleeping,
         })
     };
 

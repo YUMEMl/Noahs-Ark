@@ -1309,6 +1309,7 @@ fn v210_extended_model_params_presets_and_ui_preferences() {
         stop: vec!["<|im_end|>".to_string(), "### User:".to_string()],
         reasoning_effort: Some("high".to_string()),
         grammar: None,
+        response_format_json_schema: None,
     };
     assert!(fine.validate().is_ok());
 

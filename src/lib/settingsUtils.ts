@@ -226,6 +226,30 @@ export function buildClaudeCodeBridgeSnippets(opts: {
   return { baseUrl, model, powershell, bash };
 }
 
+export interface ExternalToolLaunchSnippets {
+  claudeCli: string;
+  opencodeCli: string;
+  codexCli: string;
+  clineCli: string;
+}
+
+export function buildExternalToolLaunchSnippets(opts: {
+  serverUrl?: string | null;
+  host?: string | null;
+  port?: number | null;
+  model?: string | null;
+}): ExternalToolLaunchSnippets {
+  const baseUrl = normalizeBridgeBaseUrl(opts.serverUrl, opts.host, opts.port);
+  const model = stripControlChars(opts.model ?? "") || "noahs-ark-9b";
+  const safeModel = model.replace(/[^A-Za-z0-9._:/-]/g, "");
+  return {
+    claudeCli: `noahs-ark-cli launch claude --url ${baseUrl} --model ${safeModel || "noahs-ark-9b"}`,
+    opencodeCli: `noahs-ark-cli launch opencode --url ${baseUrl} --model ${safeModel || "noahs-ark-9b"}`,
+    codexCli: `noahs-ark-cli launch codex --url ${baseUrl} --model ${safeModel || "noahs-ark-9b"}`,
+    clineCli: `noahs-ark-cli launch cline --url ${baseUrl} --model ${safeModel || "noahs-ark-9b"}`,
+  };
+}
+
 export function shouldAutoCompactBeforeSend(params: {
   autoCompactEnabled: boolean | undefined;
   compacting: boolean;

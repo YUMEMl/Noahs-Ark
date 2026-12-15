@@ -196,4 +196,19 @@ describe("exportMarkdown and session helpers", () => {
     expect(assistant?.toolCalls).toHaveLength(1);
     expect(assistant?.metrics?.tokensPerSecond).toBe(51.2);
   });
+
+  test("formatMetrics appends KV cache hit percentage when cachedTokens is reported", () => {
+    const out = formatMetrics({
+      ttftMs: 180,
+      durationMs: 1200,
+      promptTokens: 1000,
+      completionTokens: 50,
+      tokensPerSecond: 54.0,
+      thinkingMs: 650,
+      cachedTokens: 920,
+    });
+    expect(out).toContain("54.0 tok/s");
+    expect(out).toContain("KV 92%");
+    expect(out).toContain("1.2s");
+  });
 });

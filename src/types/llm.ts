@@ -26,6 +26,7 @@ export interface ModelParams {
   stop?: string[];
   reasoningEffort?: ReasoningEffort | null;
   grammar: string | null;
+  responseFormatJsonSchema?: string | null;
 }
 
 export interface ParamPreset {
@@ -142,6 +143,7 @@ export interface ServerLaunchConfig {
   modelsDir?: string;
   modelsMax?: number;
   modelsPresetPath?: string;
+  sleepIdleSeconds?: number;
 }
 
 export type ServerPhase = "stopped" | "starting" | "ready" | "error";
@@ -366,6 +368,7 @@ export interface AppConfig {
   autoReviewExtraReadonlyPrefixes?: string[];
   vramProtection?: VramProtectionLevel;
   mcpServers?: McpServerConfig[];
+  offlineMode?: boolean;
 }
 
 export interface MessageMetrics {
@@ -374,6 +377,8 @@ export interface MessageMetrics {
   promptTokens: number | null;
   completionTokens: number | null;
   tokensPerSecond: number | null;
+  thinkingMs?: number | null;
+  cachedTokens?: number | null;
 }
 
 export type MessageRole = "system" | "user" | "assistant";
@@ -490,6 +495,8 @@ export interface ConnectionCheckResult {
   models: string[];
   error: string | null;
   serverCtxSize?: number | null;
+  supportsVision?: boolean | null;
+  isSleeping?: boolean | null;
 }
 
 export interface DiscoveredServer {
@@ -498,6 +505,8 @@ export interface DiscoveredServer {
   latencyMs: number;
   models: string[];
   serverCtxSize?: number | null;
+  supportsVision?: boolean | null;
+  isSleeping?: boolean | null;
 }
 
 export interface DbStats {

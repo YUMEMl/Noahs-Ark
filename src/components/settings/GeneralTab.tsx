@@ -14,6 +14,7 @@ import {
 export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
   const config = useChatStore((s) => s.config);
   const updateUiPreferences = useChatStore((s) => s.updateUiPreferences);
+  const setOfflineMode = useChatStore((s) => s.setOfflineMode);
   const ui = config?.ui;
   if (!config || !ui) return null;
 
@@ -183,6 +184,41 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
             lang,
             "システムトレイへ常駐",
             "Minimize to System Tray",
+          )}
+        />
+      </div>
+      <div
+        className="flex items-center justify-between gap-4 px-4 py-3"
+        style={hairline}
+      >
+        <div>
+          <p className="text-xs font-medium">
+            {tr(
+              lang,
+              "完全オフラインロック（Airplane Mode）",
+              "Offline Lock (Airplane Mode)",
+            )}
+          </p>
+          <p
+            className="mt-0.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {tr(
+              lang,
+              "クラウド API・Web 検索・Model Hub 通信を Rust 層で一括遮断し、ローカル実行のみ許可します",
+              "Fail-closed lock in Rust: blocks cloud APIs, Web Search, and Hub downloads to guarantee local-only execution",
+            )}
+          </p>
+        </div>
+        <ToggleSwitch
+          checked={Boolean(config.offlineMode)}
+          onChange={(v) => {
+            void setOfflineMode(v).then(() => onSavedPulse());
+          }}
+          ariaLabel={tr(
+            lang,
+            "完全オフラインロック",
+            "Offline Lock (Airplane Mode)",
           )}
         />
       </div>
