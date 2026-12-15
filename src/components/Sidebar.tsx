@@ -23,9 +23,10 @@ import type { SessionSummary } from "../types/llm";
 
 interface SidebarProps {
   onOpenSettings: () => void;
+  width?: number;
 }
 
-export function Sidebar({ onOpenSettings }: SidebarProps) {
+export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   const sessions = useChatStore((s) => s.sessions);
   const searchQuery = useChatStore((s) => s.searchQuery);
   const searchFilteredByBackend = useChatStore(
@@ -294,8 +295,9 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
 
   return (
     <aside
-      className="app-sidebar flex h-full w-[240px] shrink-0 flex-col"
+      className="app-sidebar flex h-full shrink-0 flex-col"
       style={{
+        width,
         backgroundColor: "var(--bg-sidebar)",
       }}
     >

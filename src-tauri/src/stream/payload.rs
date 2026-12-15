@@ -64,6 +64,12 @@ pub(super) fn apply_model_params_to_payload(
     // llama.cpp / ローカルサーバー固有の拡張サンプラーは、ローカル／LAN 接続時のみ送信
     // （OpenAI / Gemini / Groq 等の厳格なクラウド API で HTTP 400 Unknown parameter を防ぐ）
     if include_local_extensions {
+        if let Some(enabled) = params.enable_thinking {
+            obj.insert(
+                "chat_template_kwargs".to_string(),
+                serde_json::json!({ "enable_thinking": enabled }),
+            );
+        }
         if let Some(v) = params.top_k {
             obj.insert("top_k".to_string(), serde_json::json!(v));
         }

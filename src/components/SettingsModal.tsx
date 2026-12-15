@@ -122,7 +122,7 @@ export function SettingsModal({
       <div className="settings-content min-w-0 flex-1 overflow-y-auto px-6 py-6">
         <div
           key={tab}
-          className="animate-view-in mx-auto max-w-[680px] space-y-6"
+          className="settings-page animate-view-in mx-auto max-w-[760px] space-y-7"
         >
           {tab === "general" && <GeneralTab onSavedPulse={onSavedPulse} />}
           {tab === "keybindings" && (

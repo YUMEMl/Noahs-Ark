@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Brain,
+  Activity,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -809,6 +810,20 @@ export function MessageBubble({
         </div>
       )}
 
+      {(message.taskProgress || toolCalls.length > 0 || ragSources.length > 0 || parsed.reasoning) && (
+        <section className="assistant-activity-card" aria-label={tr(lang, "アクティビティ", "Activity")}>
+          <div className="assistant-activity-heading">
+            <span className="flex items-center gap-2">
+              <Activity className="h-3.5 w-3.5" />
+              {tr(lang, "アクティビティ", "Activity")}
+            </span>
+            <span className="assistant-activity-state">
+              {isStreaming
+                ? tr(lang, "実行中", "In progress")
+                : tr(lang, "完了", "Complete")}
+            </span>
+          </div>
+
       {message.taskProgress && (
         <TaskProgressCard
           progress={message.taskProgress}
@@ -1116,6 +1131,8 @@ export function MessageBubble({
             </div>
           </div>
         </div>
+      )}
+        </section>
       )}
 
       <div className="assistant-message-content markdown-body break-words leading-7">

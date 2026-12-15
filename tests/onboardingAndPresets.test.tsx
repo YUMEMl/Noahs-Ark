@@ -1,8 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import React, { type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatView } from "../src/components/ChatView";
 import { ConnectionTab } from "../src/components/settings/ConnectionTab";
+import { DEFAULT_SERVER_CONFIG } from "../src/components/settings/shared";
+import { recommendMainModelId } from "../src/lib/modelRecommendations";
+import { tauriApi } from "../src/lib/tauri";
 import {
   PROVIDER_QUICK_PRESETS,
   shouldShowFirstRunSetup,
@@ -140,6 +143,99 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
         expect(p.apiUrl.startsWith("https://")).toBe(true);
         expect(p.requiresKey).toBe(true);
       }
+    }
+  });
+
+  test("model recommendation chooses the highest-fidelity main model within detected GPU VRAM", () => {
+    const mainModels = [
+      { id: "q8", role: "main", minVramGb: 12 },
+      { id: "q6", role: "main", minVramGb: 10 },
+      { id: "q5", role: "main", minVramGb: 9 },
+      { id: "vision", role: "vision", minVramGb: 1 },
+    ] as Parameters<typeof recommendMainModelId>[0];
+
+    expect(recommendMainModelId(mainModels, 11)).toBe("q6");
+    expect(recommendMainModelId(mainModels, 9.5)).toBe("q5");
+    expect(recommendMainModelId(mainModels, 8)).toBeNull();
+    expect(recommendMainModelId(mainModels)).toBeNull();
+  });
+
+  test("detected local runtime gets an explicit configure-and-start action in JA & EN", () => {
+    seedOfflineEmpty("ja");
+    useChatStore.setState({
+      threeTierPreset: {
+        ...DEFAULT_SERVER_CONFIG,
+        binaryPath: "C:/llama/llama-server.exe",
+        modelPath: "C:/models/noahs-ark-9b.gguf",
+        modelAlias: "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4",
+      },
+    });
+    const ja = renderStatic(<ChatView />);
+    expect(ja).toContain("検出した 35B モデルを設定して起動");
+    expect(ja).toContain("このPCで llama-server と");
+    expect(ja).toContain("有効");
+    expect(ja).toContain("3B");
+    expect(ja).toContain("総重み 35B 分が必要です");
+
+    seedOfflineEmpty("en");
+    useChatStore.setState({
+      threeTierPreset: {
+        ...DEFAULT_SERVER_CONFIG,
+        binaryPath: "C:/llama/llama-server.exe",
+        modelPath: "C:/models/noahs-ark-9b.gguf",
+        modelAlias: "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4",
+      },
+    });
+    const en = renderStatic(<ChatView />);
+    expect(en).toContain("Configure and start detected 35B model");
+    expect(en).toContain("Found llama-server and “Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4”");
+    expect(en).toContain("active per token");
+    expect(en).toContain("hold all 35B of weights");
+  });
+
+  test("starting a detected setup synchronizes the selected model alias", async () => {
+    seedOfflineEmpty("ja");
+    const detected = {
+      ...DEFAULT_SERVER_CONFIG,
+      binaryPath: "C:/llama/llama-server.exe",
+      modelPath: "C:/models/model.gguf",
+      modelAlias: "detected-35b-model",
+      port: 1235,
+    };
+    useChatStore.setState({ threeTierPreset: detected });
+    const config = useChatStore.getState().config!;
+    const configured = { ...config, server: detected, apiUrl: "http://127.0.0.1:1235" };
+    const updateServerConfig = spyOn(tauriApi, "updateServerConfig").mockResolvedValue(configured);
+    const setApiUrl = spyOn(tauriApi, "setApiUrl").mockResolvedValue(configured);
+    const checkConnection = spyOn(tauriApi, "checkConnection").mockResolvedValue({
+      ok: false,
+      latencyMs: 0,
+      modelCount: 0,
+      models: [],
+      error: "offline",
+    });
+    const setModel = spyOn(tauriApi, "setModel").mockResolvedValue(undefined);
+    const listSessions = spyOn(tauriApi, "listSessions").mockResolvedValue([]);
+    const startLocalServer = spyOn(tauriApi, "startLocalServer").mockResolvedValue({
+      running: true,
+      pid: 1234,
+      url: "http://127.0.0.1:1235",
+      logs: [],
+      phase: "starting",
+    });
+
+    try {
+      await useChatStore.getState().applyThreeTierPresetAndStart();
+      expect(setModel).toHaveBeenCalledWith("detected-35b-model");
+      expect(useChatStore.getState().currentSession?.model).toBe("detected-35b-model");
+      expect(useChatStore.getState().config?.defaultModel).toBe("detected-35b-model");
+    } finally {
+      updateServerConfig.mockRestore();
+      setApiUrl.mockRestore();
+      checkConnection.mockRestore();
+      setModel.mockRestore();
+      listSessions.mockRestore();
+      startLocalServer.mockRestore();
     }
   });
 

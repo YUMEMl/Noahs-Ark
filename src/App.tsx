@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   Eraser,
+  MoreHorizontal,
   Minus,
   PanelLeft,
   PanelRight,
@@ -70,6 +71,100 @@ import { tauriApi } from "./lib/tauri";
 import { useChatStore } from "./store/chatStore";
 import { DEFAULT_SHORTCUTS } from "./types/llm";
 
+const SIDEBAR_WIDTH_KEY = "noahs-ark.sidebar-width";
+const INSPECTOR_WIDTH_KEY = "noahs-ark.inspector-width";
+const SIDEBAR_WIDTH_DEFAULT = 240;
+const INSPECTOR_WIDTH_DEFAULT = 288;
+const SIDEBAR_WIDTH_MIN = 200;
+const SIDEBAR_WIDTH_MAX = 420;
+const INSPECTOR_WIDTH_MIN = 220;
+const INSPECTOR_WIDTH_MAX = 480;
+const PANEL_COLLAPSE_MS = 220;
+
+function clampPanelWidth(value: number, min: number, max: number): number {
+  return Math.round(Math.min(Math.max(value, min), Math.max(min, max)));
+}
+
+function readPanelWidth(key: string, fallback: number, min: number, max: number) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const saved = Number(window.localStorage.getItem(key));
+    return Number.isFinite(saved) && saved > 0
+      ? clampPanelWidth(saved, min, max)
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+interface ResizeHandleProps {
+  side: "left" | "right";
+  value: number;
+  min: number;
+  max: number;
+  lang: "ja" | "en";
+  onResize: (clientX: number) => void;
+  onNudge: (delta: number) => void;
+  onReset: () => void;
+}
+
+function ResizeHandle({
+  side,
+  value,
+  min,
+  max,
+  lang,
+  onResize,
+  onNudge,
+  onReset,
+}: ResizeHandleProps) {
+  return (
+    <div
+      className={`panel-resize-handle panel-resize-handle-${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-valuenow={value}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-label={tr(
+        lang,
+        side === "left" ? "左サイドバーの幅" : "右サイドバーの幅",
+        side === "left" ? "Left sidebar width" : "Right sidebar width",
+      )}
+      tabIndex={0}
+      title={tr(lang, "ドラッグして幅を調整・ダブルクリックで初期化", "Drag to resize · double-click to reset")}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          onResize(event.clientX);
+        }
+      }}
+      onPointerUp={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          const direction = event.key === "ArrowRight" ? 1 : -1;
+          onNudge(side === "left" ? direction * 12 : direction * -12);
+        }
+        if (event.key === "Home") {
+          onNudge(min - value);
+        }
+        if (event.key === "End") {
+          onNudge(max - value);
+        }
+      }}
+      onDoubleClick={onReset}
+    />
+  );
+}
+
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsHistory, setSettingsHistory] = useState<
@@ -80,6 +175,28 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickAskOpen, setQuickAskOpen] = useState(false);
   const [exported, setExported] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    readPanelWidth(
+      SIDEBAR_WIDTH_KEY,
+      SIDEBAR_WIDTH_DEFAULT,
+      SIDEBAR_WIDTH_MIN,
+      SIDEBAR_WIDTH_MAX,
+    ),
+  );
+  const [inspectorWidth, setInspectorWidth] = useState(() =>
+    readPanelWidth(
+      INSPECTOR_WIDTH_KEY,
+      INSPECTOR_WIDTH_DEFAULT,
+      INSPECTOR_WIDTH_MIN,
+      INSPECTOR_WIDTH_MAX,
+    ),
+  );
+  const [inspectorMounted, setInspectorMounted] = useState(false);
+  const inspectorCloseTimerRef = useRef<number | null>(null);
+  const headerMoreRef = useRef<HTMLDetailsElement | null>(null);
+  const closeHeaderMore = () => {
+    if (headerMoreRef.current) headerMoreRef.current.open = false;
+  };
 
   const activeSettingsTab =
     settingsHistory.stack[settingsHistory.index] ?? "general";
@@ -111,7 +228,6 @@ export default function App() {
   const streamingMessages = useChatStore((s) => s.streamingMessages);
   const connectionStatus = useChatStore((s) => s.connectionStatus);
   const lastLatencyMs = useChatStore((s) => s.lastLatencyMs);
-  const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
   const lastError = useChatStore((s) => s.lastError);
   const refreshModels = useChatStore((s) => s.refreshModels);
   const refreshGpuTelemetry = useChatStore((s) => s.refreshGpuTelemetry);
@@ -120,7 +236,6 @@ export default function App() {
   const abortCurrentSession = useChatStore((s) => s.abortCurrentSession);
   const toggleSidebar = useChatStore((s) => s.toggleSidebar);
   const toggleRightDrawer = useChatStore((s) => s.toggleRightDrawer);
-  const openRightDrawerTab = useChatStore((s) => s.openRightDrawerTab);
   const compareMode = useChatStore((s) => s.compareMode);
   const setCompareMode = useChatStore((s) => s.setCompareMode);
   const compareResults = useChatStore((s) => s.compareResults);
@@ -141,6 +256,111 @@ export default function App() {
   );
   const isCompareRunning =
     compareResults.left.isStreaming || compareResults.right.isStreaming;
+
+  const resizeSidebarTo = (clientX: number) => {
+    const max = Math.min(
+      SIDEBAR_WIDTH_MAX,
+      window.innerWidth - (rightDrawerOpen ? INSPECTOR_WIDTH_MIN : 0) - 340,
+    );
+    setSidebarWidth(clampPanelWidth(clientX, SIDEBAR_WIDTH_MIN, max));
+  };
+  const resizeInspectorTo = (clientX: number) => {
+    const viewportWidth = window.innerWidth;
+    const available = viewportWidth - (sidebarCollapsed ? 80 : sidebarWidth) - 340;
+    const max =
+      viewportWidth <= 720
+        ? Math.min(INSPECTOR_WIDTH_MAX, viewportWidth * 0.82)
+        : Math.min(INSPECTOR_WIDTH_MAX, available);
+    setInspectorWidth(
+      clampPanelWidth(viewportWidth - clientX, INSPECTOR_WIDTH_MIN, max),
+    );
+  };
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    } catch {
+      // Storage may be unavailable in restricted WebView environments.
+    }
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(INSPECTOR_WIDTH_KEY, String(inspectorWidth));
+    } catch {
+      // Storage may be unavailable in restricted WebView environments.
+    }
+  }, [inspectorWidth]);
+
+  useEffect(() => {
+    const fitWidths = () => {
+      const viewportWidth = window.innerWidth;
+      const inspectorUsesLayout = rightDrawerOpen && viewportWidth > 720;
+      const maxSidebar = Math.max(
+        SIDEBAR_WIDTH_MIN,
+        Math.min(
+          SIDEBAR_WIDTH_MAX,
+          viewportWidth - (inspectorUsesLayout ? INSPECTOR_WIDTH_MIN : 0) - 340,
+        ),
+      );
+      setSidebarWidth((width) => clampPanelWidth(width, SIDEBAR_WIDTH_MIN, maxSidebar));
+      const maxInspector =
+        viewportWidth <= 720
+          ? Math.min(INSPECTOR_WIDTH_MAX, viewportWidth * 0.82)
+          : Math.min(
+              INSPECTOR_WIDTH_MAX,
+              viewportWidth - (sidebarCollapsed ? 80 : sidebarWidth) - 340,
+            );
+      setInspectorWidth((width) =>
+        clampPanelWidth(width, INSPECTOR_WIDTH_MIN, maxInspector),
+      );
+    };
+    fitWidths();
+    window.addEventListener("resize", fitWidths);
+    return () => window.removeEventListener("resize", fitWidths);
+  }, [rightDrawerOpen, sidebarCollapsed, sidebarWidth]);
+
+  useEffect(() => {
+    if (rightDrawerOpen) {
+      if (inspectorCloseTimerRef.current !== null) {
+        window.clearTimeout(inspectorCloseTimerRef.current);
+        inspectorCloseTimerRef.current = null;
+      }
+      setInspectorMounted(true);
+      return;
+    }
+    if (!inspectorMounted) return;
+    inspectorCloseTimerRef.current = window.setTimeout(() => {
+      setInspectorMounted(false);
+      inspectorCloseTimerRef.current = null;
+    }, PANEL_COLLAPSE_MS);
+    return () => {
+      if (inspectorCloseTimerRef.current !== null) {
+        window.clearTimeout(inspectorCloseTimerRef.current);
+        inspectorCloseTimerRef.current = null;
+      }
+    };
+  }, [rightDrawerOpen, inspectorMounted]);
+
+  useEffect(() => {
+    const onMouseDown = (event: MouseEvent) => {
+      const el = headerMoreRef.current;
+      if (el?.open && !el.contains(event.target as Node)) {
+        el.open = false;
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && headerMoreRef.current?.open) {
+        headerMoreRef.current.open = false;
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -419,7 +639,7 @@ export default function App() {
                 onClick={() => handleWindowAction("min")}
                 className={winCtrlCls}
                 title={tr(lang, "最小化", "Minimize")}
-                aria-label="Minimize"
+                aria-label={tr(lang, "最小化", "Minimize")}
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
@@ -428,7 +648,7 @@ export default function App() {
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
                 title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
-                aria-label="Toggle Maximize"
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
               >
                 <Square className="h-3 w-3" />
               </button>
@@ -437,7 +657,7 @@ export default function App() {
                 onClick={() => handleWindowAction("close")}
                 className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
                 title={tr(lang, "閉じる", "Close")}
-                aria-label="Close"
+                aria-label={tr(lang, "閉じる", "Close")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -447,15 +667,12 @@ export default function App() {
           <>
             <div
               data-tauri-drag-region
-              className={`flex h-full shrink-0 items-center gap-1.5 px-3 ${
-                sidebarCollapsed ? "" : "titlebar-app-sidebar w-[240px]"
-              }`}
+              className="titlebar-app-sidebar flex h-full shrink-0 items-center gap-1.5 overflow-hidden px-3"
               style={
-                sidebarCollapsed
-                  ? undefined
-                  : {
-                      backgroundColor: "var(--bg-sidebar)",
-                    }
+                {
+                  width: sidebarCollapsed ? 82 : sidebarWidth,
+                  backgroundColor: sidebarCollapsed ? undefined : "var(--bg-sidebar)",
+                }
               }
             >
               <button
@@ -467,26 +684,36 @@ export default function App() {
                   `サイドバー切替 (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`,
                   `Toggle Sidebar (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`,
                 )}
-                aria-label="Toggle Sidebar"
+                aria-label={tr(
+                  lang,
+                  `サイドバー切替 (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`,
+                  `Toggle Sidebar (Ctrl+${shortcuts.toggleSidebar.toUpperCase()})`,
+                )}
               >
                 <PanelLeft className="h-[18px] w-[18px]" />
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCompareMode(false);
-                  void createSession();
-                }}
-                className={`${ghostIconCls} ${sidebarCollapsed ? "" : "ml-auto"}`}
-                title={tr(
-                  lang,
-                  `新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`,
-                  `New Chat (Ctrl+${shortcuts.newChat.toUpperCase()})`,
-                )}
-                aria-label="New Chat"
-              >
-                <SquarePen className="h-[17px] w-[17px]" />
-              </button>
+              {sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompareMode(false);
+                    void createSession();
+                  }}
+                  className={ghostIconCls}
+                  title={tr(
+                    lang,
+                    `新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`,
+                    `New Chat (Ctrl+${shortcuts.newChat.toUpperCase()})`,
+                  )}
+                  aria-label={tr(
+                    lang,
+                    `新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`,
+                    `New Chat (Ctrl+${shortcuts.newChat.toUpperCase()})`,
+                  )}
+                >
+                  <SquarePen className="h-[17px] w-[17px]" />
+                </button>
+              )}
             </div>
 
             <div
@@ -545,89 +772,64 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex h-full shrink-0 items-center">
-              <div className="flex items-center gap-0.5 pr-1.5">
-                {!compareMode &&
-                  currentSession &&
-                  currentSession.messages.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyMarkdown()}
-                        className={ghostIconCls}
-                        title={tr(
-                          lang,
-                          "Markdown 形式でコピー",
-                          "Copy chat as Markdown",
-                        )}
-                        aria-label="Copy chat as Markdown"
-                      >
-                        {exported ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDownloadJson}
-                        className={ghostIconCls}
-                        title={tr(
-                          lang,
-                          "セッション JSON を保存",
-                          "Export session JSON",
-                        )}
-                        aria-label="Export Session JSON"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void clearCurrentSession()}
-                        className={`${ghostIconCls} hover:!text-rose-400`}
-                        title={tr(
-                          lang,
-                          "メッセージをクリア",
-                          "Clear messages",
-                        )}
-                        aria-label="Clear messages"
-                      >
-                        <Eraser className="h-3.5 w-3.5" />
-                      </button>
-                    </>
-                  )}
-
-                {gpuTelemetry &&
-                  !rightDrawerOpen &&
-                  config?.ui.showStatusBar !== true && (
+              <div className="flex h-full shrink-0 items-center">
+              <div className="header-actions flex items-center gap-1 px-2">
+                <details ref={headerMoreRef} className="header-more-menu">
+                  <summary
+                    className={ghostIconCls}
+                    title={tr(lang, "その他の操作", "More actions")}
+                    aria-label={tr(lang, "その他の操作", "More actions")}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </summary>
+                  <div className="header-more-popover ui-popover">
+                    {!compareMode && currentSession && currentSession.messages.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeHeaderMore();
+                            void handleCopyMarkdown();
+                          }}
+                        >
+                          {exported ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          {tr(lang, "Markdown 形式でコピー", "Copy chat as Markdown")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeHeaderMore();
+                            handleDownloadJson();
+                          }}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {tr(lang, "セッション JSON を保存", "Export session JSON")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeHeaderMore();
+                            void clearCurrentSession();
+                          }}
+                        >
+                          <Eraser className="h-3.5 w-3.5" />
+                          {tr(lang, "メッセージをクリア", "Clear messages")}
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
-                      onClick={() => void openRightDrawerTab("params")}
-                      className={`hidden items-center gap-1 rounded-md px-2 py-1 font-mono text-[10.5px] transition-colors duration-100 md:flex ${
-                        isLight
-                          ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
-                          : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
-                      }`}
-                      title={`${gpuTelemetry.name} · ${gpuTelemetry.temperatureC}°C`}
+                      onClick={() => {
+                        closeHeaderMore();
+                        setPaletteOpen(true);
+                      }}
                     >
-                      VRAM {(gpuTelemetry.vramUsedMb / 1024).toFixed(1)}/
-                      {(gpuTelemetry.vramTotalMb / 1024).toFixed(0)}GB
+                      <Command className="h-3.5 w-3.5" />
+                      {tr(lang, "コマンドパレット", "Command Palette")}
+                      <kbd className="ui-kbd ml-auto">Ctrl+K</kbd>
                     </button>
-                  )}
-
-                <button
-                  type="button"
-                  onClick={() => setPaletteOpen(true)}
-                  className={ghostIconCls}
-                  title={tr(
-                    lang,
-                    "コマンドパレット (Ctrl+K)",
-                    "Command Palette (Ctrl+K)",
-                  )}
-                  aria-label="Command Palette"
-                >
-                  <Command className="h-3.5 w-3.5" />
-                </button>
+                  </div>
+                </details>
 
                 <button
                   type="button"
@@ -644,7 +846,11 @@ export default function App() {
                     "右インスペクター開閉 (Ctrl+.)",
                     "Toggle Inspector Drawer (Ctrl+.)",
                   )}
-                  aria-label="Toggle Inspector Drawer"
+                  aria-label={tr(
+                    lang,
+                    "右インスペクターを切り替え (Ctrl+.)",
+                    "Toggle Inspector Drawer (Ctrl+.)",
+                  )}
                 >
                   <PanelRight className="h-4 w-4" />
                 </button>
@@ -660,7 +866,7 @@ export default function App() {
                 onClick={() => handleWindowAction("min")}
                 className={winCtrlCls}
                 title={tr(lang, "最小化", "Minimize")}
-                aria-label="Minimize"
+                aria-label={tr(lang, "最小化", "Minimize")}
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
@@ -669,7 +875,7 @@ export default function App() {
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
                 title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
-                aria-label="Toggle Maximize"
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
               >
                 <Square className="h-3 w-3" />
               </button>
@@ -678,7 +884,7 @@ export default function App() {
                 onClick={() => handleWindowAction("close")}
                 className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
                 title={tr(lang, "閉じる", "Close")}
-                aria-label="Close"
+                aria-label={tr(lang, "閉じる", "Close")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -701,12 +907,54 @@ export default function App() {
       ) : (
         <>
           <div className="workspace-layout animate-view-in flex min-h-0 flex-1 overflow-hidden select-text">
-            {!sidebarCollapsed && (
-              <Sidebar onOpenSettings={() => openSettingsAt("general")} />
-            )}
+            <div
+              className={`app-sidebar-shell${sidebarCollapsed ? " is-collapsed" : ""}`}
+              style={{
+                width: sidebarCollapsed ? 0 : sidebarWidth,
+                opacity: sidebarCollapsed ? 0 : 1,
+                pointerEvents: sidebarCollapsed ? "none" : undefined,
+              }}
+              aria-hidden={sidebarCollapsed}
+              inert={sidebarCollapsed}
+            >
+              <Sidebar
+                width={sidebarWidth}
+                onOpenSettings={() => openSettingsAt("general")}
+              />
+              {!sidebarCollapsed && (
+                <ResizeHandle
+                  side="left"
+                  value={sidebarWidth}
+                  min={SIDEBAR_WIDTH_MIN}
+                  max={Math.max(
+                    SIDEBAR_WIDTH_MIN,
+                    Math.min(
+                      SIDEBAR_WIDTH_MAX,
+                      (typeof window === "undefined" ? 1280 : window.innerWidth) -
+                        (rightDrawerOpen ? INSPECTOR_WIDTH_MIN : 0) -
+                        340,
+                    ),
+                  )}
+                  lang={lang}
+                  onResize={resizeSidebarTo}
+                  onNudge={(delta) =>
+                    setSidebarWidth((width) =>
+                      clampPanelWidth(
+                        width + delta,
+                        SIDEBAR_WIDTH_MIN,
+                        window.innerWidth -
+                          (rightDrawerOpen ? INSPECTOR_WIDTH_MIN : 0) -
+                          340,
+                      ),
+                    )
+                  }
+                  onReset={() => setSidebarWidth(SIDEBAR_WIDTH_DEFAULT)}
+                />
+              )}
+            </div>
 
             <main className="flex min-w-0 flex-1 flex-col">
-              {lastError && (
+              {lastError && (compareMode || !currentSession?.messages.length) && (
                 <div className="mx-auto mt-2 w-full max-w-[768px] px-4">
                   <div
                     className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
@@ -723,7 +971,7 @@ export default function App() {
                       type="button"
                       onClick={clearError}
                       className="rounded p-0.5 hover:bg-rose-500/20"
-                      aria-label="Dismiss error"
+                      aria-label={tr(lang, "エラーを閉じる", "Dismiss error")}
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -745,11 +993,59 @@ export default function App() {
                 <ArtifactPreview />
               </Suspense>
             )}
-            {rightDrawerOpen && (
-              <Suspense fallback={null}>
-                <RightDrawer />
-              </Suspense>
-            )}
+            <div
+              className={`right-drawer-shell${rightDrawerOpen ? " is-open" : ""}`}
+              style={{
+                width: rightDrawerOpen ? inspectorWidth : 0,
+                opacity: rightDrawerOpen ? 1 : 0,
+                pointerEvents: rightDrawerOpen ? undefined : "none",
+              }}
+              aria-hidden={!rightDrawerOpen}
+              inert={!rightDrawerOpen}
+            >
+              {inspectorMounted && (
+                <Suspense fallback={null}>
+                  <RightDrawer />
+                </Suspense>
+              )}
+              {rightDrawerOpen && (
+                <ResizeHandle
+                  side="right"
+                  value={inspectorWidth}
+                  min={INSPECTOR_WIDTH_MIN}
+                  max={Math.max(
+                    INSPECTOR_WIDTH_MIN,
+                    (typeof window === "undefined" ? 1280 : window.innerWidth) <= 720
+                      ? Math.min(
+                          INSPECTOR_WIDTH_MAX,
+                          (typeof window === "undefined" ? 1280 : window.innerWidth) * 0.82,
+                        )
+                      : Math.min(
+                          INSPECTOR_WIDTH_MAX,
+                          (typeof window === "undefined" ? 1280 : window.innerWidth) -
+                            (sidebarCollapsed ? 80 : sidebarWidth) -
+                            340,
+                        ),
+                  )}
+                  lang={lang}
+                  onResize={resizeInspectorTo}
+                  onNudge={(delta) =>
+                    setInspectorWidth((width) =>
+                      clampPanelWidth(
+                        width + delta,
+                        INSPECTOR_WIDTH_MIN,
+                        window.innerWidth <= 720
+                          ? Math.min(INSPECTOR_WIDTH_MAX, window.innerWidth * 0.82)
+                          : window.innerWidth -
+                              (sidebarCollapsed ? 80 : sidebarWidth) -
+                              340,
+                      ),
+                    )
+                  }
+                  onReset={() => setInspectorWidth(INSPECTOR_WIDTH_DEFAULT)}
+                />
+              )}
+            </div>
           </div>
 
           <StatusBar

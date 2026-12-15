@@ -1310,7 +1310,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                         "Voice input (use Win+H if unsupported)",
                       )
                 }
-                aria-label="Voice input"
+                aria-label={tr(lang, "音声入力", "Voice input")}
               >
                 {listening ? (
                   <MicOff className="h-4 w-4" />
@@ -1326,7 +1326,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-opacity duration-100 hover:opacity-90"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
                   title={tr(lang, "停止 (Esc)", "Stop (Esc)")}
-                  aria-label="Stop generation"
+                  aria-label={tr(lang, "生成を停止", "Stop generation")}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
@@ -1354,7 +1354,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       ? tr(lang, "送信 (Ctrl+Enter)", "Send (Ctrl+Enter)")
                       : tr(lang, "送信 (Enter)", "Send (Enter)")
                   }
-                  aria-label="Send message"
+                  aria-label={tr(lang, "メッセージを送信", "Send message")}
                 >
                   <ArrowUp className="h-4 w-4 stroke-[2.5]" />
                 </button>

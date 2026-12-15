@@ -180,9 +180,22 @@ pub struct TurnOverrideActions {
     pub inject_agent_prompt: bool,
 }
 
-/// UTF-8 文字境界安全に先頭 512 文字へ切詰める
+/// UTF-8 文字境界を保ち、長文は冒頭と末尾を残して512文字以内に縮める。
+/// 末尾に書かれた直接の依頼がルーティング対象から落ちるのを防ぐ。
 pub fn truncate_router_input(input: &str) -> String {
-    input.trim().chars().take(ROUTER_INPUT_MAX_CHARS).collect()
+    let trimmed = input.trim();
+    let char_count = trimmed.chars().count();
+    if char_count <= ROUTER_INPUT_MAX_CHARS {
+        return trimmed.to_string();
+    }
+
+    let marker = "\n…\n";
+    let marker_len = marker.chars().count();
+    let prefix_len = (ROUTER_INPUT_MAX_CHARS - marker_len) / 2;
+    let suffix_len = ROUTER_INPUT_MAX_CHARS - marker_len - prefix_len;
+    let prefix: String = trimmed.chars().take(prefix_len).collect();
+    let suffix: String = trimmed.chars().skip(char_count - suffix_len).collect();
+    format!("{prefix}{marker}{suffix}")
 }
 
 /// `composePromptWithAttachments` が先頭へ付加した `### Attached File:` / `### Attached Video:` ブロックを除去し、
@@ -667,6 +680,20 @@ mod tests {
         let truncated = truncate_router_input(&jp);
         assert_eq!(truncated.chars().count(), ROUTER_INPUT_MAX_CHARS);
         assert!(truncated.is_char_boundary(truncated.len()));
+        assert!(truncated.starts_with("あいうえお"));
+        assert!(truncated.ends_with("あいうえお"));
+        assert!(truncated.contains("\n…\n"));
+    }
+
+    #[test]
+    fn truncate_router_input_preserves_long_request_at_the_end() {
+        let long = format!(
+            "{}最後の依頼: ファイルを修正してください",
+            "前置き ".repeat(200)
+        );
+        let truncated = truncate_router_input(&long);
+        assert_eq!(truncated.chars().count(), ROUTER_INPUT_MAX_CHARS);
+        assert!(truncated.ends_with("最後の依頼: ファイルを修正してください"));
     }
 
     #[test]

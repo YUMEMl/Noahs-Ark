@@ -611,6 +611,7 @@ fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
     let params = ModelParams {
         temperature: 0.2,
         top_p: 0.9,
+        enable_thinking: Some(false),
         top_k: Some(40),
         min_p: Some(0.05),
         repeat_penalty: Some(1.06),
@@ -631,6 +632,7 @@ fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
     assert!(cloud_obj.contains_key("frequency_penalty"));
     assert!(cloud_obj.contains_key("reasoning_effort"));
     for local_only in [
+        "chat_template_kwargs",
         "top_k",
         "min_p",
         "repeat_penalty",
@@ -649,6 +651,7 @@ fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
     let mut local_obj = serde_json::Map::new();
     apply_model_params_to_payload(&mut local_obj, &params, Some("root ::= \"ok\""), true);
     for local_only in [
+        "chat_template_kwargs",
         "top_k",
         "min_p",
         "repeat_penalty",
@@ -663,6 +666,10 @@ fn cloud_payload_strips_local_llamacpp_extensions_while_local_keeps_them() {
             local_only
         );
     }
+    assert_eq!(
+        local_obj["chat_template_kwargs"]["enable_thinking"],
+        serde_json::Value::Bool(false)
+    );
 }
 
 #[tokio::test]

@@ -146,6 +146,7 @@ export const VRAM_PRESETS: {
 export const DEFAULT_MODEL_PARAMS: ModelParams = {
   temperature: 0.7,
   topP: 0.9,
+  enableThinking: null,
   topK: null,
   minP: null,
   typicalP: null,
