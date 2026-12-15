@@ -45,7 +45,7 @@ pub struct ServerLaunchConfig {
     /// 126M ルーター用ポート（既定 1236）
     #[serde(default = "default_router_port")]
     pub router_port: u16,
-    /// 126M ルーター用 --alias（既定 "scratch-126m-v2"）
+    /// 126M ルーター用 --alias（既定 "noahs-ark-router-126m"）
     #[serde(default = "default_router_alias")]
     pub router_alias: String,
     /// 126M ルーターを完全 CPU (-ngl 0 --device none) で実行し VRAM 消費を 0 MiB にするか

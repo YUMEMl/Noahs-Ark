@@ -2,6 +2,25 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.1] - 2026-12-16
+
+### Added
+- **Inference Acceleration — Speculative Decoding & KV Cache Shift Reuse (`server_cfg.rs`, `server.rs`, `LocalServerSection.tsx`, `llm.ts`)**:
+  - Added configurable `specMode` (`Off`, `N-gram Fast Edit (+0 MiB VRAM)`, `DFlash Draft (-md · Block Diffusion)`, `DFlash + N-gram Stacked (-md)`, `Standard Draft (-md · draft-simple)`), draft `.gguf` picker (`specDraftModelPath`), `--spec-draft-n-max` selector (auto-defaulting to `8` for DFlash instead of `llama-server`'s `3`), and `--cache-reuse` (`Off` / `256` / `512` / `1024`).
+  - Enforced strict mode allowlisting, `.gguf`/UNC/flag-injection/control-character validation, pre-launch symlink/junction checks, and safe router-mode `-md` omission.
+- **One-Click Start in Runtime Tab (`RuntimeTab.tsx`)**:
+  - Added a direct **Start Server / Stop** bar inside **Settings → Local Models → Runtime** once both `llama-server.exe` and a GGUF model are installed, completing first-run setup on a single screen.
+
+### Fixed
+- **AMD / Intel GPU Runtime Auto-Selection (`modelRecommendations.ts`, `ModelHubPanel.tsx`, `RuntimeTab.tsx`)**:
+  - Added `recommendRuntimeBackend(gpuName, gpuVramGb)` so non-NVIDIA GPUs detected via Win32 DXGI (AMD Radeon, Intel Arc / UHD) automatically select **Vulkan** instead of NVIDIA-only **CUDA 12**, and GPU-less machines default to **CPU**.
+- **Portable ZIP Launcher Path (`start-3tier.ps1`)**:
+  - Checked `$PSScriptRoot\llm-desktop.exe` before falling back to `src-tauri\target\release\llm-desktop.exe` so `start-3tier.ps1` launches the GUI cleanly from extracted Portable ZIP releases.
+- **Local Server Start Endpoint Sync (`LocalServerSection.tsx`)**:
+  - Synchronized `config.apiUrl` with the launched local server URL on start (matching `RightDrawer.tsx`) so port changes or switching back from cloud presets connect immediately.
+- **Code & Documentation Hygiene (`filters.rs`, `noahs-ark-voice`, `SECURITY.md`, `companion/README.md`, `README.md`, `README.ja.md`)**:
+  - Removed the remaining two production `.unwrap()` calls, updated `SECURITY.md` supported versions, synced `companion/README.md` with `noahs-ark-cli launch`, and added verified `Q8_0` throughput (`~48–49 tok/s`) to the README model tables.
+
 ## [3.2.0] - 2026-12-16
 
 ### Added

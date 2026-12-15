@@ -30,6 +30,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
   const updateServerConfig = useChatStore((s) => s.updateServerConfig);
   const startLocalServer = useChatStore((s) => s.startLocalServer);
   const stopLocalServer = useChatStore((s) => s.stopLocalServer);
+  const setApiUrl = useChatStore((s) => s.setApiUrl);
   const applyThreeTierPresetAndStart = useChatStore(
     (s) => s.applyThreeTierPresetAndStart,
   );
@@ -99,7 +100,10 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
     setServerErr(null);
     try {
       await updateServerConfig(serverDraft);
-      await startLocalServer(serverDraft);
+      const st = await startLocalServer(serverDraft);
+      if (st.url && st.url !== config.apiUrl) {
+        await setApiUrl(st.url);
+      }
       showToast(
         tr(lang, "ローカルサーバーを起動しました", "Local server started"),
       );

@@ -9,7 +9,7 @@
     RTX 4070 Ti (12 GB) / RTX 2080 Ti (11 GB) 実測黄金配分:
     - Daily32k (既定・Q6_K, 32,768 ctx, Q8_0 KV): 使用 8,808 MiB / 空き 2,220 MiB
     - Dev128k  (-Profile Dev128k・Q6_K, 131,072 ctx, Q8_0 KV, CPU ルーター): 使用 10,004 MiB / 空き 1,260 MiB (55.1 tok/s)
-    - Dev256k  (-Profile Dev256k・IQ4_XS, 262,144 ctx, Q4_0 KV, CPU ルーター): 使用 8,983 MiB / 空き 2,281 MiB (80.4 tok/s / 104K NIAH PASS)
+    - Dev256k  (-Profile Dev256k・IQ4_XS, 262,144 ctx, Q4_0 KV, CPU ルーター): 使用 8,805 MiB / 空き ~2,450 MiB (~76-79 tok/s / 227K NIAH PASS)
     - Vision + CPU ルーター (-WithVision -CpuRouter, 32,768 ctx): 使用 ~9,467 MiB / 空き ~1,561 MiB (ルーター VRAM 0 MiB)
 
 .PARAMETER Profile
@@ -22,7 +22,7 @@
     126M ルーターを完全 CPU (-ngl 0 --device none) で起動し、GPU VRAM 増分 0 MiB（中央値 73.5 ms）で主力 9B + Vision へ VRAM を温存する。
 
 .PARAMETER WithVision
-    主力 9B に Vision 用 mmproj (mmproj-MiMo-9B-Abliterated-F16.gguf) を追加ロードする。
+    主力 9B に Vision 用 mmproj (Noahs-Ark-9B-mmproj-F16.gguf) を追加ロードする。
 
 .PARAMETER Stop
     記録済み PID ファイル (.3tier-pids.json) およびポート 1235 / 1236 リスナー照合により、本スクリプト管理下の llama-server.exe のみを安全停止する（他用途の llama-server は一切停止しない）。
@@ -240,7 +240,7 @@ if ($WithVision -and (-not $CpuRouter) -and (-not $PSBoundParameters.ContainsKey
     Write-Host "[Auto-Tune] -WithVision + GPU router: adjusted MainCtx to 24576 to keep >1.2 GiB free VRAM (use -WithVision -CpuRouter for full 32768 ctx)." -ForegroundColor Yellow
 }
 
-Write-Host "=== Noah's Ark v3.1.0 3-Tier Local LLM Launcher ===" -ForegroundColor Green
+Write-Host "=== Noah's Ark v3.2.1 3-Tier Local LLM Launcher ===" -ForegroundColor Green
 Show-VramStatus
 
 # 最新 llama-server の CORS ワイルドカード警告・横断アクセスを塞ぐ（旧版では無害に無視される）
@@ -350,9 +350,12 @@ Write-Host ("  126M Router  : {0}  (model: noahs-ark-router-126m, mode={1})" -f 
 Write-Host "  Stop servers : .\start-3tier.ps1 -Stop" -ForegroundColor DarkGray
 Write-Host ""
 
-# 4. Launch llm-desktop.exe
+# 4. Launch llm-desktop.exe (portable root first, then source build output)
 if (-not $NoGui) {
-    $exePath = Join-Path $PSScriptRoot "src-tauri\target\release\llm-desktop.exe"
+    $exePath = Join-Path $PSScriptRoot "llm-desktop.exe"
+    if (-not (Test-Path -LiteralPath $exePath)) {
+        $exePath = Join-Path $PSScriptRoot "src-tauri\target\release\llm-desktop.exe"
+    }
     if (Test-Path -LiteralPath $exePath) {
         $runningGui = Get-Process -Name "llm-desktop" -ErrorAction SilentlyContinue
         if ($runningGui) {

@@ -1,4 +1,4 @@
-import { Check, Cpu, RefreshCw } from "lucide-react";
+import { Check, Cpu, Play, RefreshCw, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import { useChatStore } from "../../store/chatStore";
@@ -17,11 +17,15 @@ import {
 
 export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
   const config = useChatStore((s) => s.config);
+  const serverStatus = useChatStore((s) => s.serverStatus);
   const threeTierPreset = useChatStore((s) => s.threeTierPreset);
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
   const ggufModels = useChatStore((s) => s.ggufModels);
   const setVramProtection = useChatStore((s) => s.setVramProtection);
   const updateServerConfig = useChatStore((s) => s.updateServerConfig);
+  const startLocalServer = useChatStore((s) => s.startLocalServer);
+  const stopLocalServer = useChatStore((s) => s.stopLocalServer);
+  const setApiUrl = useChatStore((s) => s.setApiUrl);
   const refreshGpuTelemetry = useChatStore((s) => s.refreshGpuTelemetry);
   const scanGgufModels = useChatStore((s) => s.scanGgufModels);
   const showToast = useChatStore((s) => s.showToast);
@@ -31,6 +35,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
   );
   const [ggufScanDir, setGgufScanDir] = useState("");
   const [scanningGguf, setScanningGguf] = useState(false);
+  const [serverBusy, setServerBusy] = useState(false);
 
   useEffect(() => {
     if (config) setServerDraft(config.server);
@@ -53,8 +58,99 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
     }
   };
 
+  const canQuickStart =
+    Boolean(serverDraft.binaryPath.trim()) &&
+    Boolean(serverDraft.routerMode ? serverDraft.modelsDir?.trim() : serverDraft.modelPath.trim());
+
+  const handleQuickStart = async () => {
+    setServerBusy(true);
+    try {
+      await updateServerConfig(serverDraft);
+      const st = await startLocalServer(serverDraft);
+      if (st.url && st.url !== config.apiUrl) {
+        await setApiUrl(st.url);
+      }
+      showToast(
+        tr(lang, "ローカルサーバーを起動しました", "Local server started"),
+        "success",
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "info");
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleQuickStop = async () => {
+    setServerBusy(true);
+    try {
+      await stopLocalServer();
+      showToast(
+        tr(lang, "ローカルサーバーを停止しました", "Local server stopped"),
+        "info",
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "info");
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
   return (
   <>
+    {canQuickStart && (
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-medium">
+            {serverStatus.running
+              ? tr(lang, "ローカルサーバー稼働中", "Local server is running")
+              : tr(
+                  lang,
+                  "ランタイムとモデルの準備が完了しています",
+                  "Runtime and model are ready to launch",
+                )}
+          </p>
+          <p
+            className="mt-0.5 truncate font-mono text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {serverDraft.modelPath.split(/[\\/]/).pop() || serverDraft.modelsDir}
+          </p>
+        </div>
+        {serverStatus.running || serverStatus.phase === "starting" ? (
+          <button
+            type="button"
+            disabled={serverBusy}
+            onClick={() => void handleQuickStop()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 px-3 py-1.5 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-40"
+          >
+            <Square className="h-3 w-3" />
+            {tr(lang, "停止", "Stop")}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={serverBusy}
+            onClick={() => void handleQuickStart()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:opacity-90 disabled:opacity-40"
+            style={{
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-fg)",
+            }}
+          >
+            <Play className="h-3 w-3" />
+            {tr(lang, "サーバーを起動", "Start Server")}
+          </button>
+        )}
+      </div>
+    )}
+
     <GroupSheet
       label={tr(lang, "VRAM 保護プリセット", "VRAM Protection Presets")}
     >
@@ -253,6 +349,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
 
     <ModelHubPanel
       lang={lang}
+      gpuName={gpuTelemetry?.name}
       gpuVramGb={
         gpuTelemetry && gpuTelemetry.vramTotalMb > 0
           ? gpuTelemetry.vramTotalMb / 1024

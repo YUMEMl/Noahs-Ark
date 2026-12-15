@@ -142,6 +142,7 @@ console.log(response.choices[0].message.content);
 
 ## 主な機能
 
+- **投機デコード ＆ KV キャッシュ再利用**: 追加 VRAM 0 MiB の N-gram 高速編集（`--spec-type ngram-simple`）、DFlash Block Diffusion（`-md --spec-type draft-dflash`）、標準ドラフトモデル、および標準 Transformer 向け `--cache-reuse` に設定画面から 1 クリックで対応します。
 - **アイドル時 VRAM 自動解放**: `llama-server --sleep-idle-seconds` 連携により、無操作が続くと GPU メモリを自動解放し、次の送信で自動復帰します。
 - **メーカー横断 GPU 監視**: NVIDIA（`nvidia-smi`）に加え、Windows DXGI フォールバックで AMD Radeon / Intel GPU の VRAM も検出し、最適モデルを自動推奨します。
 - **ダウンロード前 VRAM / KV 診断**: ローカルまたは Hugging Face 上の GGUF 先頭 256 KB を HTTP Range で先読みし、ハイブリッド SSM + Attention の正確な KV キャッシュ消費量を事前計算します。

@@ -455,7 +455,13 @@ async fn main() {
     let listener = TcpListener::bind(&cfg.bind_addr)
         .await
         .expect("bind noahs-ark-voice");
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap_or_else(|err| {
+            eprintln!("[noahs-ark-voice] failed to initialize HTTP client: {}", err);
+            std::process::exit(1);
+        });
     let shared = Arc::new(cfg);
     let sem = Arc::new(tokio::sync::Semaphore::new(MAX_VOICE_CONNS));
     println!(
@@ -513,7 +519,10 @@ mod tests {
             let _ = s2.write_all(wav).await;
         });
 
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test HTTP client");
         let wav = synthesize_voicevox_wav(
             &client,
             &format!("http://127.0.0.1:{}", port),
@@ -561,7 +570,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
 
         // 3) TTS char cap
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test HTTP client");
         let huge = "あ".repeat(MAX_TTS_CHARS + 1);
         let tts_err = synthesize_voicevox_wav(&client, "http://127.0.0.1:50021", &huge, 3)
             .await

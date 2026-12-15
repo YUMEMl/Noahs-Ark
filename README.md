@@ -142,6 +142,7 @@ console.log(response.choices[0].message.content);
 
 ## Features
 
+- **Speculative decoding & KV cache reuse**: Accelerate local generation with zero-VRAM N-gram Fast Edit (`--spec-type ngram-simple`), Block Diffusion DFlash (`-md --spec-type draft-dflash`), or standard draft models, plus `--cache-reuse` for standard Transformer models.
 - **Idle VRAM auto-unload**: Automatically releases GPU VRAM after inactivity via `llama-server --sleep-idle-seconds` and wakes seamlessly on the next prompt.
 - **Cross-vendor GPU telemetry**: Monitors GPU VRAM across NVIDIA (`nvidia-smi`), AMD Radeon, and Intel GPUs (native Windows DXGI fallback) and recommends the best-fitting model automatically.
 - **Pre-download GGUF VRAM fit**: Inspects local or remote Hugging Face GGUF headers (first 256 KB via HTTP Range) to calculate exact hybrid SSM + Attention KV cache requirements before downloading.

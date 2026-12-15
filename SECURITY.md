@@ -28,8 +28,8 @@ Noah's Ark is built for local-first execution with strict defense-in-depth defau
 
 | Version | Supported |
 | --- | --- |
-| `3.0.x` | Yes |
-| `< 3.0.0` | No |
+| `3.2.x` | Yes |
+| `< 3.2.0` | No |
 
 ## Reporting a Vulnerability
 

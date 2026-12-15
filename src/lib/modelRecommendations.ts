@@ -1,4 +1,4 @@
-import type { HubCatalogItem } from "../types/llm";
+import type { HubCatalogItem, RuntimeBackend } from "../types/llm";
 
 /** Picks the highest fidelity main model whose catalog VRAM guidance fits the GPU. */
 export function recommendMainModelId(
@@ -21,4 +21,25 @@ export function recommendMainModelId(
     }
   }
   return best?.id ?? null;
+}
+
+/**
+ * Recommends the safest llama.cpp runtime backend for the detected GPU.
+ * Prevents AMD Radeon / Intel GPUs (reported via Win32 DXGI) from defaulting to NVIDIA-only CUDA.
+ */
+export function recommendRuntimeBackend(
+  gpuName?: string | null,
+  gpuVramGb?: number,
+): RuntimeBackend {
+  const name = (gpuName ?? "").trim();
+  if (/nvidia|geforce|\brtx\b|\bgtx\b|quadro|tesla/i.test(name)) {
+    return "cuda";
+  }
+  if (
+    /microsoft basic|llvmpipe|swiftshader|basic render/i.test(name) ||
+    (gpuVramGb != null && Number.isFinite(gpuVramGb) && gpuVramGb <= 0)
+  ) {
+    return "cpu";
+  }
+  return "vulkan";
 }

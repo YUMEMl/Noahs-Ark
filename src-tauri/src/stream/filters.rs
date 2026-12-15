@@ -159,7 +159,7 @@ impl ToolCallStreamFilter {
                 // 孤立 `</tool_call>` を除去
                 if let Some(close_idx) = lower.find("</tool_call>") {
                     let open_idx = lower.find("<tool_call");
-                    if open_idx.is_none() || close_idx < open_idx.unwrap() {
+                    if open_idx.is_none_or(|open| close_idx < open) {
                         emit.push_str(&self.buf[..close_idx]);
                         self.buf.drain(..close_idx + "</tool_call>".len());
                         self.saw_tool_call_tag = true;

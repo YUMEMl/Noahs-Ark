@@ -1,7 +1,10 @@
 import { Check, Cpu, Download, Package, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { tr } from "../lib/i18n";
-import { recommendMainModelId } from "../lib/modelRecommendations";
+import {
+  recommendMainModelId,
+  recommendRuntimeBackend,
+} from "../lib/modelRecommendations";
 import { tauriApi } from "../lib/tauri";
 import { SelectMenu } from "./ui/SelectMenu";
 import type {
@@ -18,6 +21,7 @@ const RUNTIME_DOWNLOAD_ID = "runtime-llama-cpp";
 
 interface ModelHubPanelProps {
   lang: LanguageMode;
+  gpuName?: string;
   gpuVramGb?: number;
   serverDraft: ServerLaunchConfig;
   detectedRuntime?: boolean;
@@ -28,6 +32,7 @@ interface ModelHubPanelProps {
 
 export function ModelHubPanel({
   lang,
+  gpuName,
   gpuVramGb,
   serverDraft,
   detectedRuntime = false,
@@ -43,14 +48,21 @@ export function ModelHubPanel({
   const [inspecting, setInspecting] = useState(false);
   const [fitReport, setFitReport] = useState<VramFitReport | null>(null);
   const [inspectErr, setInspectErr] = useState<string | null>(null);
-  const [runtimeBackend, setRuntimeBackend] = useState<RuntimeBackend>(
-    gpuVramGb && gpuVramGb > 0 ? "cuda" : "vulkan",
+  const [runtimeBackend, setRuntimeBackend] = useState<RuntimeBackend>(() =>
+    recommendRuntimeBackend(gpuName, gpuVramGb),
   );
+  const [userPickedBackend, setUserPickedBackend] = useState(false);
   const [runtimeRelease, setRuntimeRelease] = useState<RuntimeReleaseInfo | null>(
     null,
   );
   const [checkingRuntime, setCheckingRuntime] = useState(false);
   const [runtimeErr, setRuntimeErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userPickedBackend) {
+      setRuntimeBackend(recommendRuntimeBackend(gpuName, gpuVramGb));
+    }
+  }, [gpuName, gpuVramGb, userPickedBackend]);
 
   useEffect(() => {
     void tauriApi.getHubCatalog().then(setCatalog).catch(() => {});
@@ -264,6 +276,7 @@ export function ModelHubPanel({
               value={runtimeBackend}
               onChange={(v) => {
                 const next = v as RuntimeBackend;
+                setUserPickedBackend(true);
                 setRuntimeBackend(next);
                 setRuntimeRelease(null);
               }}

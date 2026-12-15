@@ -4,7 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChatView } from "../src/components/ChatView";
 import { ConnectionTab } from "../src/components/settings/ConnectionTab";
 import { DEFAULT_SERVER_CONFIG } from "../src/components/settings/shared";
-import { recommendMainModelId } from "../src/lib/modelRecommendations";
+import {
+  recommendMainModelId,
+  recommendRuntimeBackend,
+} from "../src/lib/modelRecommendations";
 import { tauriApi } from "../src/lib/tauri";
 import {
   PROVIDER_QUICK_PRESETS,
@@ -158,6 +161,16 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
     expect(recommendMainModelId(mainModels, 9.5)).toBe("q5");
     expect(recommendMainModelId(mainModels, 8)).toBeNull();
     expect(recommendMainModelId(mainModels)).toBeNull();
+  });
+
+  test("runtime backend recommendation selects CUDA for NVIDIA, Vulkan for AMD/Intel/unknown, and CPU for software/0-VRAM", () => {
+    expect(recommendRuntimeBackend("NVIDIA GeForce RTX 2080 Ti", 11)).toBe("cuda");
+    expect(recommendRuntimeBackend("GeForce GTX 1660 SUPER", 6)).toBe("cuda");
+    expect(recommendRuntimeBackend("AMD Radeon RX 7800 XT", 16)).toBe("vulkan");
+    expect(recommendRuntimeBackend("Intel(R) Arc(TM) A770 Graphics", 16)).toBe("vulkan");
+    expect(recommendRuntimeBackend("Microsoft Basic Render Driver", 0)).toBe("cpu");
+    expect(recommendRuntimeBackend("Unknown", 0)).toBe("cpu");
+    expect(recommendRuntimeBackend(undefined, undefined)).toBe("vulkan");
   });
 
   test("detected local runtime gets an explicit configure-and-start action in JA & EN", () => {
