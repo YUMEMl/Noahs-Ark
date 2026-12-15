@@ -24,6 +24,10 @@
 
 `Noahs-Ark-v*-companion-windows-x64.zip` には、独立 CLI 群（`noahs-ark-cli`・`noahs-ark-gateway`・`noahs-ark-fit`・`noahs-ark-voice`）と Chrome / Edge 用 Web Clipper 拡張機能が含まれます。
 
+### Windows SmartScreen の警告について
+
+現在、[SignPath OSS](CODE_SIGNING_POLICY.md) によるオープンソース向けコード署名の申請・有効化が完了するまでの間、配布バイナリは未署名です。初回起動時に「**Windows によって PC が保護されました**」と表示された場合は、下記の `SHA256SUMS.txt` でハッシュ一致を確認したうえで **「詳細情報」→「実行」** をクリックしてください（不安な場合はソースから直接ビルドできます）。
+
 ### ハッシュ検証（SHA-256）
 
 ```powershell

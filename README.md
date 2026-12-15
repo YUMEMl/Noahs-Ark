@@ -24,6 +24,10 @@ Download `Noahs-Ark-v*-windows-x64-portable.zip` from [GitHub Releases](https://
 
 Download `Noahs-Ark-v*-companion-windows-x64.zip` for standalone CLI tools (`noahs-ark-cli`, `noahs-ark-gateway`, `noahs-ark-fit`, `noahs-ark-voice`) and the Chrome/Edge Web Clipper extension.
 
+### Windows SmartScreen
+
+Release binaries are currently unsigned while [SignPath OSS](CODE_SIGNING_POLICY.md) open-source code signing is being activated. On first launch, Windows Defender SmartScreen may display **"Windows protected your PC"** — verify the file against `SHA256SUMS.txt` below, then click **More info → Run anyway** (or build directly from source).
+
 ### Verify checksums
 
 ```powershell
