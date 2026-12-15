@@ -120,6 +120,13 @@ export interface RagIndexReport {
   skippedFiles: number;
 }
 
+export type SpeculativeMode =
+  | "off"
+  | "ngram"
+  | "dflash"
+  | "dflash_ngram"
+  | "draft";
+
 export interface ServerLaunchConfig {
   binaryPath: string;
   modelPath: string;
@@ -144,6 +151,10 @@ export interface ServerLaunchConfig {
   modelsMax?: number;
   modelsPresetPath?: string;
   sleepIdleSeconds?: number;
+  specMode?: SpeculativeMode;
+  specDraftModelPath?: string;
+  specDraftNMax?: number;
+  cacheReuse?: number;
 }
 
 export type ServerPhase = "stopped" | "starting" | "ready" | "error";

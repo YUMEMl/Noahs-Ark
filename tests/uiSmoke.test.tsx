@@ -334,6 +334,8 @@ describe("UI component render smoke & design-system invariants", () => {
         if (entry.id === "connection") {
           expect(html).toContain("256K");
           expect(html).toContain("128K");
+          expect(html).toContain("--spec-type");
+          expect(html).toContain("--cache-reuse");
         }
         if (entry.id === "runtime") {
           expect(html).toContain("llama-server.exe");
@@ -362,5 +364,35 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(compareHtml).toContain("ui-composer-shell");
     expect(compareHtml).not.toContain("#2563eb");
     expect(compareHtml).not.toMatch(/<select\b/i);
+  });
+
+  test("LocalServerSection renders DFlash draft picker and --spec-draft-n-max cleanly in JA & EN", () => {
+    for (const lang of ["ja", "en"] as const) {
+      seedStore(lang, false);
+      const cfg = useChatStore.getState().config!;
+      useChatStore.setState({
+        config: {
+          ...cfg,
+          server: {
+            ...cfg.server,
+            specMode: "dflash_ngram",
+            specDraftModelPath: "C:/models/Qwen3.5-9B-DFlash.gguf",
+            specDraftNMax: 8,
+            cacheReuse: 256,
+          },
+        },
+      });
+      const html = renderStatic(
+        <SettingsModal
+          tab="connection"
+          onNavigate={() => {}}
+          onSavedPulse={() => {}}
+        />,
+      );
+      expect(html).toContain("Qwen3.5-9B-DFlash.gguf");
+      expect(html).toContain("--spec-draft-n-max");
+      expect(html).toContain("--cache-reuse");
+      expect(html).not.toMatch(/<select\b/i);
+    }
   });
 });

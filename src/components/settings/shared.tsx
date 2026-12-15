@@ -181,6 +181,10 @@ export const DEFAULT_SERVER_CONFIG: ServerLaunchConfig = {
   kvCacheType: "q8_0",
   flashAttn: true,
   sleepIdleSeconds: 0,
+  specMode: "off",
+  specDraftModelPath: "",
+  specDraftNMax: 0,
+  cacheReuse: 0,
 };
 
 export const INPUT_STYLE = {

@@ -292,6 +292,68 @@ pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
         args.push("--sleep-idle-seconds".to_string());
         args.push(cfg.sleep_idle_seconds.clamp(1, 86_400).to_string());
     }
+    if cfg.cache_reuse > 0 {
+        args.push("--cache-reuse".to_string());
+        args.push(cfg.cache_reuse.clamp(1, 65_536).to_string());
+    }
+
+    match cfg.normalized_spec_mode() {
+        "ngram" => {
+            args.push("--spec-type".to_string());
+            args.push("ngram-simple".to_string());
+            args.push("--spec-ngram-simple-size-n".to_string());
+            args.push("4".to_string());
+            args.push("--spec-ngram-simple-size-m".to_string());
+            args.push("16".to_string());
+        }
+        mode @ ("dflash" | "dflash_ngram" | "draft") if !cfg.router_mode => {
+            let draft = cfg.spec_draft_model_path.trim();
+            if !draft.is_empty() {
+                args.push("-md".to_string());
+                args.push(draft.to_string());
+                args.push("--spec-draft-ngl".to_string());
+                args.push(cfg.gpu_layers.to_string());
+                match mode {
+                    "dflash" => {
+                        args.push("--spec-type".to_string());
+                        args.push("draft-dflash".to_string());
+                        let n_max = if cfg.spec_draft_n_max > 0 {
+                            cfg.spec_draft_n_max.clamp(1, 32)
+                        } else {
+                            8
+                        };
+                        args.push("--spec-draft-n-max".to_string());
+                        args.push(n_max.to_string());
+                    }
+                    "dflash_ngram" => {
+                        args.push("--spec-type".to_string());
+                        args.push("draft-dflash,ngram-simple".to_string());
+                        args.push("--spec-ngram-simple-size-n".to_string());
+                        args.push("4".to_string());
+                        args.push("--spec-ngram-simple-size-m".to_string());
+                        args.push("16".to_string());
+                        let n_max = if cfg.spec_draft_n_max > 0 {
+                            cfg.spec_draft_n_max.clamp(1, 32)
+                        } else {
+                            8
+                        };
+                        args.push("--spec-draft-n-max".to_string());
+                        args.push(n_max.to_string());
+                    }
+                    "draft" => {
+                        args.push("--spec-type".to_string());
+                        args.push("draft-simple".to_string());
+                        if cfg.spec_draft_n_max > 0 {
+                            args.push("--spec-draft-n-max".to_string());
+                            args.push(cfg.spec_draft_n_max.clamp(1, 32).to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
 
     if !cfg.router_mode {
         let alias = cfg.model_alias.trim();
@@ -749,6 +811,21 @@ impl ServerManager {
                         "Vision mmproj ファイルが見つかりません: {}",
                         cfg.mmproj_path.trim()
                     ));
+                }
+                if cfg.uses_draft_model() {
+                    let draft_path = Path::new(cfg.spec_draft_model_path.trim());
+                    if crate::tools::is_symlink_or_junction(draft_path) {
+                        return Err(format!(
+                            "[SECURITY_BLOCKED] シンボリックリンク/ジャンクションのドラフトモデルは使用できません: {}",
+                            cfg.spec_draft_model_path.trim()
+                        ));
+                    }
+                    if !draft_path.is_file() {
+                        return Err(format!(
+                            "ドラフト GGUF モデルが見つかりません: {}",
+                            cfg.spec_draft_model_path.trim()
+                        ));
+                    }
                 }
             }
         }
@@ -1304,6 +1381,149 @@ mod tests {
         let _ = server.await;
         // After listener drops -> false
         assert!(!probe_llama_health(&client, &base_url).await);
+    }
+
+    #[test]
+    fn builds_speculative_decoding_and_cache_reuse_args_and_validates_security() {
+        let base = ServerLaunchConfig {
+            binary_path: "C:/llama/llama-server.exe".to_string(),
+            model_path: "C:/models/noahs-ark-9b-q4.gguf".to_string(),
+            port: 1235,
+            gpu_layers: 99,
+            ..Default::default()
+        };
+
+        // 1) Default ("off") omits all speculative & cache-reuse flags
+        assert!(base.validate().is_ok());
+        let off_args = build_main_server_args(&base);
+        assert!(!off_args.iter().any(|a| a.starts_with("--spec-") || a == "-md" || a == "--cache-reuse"));
+
+        // 2) N-gram fast edit + cache_reuse
+        let ngram_cfg = ServerLaunchConfig {
+            spec_mode: "ngram".to_string(),
+            cache_reuse: 256,
+            ..base.clone()
+        };
+        assert!(ngram_cfg.validate().is_ok());
+        let ngram_args = build_main_server_args(&ngram_cfg);
+        assert!(ngram_args.windows(2).any(|w| w == ["--spec-type", "ngram-simple"]));
+        assert!(ngram_args.windows(2).any(|w| w == ["--spec-ngram-simple-size-n", "4"]));
+        assert!(ngram_args.windows(2).any(|w| w == ["--spec-ngram-simple-size-m", "16"]));
+        assert!(ngram_args.windows(2).any(|w| w == ["--cache-reuse", "256"]));
+        assert!(!ngram_args.iter().any(|a| a == "-md"));
+
+        // 3) DFlash auto n-max (defaults to 8 instead of llama-server's 3) and explicit n-max
+        let dflash_cfg = ServerLaunchConfig {
+            spec_mode: "dflash".to_string(),
+            spec_draft_model_path: "C:/models/Qwen3.5-9B-DFlash.gguf".to_string(),
+            ..base.clone()
+        };
+        assert!(dflash_cfg.validate().is_ok());
+        let dflash_args = build_main_server_args(&dflash_cfg);
+        assert!(dflash_args.windows(2).any(|w| w == ["-md", "C:/models/Qwen3.5-9B-DFlash.gguf"]));
+        assert!(dflash_args.windows(2).any(|w| w == ["--spec-type", "draft-dflash"]));
+        assert!(dflash_args.windows(2).any(|w| w == ["--spec-draft-ngl", "99"]));
+        assert!(dflash_args.windows(2).any(|w| w == ["--spec-draft-n-max", "8"]));
+
+        // 4) Stacked DFlash + N-gram with explicit n-max=15 and CPU-only gpu_layers=0
+        let stacked_cfg = ServerLaunchConfig {
+            spec_mode: "dflash_ngram".to_string(),
+            spec_draft_model_path: "C:/models/Qwen3.5-9B-DFlash.gguf".to_string(),
+            spec_draft_n_max: 15,
+            gpu_layers: 0,
+            ..base.clone()
+        };
+        assert!(stacked_cfg.validate().is_ok());
+        let stacked_args = build_main_server_args(&stacked_cfg);
+        assert!(stacked_args.windows(2).any(|w| w == ["--spec-type", "draft-dflash,ngram-simple"]));
+        assert!(stacked_args.windows(2).any(|w| w == ["--spec-draft-n-max", "15"]));
+        assert!(stacked_args.windows(2).any(|w| w == ["--spec-draft-ngl", "0"]));
+        assert!(stacked_args.windows(2).any(|w| w == ["--spec-ngram-simple-size-n", "4"]));
+
+        // 5) Standard draft-simple
+        let draft_cfg = ServerLaunchConfig {
+            spec_mode: "draft".to_string(),
+            spec_draft_model_path: "C:/models/Qwen3.5-0.8B-Q4_K_M.gguf".to_string(),
+            spec_draft_n_max: 0,
+            ..base.clone()
+        };
+        assert!(draft_cfg.validate().is_ok());
+        let draft_args = build_main_server_args(&draft_cfg);
+        assert!(draft_args.windows(2).any(|w| w == ["--spec-type", "draft-simple"]));
+        assert!(!draft_args.iter().any(|a| a == "--spec-draft-n-max"));
+
+        // 6) Router mode omits single-model -md cleanly while permitting ngram + cache-reuse
+        let router_dflash = ServerLaunchConfig {
+            router_mode: true,
+            models_dir: "C:/models".to_string(),
+            spec_mode: "dflash".to_string(),
+            spec_draft_model_path: String::new(),
+            cache_reuse: 512,
+            ..base.clone()
+        };
+        assert!(router_dflash.validate().is_ok());
+        let router_args = build_main_server_args(&router_dflash);
+        assert!(!router_args.iter().any(|a| a == "-md" || a == "--spec-type"));
+        assert!(router_args.windows(2).any(|w| w == ["--cache-reuse", "512"]));
+
+        // 7) Security & boundary rejections
+        assert!(ServerLaunchConfig {
+            spec_mode: "draft-dflash;rm -rf".to_string(),
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ServerLaunchConfig {
+            spec_mode: "dflash".to_string(),
+            spec_draft_model_path: String::new(),
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ServerLaunchConfig {
+            spec_mode: "dflash".to_string(),
+            spec_draft_model_path: r"\\evil-server\share\draft.gguf".to_string(),
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ServerLaunchConfig {
+            spec_mode: "dflash".to_string(),
+            spec_draft_model_path: "--evil.gguf".to_string(),
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ServerLaunchConfig {
+            spec_mode: "dflash".to_string(),
+            spec_draft_model_path: "C:/models/draft.bin".to_string(),
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ServerLaunchConfig {
+            spec_draft_n_max: 64,
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ServerLaunchConfig {
+            cache_reuse: 100_000,
+            ..base.clone()
+        }
+        .validate()
+        .is_err());
+
+        // 8) Legacy JSON backward compatibility (missing new keys)
+        let legacy_json = serde_json::json!({
+            "binaryPath": "C:/llama/llama-server.exe",
+            "modelPath": "C:/models/main.gguf"
+        });
+        let parsed: ServerLaunchConfig = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(parsed.normalized_spec_mode(), "off");
+        assert_eq!(parsed.spec_draft_model_path, "");
+        assert_eq!(parsed.spec_draft_n_max, 0);
+        assert_eq!(parsed.cache_reuse, 0);
     }
 
     #[cfg(windows)]

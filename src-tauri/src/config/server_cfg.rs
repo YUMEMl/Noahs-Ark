@@ -66,6 +66,18 @@ pub struct ServerLaunchConfig {
     /// アイドル時 VRAM 自動解放までの待機秒数（llama-server --sleep-idle-seconds、0 = 無効）
     #[serde(default)]
     pub sleep_idle_seconds: u32,
+    /// 投機デコード方式 ("off" | "ngram" | "dflash" | "dflash_ngram" | "draft")
+    #[serde(default)]
+    pub spec_mode: String,
+    /// ドラフトモデル GGUF パス（-md: DFlash / draft-simple 時に使用）
+    #[serde(default)]
+    pub spec_draft_model_path: String,
+    /// ドラフトモデル最大予測トークン数（--spec-draft-n-max、0 = 自動: DFlash は 8 / 標準ドラフトは既定）
+    #[serde(default)]
+    pub spec_draft_n_max: u32,
+    /// KV キャッシュシフト再利用の最小チャンク長（--cache-reuse、0 = 無効）
+    #[serde(default)]
+    pub cache_reuse: u32,
 }
 
 fn default_models_max() -> u32 {
@@ -153,6 +165,10 @@ impl Default for ServerLaunchConfig {
             models_max: default_models_max(),
             models_preset_path: String::new(),
             sleep_idle_seconds: 0,
+            spec_mode: String::new(),
+            spec_draft_model_path: String::new(),
+            spec_draft_n_max: 0,
+            cache_reuse: 0,
         }
     }
 }
@@ -235,6 +251,43 @@ impl ServerLaunchConfig {
         if self.sleep_idle_seconds > 86_400 {
             return Err("sleepIdleSeconds は 0〜86400 秒の範囲で指定してください".to_string());
         }
+        if self.cache_reuse > 65_536 {
+            return Err("cacheReuse は 0〜65536 の範囲で指定してください".to_string());
+        }
+        if self.spec_draft_n_max > 32 {
+            return Err("specDraftNMax は 0〜32 の範囲で指定してください".to_string());
+        }
+        let spec_mode = self.normalized_spec_mode();
+        if !matches!(
+            spec_mode,
+            "off" | "ngram" | "dflash" | "dflash_ngram" | "draft"
+        ) {
+            return Err(
+                "specMode が不正です (off / ngram / dflash / dflash_ngram / draft)".to_string(),
+            );
+        }
+        let draft_trimmed = self.spec_draft_model_path.trim();
+        if !draft_trimmed.is_empty() {
+            if draft_trimmed.starts_with('-')
+                || draft_trimmed.starts_with("\\\\")
+                || draft_trimmed.starts_with("//")
+                || draft_trimmed.chars().any(|c| c.is_control())
+            {
+                return Err(
+                    "specDraftModelPath に不正な文字・UNC パス・先頭ハイフンは指定できません"
+                        .to_string(),
+                );
+            }
+            if !draft_trimmed.to_lowercase().ends_with(".gguf") {
+                return Err("ドラフトモデルは .gguf 形式を指定してください".to_string());
+            }
+        }
+        if self.uses_draft_model() && !self.router_mode && draft_trimmed.is_empty() {
+            return Err(
+                "ドラフトモデル投機デコード有効時はドラフト GGUF (-md) パスを指定してください"
+                    .to_string(),
+            );
+        }
         if !matches!(
             self.kv_cache_type.as_str(),
             "" | "f16" | "q8_0" | "q4_0" | "q4_1" | "q5_0" | "q5_1"
@@ -270,6 +323,24 @@ impl ServerLaunchConfig {
             validate_cli_alias("routerAlias", &self.router_alias)?;
         }
         Ok(())
+    }
+
+    /// 投機デコード方式を正規化して返す（空欄は "off" 扱い）
+    pub fn normalized_spec_mode(&self) -> &str {
+        let mode = self.spec_mode.trim();
+        if mode.is_empty() {
+            "off"
+        } else {
+            mode
+        }
+    }
+
+    /// ドラフトモデル (-md) を伴う投機デコード方式か
+    pub fn uses_draft_model(&self) -> bool {
+        matches!(
+            self.normalized_spec_mode(),
+            "dflash" | "dflash_ngram" | "draft"
+        )
     }
 
     /// Vision + GPU ルーター併用時に RTX 4070 Ti 12GB / RTX 2080 Ti 11GB で空き VRAM 1.2 GiB 以上を保つ実効 ctx サイズを算出する
