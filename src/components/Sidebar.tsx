@@ -7,7 +7,6 @@ import {
   EyeOff,
   FolderOpen,
   FolderPlus,
-  MessageSquare,
   Pencil,
   Pin,
   Search,
@@ -101,6 +100,34 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
   const pinnedList = filtered.filter((s) => s.pinned);
   const regularList = filtered.filter((s) => !s.pinned);
 
+  // ChatGPT-style chronological grouping for unpinned chats
+  const now = new Date();
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+  const msDay = 24 * 60 * 60 * 1000;
+  const dateGroups: { key: string; label: string; items: SessionSummary[] }[] = [
+    { key: "today", label: tr(lang, "今日", "Today"), items: [] },
+    { key: "yesterday", label: tr(lang, "昨日", "Yesterday"), items: [] },
+    { key: "week", label: tr(lang, "過去 7 日", "Previous 7 Days"), items: [] },
+    { key: "older", label: tr(lang, "それ以前", "Older"), items: [] },
+  ];
+  for (const s of regularList) {
+    const ts = Date.parse(s.createdAt);
+    if (Number.isNaN(ts) || ts >= startOfToday) {
+      dateGroups[0].items.push(s);
+    } else if (ts >= startOfToday - msDay) {
+      dateGroups[1].items.push(s);
+    } else if (ts >= startOfToday - 7 * msDay) {
+      dateGroups[2].items.push(s);
+    } else {
+      dateGroups[3].items.push(s);
+    }
+  }
+  const visibleDateGroups = dateGroups.filter((g) => g.items.length > 0);
+
   const startRename = (id: string, currentTitle: string) => {
     setEditingId(id);
     setEditTitle(currentTitle);
@@ -114,17 +141,6 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
     }
     setEditingId(null);
   };
-
-  const navBtnCls = (active = false) =>
-    `flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors duration-100 ${
-      active
-        ? isLight
-          ? "bg-black/[0.07] font-medium text-zinc-950"
-          : "bg-white/[0.08] font-medium text-zinc-100"
-        : isLight
-          ? "text-zinc-600 hover:bg-black/[0.04] hover:text-zinc-950"
-          : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
-    }`;
 
   const renderSessionRow = (session: SessionSummary) => {
     const active = !compareMode && session.id === currentSessionId;
@@ -186,16 +202,12 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
                 {session.temporary ? (
                   <EyeOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 ) : session.pinned ? (
-                  <Pin className="h-3 w-3 shrink-0 text-amber-400" />
-                ) : (
-                  <MessageSquare
-                    className="h-3.5 w-3.5 shrink-0"
-                    style={{
-                      color: active ? "var(--accent)" : "var(--text-muted)",
-                    }}
+                  <Pin
+                    className="h-3 w-3 shrink-0"
+                    style={{ color: "var(--text-muted)" }}
                   />
-                )}
-                <span className="truncate text-[12.5px]">{session.title}</span>
+                ) : null}
+                <span className="truncate text-[13px]">{session.title}</span>
                 {streaming && (
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -282,72 +294,95 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
 
   return (
     <aside
-      className="flex h-full w-[240px] shrink-0 flex-col border-r"
+      className="app-sidebar flex h-full w-[240px] shrink-0 flex-col"
       style={{
         backgroundColor: "var(--bg-sidebar)",
-        borderColor: "var(--border-subtle)",
       }}
     >
-      {/* Primary New Chat CTA + compact quick modes (Ollama / Claude / Linear craft) */}
-      <div className="space-y-2 px-3 pb-2.5 pt-3">
+      {/* ChatGPT / Ollama flat borderless top navigation */}
+      <div className="space-y-1 px-2.5 pb-2 pt-1.5">
         <button
           type="button"
           onClick={() => {
             setCompareMode(false);
             void createSession();
           }}
-          className={`flex h-9 w-full items-center justify-between rounded-xl border px-3 text-[12.5px] font-medium transition-colors duration-100 ${
-            isLight
-              ? "border-black/10 bg-white text-zinc-900 shadow-sm hover:bg-zinc-50"
-              : "border-white/[0.09] bg-white/[0.045] text-zinc-100 hover:bg-white/[0.08]"
-          }`}
+          className="sidebar-primary-action flex h-9 w-full items-center justify-between rounded-xl px-2.5 text-[13px] font-medium transition-colors duration-100"
         >
-          <span className="flex items-center gap-2">
-            <SquarePen className="h-3.5 w-3.5" />
+          <span className="flex items-center gap-2.5">
+            <SquarePen className="h-4 w-4 shrink-0" />
             {tr(lang, "新規チャット", "New Chat")}
           </span>
-          <kbd className="ui-kbd text-[9.5px] opacity-70">
+          <span
+            className="font-mono text-[10px]"
+            style={{ color: "var(--text-muted)" }}
+          >
             Ctrl+{(config?.ui.shortcuts?.newChat ?? "n").toUpperCase()}
-          </kbd>
+          </span>
         </button>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="relative py-0.5">
+          <Search
+            className="pointer-events-none absolute left-3 top-[11px] h-3.5 w-3.5"
+            style={{ color: "var(--text-muted)" }}
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => void setSearchQuery(e.target.value)}
+            placeholder={tr(lang, "チャットを検索", "Search chats")}
+            className="sidebar-search-field h-8 w-full rounded-xl pl-8 pr-7 text-[12.5px] outline-none transition-all duration-100"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => void setSearchQuery("")}
+              className="absolute right-2.5 top-[9px] transition-opacity hover:opacity-100"
+              style={{ color: "var(--text-muted)" }}
+              aria-label="Clear search"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 pt-0.5">
           <button
             type="button"
             onClick={() => void createTemporarySession()}
-            className={`flex h-7 items-center justify-center gap-1.5 rounded-lg border text-[11.5px] transition-colors duration-100 ${
-              isLight
-                ? "border-black/[0.07] bg-black/[0.02] text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900"
-                : "border-white/[0.06] bg-white/[0.02] text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
-            }`}
+            className="sidebar-quiet-action flex h-8 items-center justify-center gap-1.5 rounded-xl text-[12px] transition-colors duration-100"
           >
-            <EyeOff className="h-3 w-3 shrink-0" />
-            <span className="truncate">{tr(lang, "一時", "Temp")}</span>
+            <EyeOff className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{tr(lang, "一時チャット", "Temp")}</span>
           </button>
           <button
             type="button"
             onClick={() => setCompareMode(!compareMode)}
-            className={`flex h-7 items-center justify-center gap-1.5 rounded-lg border text-[11.5px] transition-colors duration-100 ${
-              compareMode
-                ? "border-[var(--accent-border)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
-                : isLight
-                  ? "border-black/[0.07] bg-black/[0.02] text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900"
-                  : "border-white/[0.06] bg-white/[0.02] text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-xl text-[12px] transition-colors duration-100 ${
+              compareMode ? "font-medium" : "sidebar-quiet-action"
             }`}
+            style={
+              compareMode
+                ? {
+                    backgroundColor: "var(--nav-active-bg)",
+                    color: "var(--nav-active-text)",
+                  }
+                : undefined
+            }
           >
-            <Columns2 className="h-3 w-3 shrink-0" />
+            <Columns2 className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{tr(lang, "並列比較", "Compare")}</span>
           </button>
         </div>
 
-        {/* Workspace Folder Pill */}
+        {/* Workspace Folder */}
         {workspaceDir ? (
           <div
-            className={`group flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] ${
-              isLight
-                ? "border-black/[0.07] bg-black/[0.025] text-zinc-800"
-                : "border-white/[0.07] bg-white/[0.03] text-zinc-200"
-            }`}
+            className="group flex items-center justify-between gap-1 rounded-xl px-2.5 py-1.5 text-[12px]"
+            style={{
+              backgroundColor: "var(--bg-muted)",
+              color: "var(--text-primary)",
+            }}
             title={tr(
               lang,
               `作業フォルダ: ${workspaceDir}`,
@@ -366,7 +401,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
               type="button"
               onClick={() => void handleIndexWorkspaceRag()}
               disabled={indexingWs}
-              className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-emerald-400 disabled:opacity-40"
+              className="rounded-md p-1 transition-colors hover:bg-black/10 hover:text-emerald-400 disabled:opacity-40 dark:hover:bg-white/10"
+              style={{ color: "var(--text-muted)" }}
               title={tr(
                 lang,
                 "このプロジェクトをローカル RAG へ登録＆有効化",
@@ -379,7 +415,8 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
             <button
               type="button"
               onClick={() => void setWorkspaceDir("")}
-              className="rounded p-1 text-zinc-500 hover:bg-white/10 hover:text-rose-400"
+              className="rounded-md p-1 transition-colors hover:bg-black/10 hover:text-rose-400 dark:hover:bg-white/10"
+              style={{ color: "var(--text-muted)" }}
               title={tr(lang, "プロジェクト紐付けを解除", "Unlink workspace")}
               aria-label="Clear workspace"
             >
@@ -390,50 +427,33 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
           <button
             type="button"
             onClick={() => void handlePickWorkspace()}
-            className={navBtnCls(false)}
+            className="sidebar-quiet-action flex h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-[12.5px] transition-colors duration-100"
           >
-            <FolderPlus className="h-3.5 w-3.5 text-zinc-400" />
-            {tr(lang, "ワークスペースを開く", "Open Workspace")}
+            <FolderPlus className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              {tr(lang, "ワークスペースを開く", "Open Workspace")}
+            </span>
           </button>
         )}
-
-        <div className="relative pt-0.5">
-          <Search className="pointer-events-none absolute left-2.5 top-[10px] h-3.5 w-3.5 text-zinc-500" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => void setSearchQuery(e.target.value)}
-            placeholder={tr(lang, "チャットを検索...", "Search chats...")}
-            className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-xs outline-none transition ${
-              isLight
-                ? "border-black/[0.08] bg-white text-zinc-800 placeholder-zinc-400 focus:border-black/20"
-                : "border-white/[0.06] bg-white/[0.03] text-zinc-200 placeholder-zinc-500 focus:border-white/15 focus:bg-white/[0.055]"
-            }`}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => void setSearchQuery("")}
-              className="absolute right-2 top-[9px] text-zinc-500 hover:text-zinc-200"
-              aria-label="Clear search"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
       </div>
 
-      {/* セクション分離チャット一覧 */}
-      <div className="flex-1 overflow-y-auto px-2.5 pb-2">
+      {/* ChatGPT-style date-grouped chat list */}
+      <div className="flex-1 overflow-y-auto px-2 pb-2 pt-2">
         {filtered.length === 0 ? (
-          <p className="px-3 py-6 text-center text-xs text-zinc-500">
+          <p
+            className="px-3 py-8 text-center text-xs"
+            style={{ color: "var(--text-muted)" }}
+          >
             {tr(lang, "一致するチャットがありません", "No matching chats")}
           </p>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {pinnedList.length > 0 && (
               <div>
-                <div className="px-2 pb-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+                <div
+                  className="px-2.5 pb-1 text-[11px] font-medium"
+                  style={{ color: "var(--text-muted)" }}
+                >
                   {tr(lang, "ピン留め", "Pinned")}
                 </div>
                 <ul className="space-y-0.5">
@@ -442,37 +462,35 @@ export function Sidebar({ onOpenSettings }: SidebarProps) {
               </div>
             )}
 
-            <div>
-              <div className="px-2 pb-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
-                {tr(lang, "チャット", "Recent")}
+            {visibleDateGroups.map((group) => (
+              <div key={group.key}>
+                <div
+                  className="px-2.5 pb-1 text-[11px] font-medium"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  {group.label}
+                </div>
+                <ul className="space-y-0.5">
+                  {group.items.map(renderSessionRow)}
+                </ul>
               </div>
-              <ul className="space-y-0.5">
-                {regularList.map(renderSessionRow)}
-              </ul>
-            </div>
+            ))}
           </div>
         )}
       </div>
 
-      {/* Footer with Settings + Version */}
-      <div
-        className="border-t p-2.5"
-        style={{ borderColor: "var(--border-subtle)" }}
-      >
+      {/* Minimal borderless Settings footer */}
+      <div className="p-2">
         <button
           type="button"
           onClick={onOpenSettings}
-          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors duration-100 ${
-            isLight
-              ? "text-zinc-700 hover:bg-black/[0.05] hover:text-zinc-950"
-              : "text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100"
-          }`}
+          className="sidebar-quiet-action flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors duration-100"
           title={tr(lang, "設定 (Ctrl+,)", "Settings (Ctrl+,)")}
         >
-          <Settings className="h-3.5 w-3.5 shrink-0" />
+          <Settings className="h-4 w-4 shrink-0" />
           <span className="truncate">{tr(lang, "設定", "Settings")}</span>
           <span
-            className="ml-auto font-mono text-[10px]"
+            className="ml-auto font-mono text-[10.5px]"
             style={{ color: "var(--text-muted)" }}
           >
             v{APP_VERSION}

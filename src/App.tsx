@@ -329,11 +329,13 @@ export default function App() {
         color: "var(--text-primary)",
       }}
     >
-      {/* Seamless 44px native frameless titlebar */}
+      {/* Seamless native frameless titlebar (ChatGPT / Ollama borderless style) */}
       <header
         data-tauri-drag-region
         onDoubleClick={() => handleWindowAction("max")}
-        className="flex h-11 shrink-0 items-center justify-between border-b"
+        className={`flex h-12 shrink-0 items-center justify-between ${
+          settingsOpen ? "border-b" : ""
+        }`}
         style={{
           backgroundColor: settingsOpen ? "var(--bg-sidebar)" : "var(--bg-app)",
           borderColor: "var(--border-subtle)",
@@ -343,7 +345,7 @@ export default function App() {
           <>
             <div
               data-tauri-drag-region
-              className="flex h-full w-[240px] shrink-0 items-center border-r px-2.5"
+              className="titlebar-settings-sidebar flex h-full w-[240px] shrink-0 items-center border-r px-2.5"
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <button
@@ -445,15 +447,14 @@ export default function App() {
           <>
             <div
               data-tauri-drag-region
-              className={`flex h-full shrink-0 items-center gap-1 pl-2.5 ${
-                sidebarCollapsed ? "pr-2" : "w-[240px] border-r pr-2.5"
+              className={`flex h-full shrink-0 items-center gap-1.5 px-3 ${
+                sidebarCollapsed ? "" : "titlebar-app-sidebar w-[240px]"
               }`}
               style={
                 sidebarCollapsed
                   ? undefined
                   : {
                       backgroundColor: "var(--bg-sidebar)",
-                      borderColor: "var(--border-subtle)",
                     }
               }
             >
@@ -468,24 +469,15 @@ export default function App() {
                 )}
                 aria-label="Toggle Sidebar"
               >
-                <PanelLeft className="h-4 w-4" />
+                <PanelLeft className="h-[18px] w-[18px]" />
               </button>
-              {!sidebarCollapsed && (
-                <span
-                  data-tauri-drag-region
-                  className="ml-1 truncate text-[12.5px] font-semibold tracking-tight"
-                  style={{ color: "var(--text-primary)" }}
-                >
-                  Noah&apos;s Ark
-                </span>
-              )}
               <button
                 type="button"
                 onClick={() => {
                   setCompareMode(false);
                   void createSession();
                 }}
-                className={`${ghostIconCls} ml-auto`}
+                className={`${ghostIconCls} ${sidebarCollapsed ? "" : "ml-auto"}`}
                 title={tr(
                   lang,
                   `新規チャット (Ctrl+${shortcuts.newChat.toUpperCase()})`,
@@ -493,7 +485,7 @@ export default function App() {
                 )}
                 aria-label="New Chat"
               >
-                <SquarePen className="h-3.5 w-3.5" />
+                <SquarePen className="h-[17px] w-[17px]" />
               </button>
             </div>
 
@@ -503,15 +495,24 @@ export default function App() {
             >
               <span
                 data-tauri-drag-region
-                className="truncate text-[13px] font-medium tracking-tight"
+                className="truncate text-[14.5px] font-semibold tracking-[-0.015em]"
+                style={{ color: "var(--text-primary)" }}
               >
                 {compareMode
                   ? tr(lang, "並列比較", "Compare")
-                  : currentSession?.title ?? "Noah's Ark"}
+                  : (currentSession?.messages.length ?? 0) > 0
+                    ? currentSession?.title ?? "Noah's Ark"
+                    : "Noah's Ark"}
               </span>
 
               {currentSession?.temporary && !compareMode && (
-                <span className="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                <span
+                  className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                  style={{
+                    backgroundColor: "var(--nav-active-bg)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
                   {tr(lang, "一時チャット", "Temporary")}
                 </span>
               )}
@@ -519,15 +520,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void refreshModels()}
-                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors duration-100 ${
-                  connectionStatus === "connected"
-                    ? "border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-400 hover:bg-emerald-500/[0.14]"
-                    : connectionStatus === "error"
-                      ? "border-rose-500/20 bg-rose-500/[0.08] text-rose-400 hover:bg-rose-500/[0.14]"
-                      : isLight
-                        ? "border-black/10 bg-black/[0.04] text-zinc-500 hover:bg-black/[0.07]"
-                        : "border-white/10 bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08]"
-                }`}
+                className="flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+                style={{ color: "var(--text-muted)" }}
                 title={tr(
                   lang,
                   "クリックで再接続テスト",
@@ -706,14 +700,14 @@ export default function App() {
         </div>
       ) : (
         <>
-          <div className="animate-view-in flex min-h-0 flex-1 overflow-hidden select-text">
+          <div className="workspace-layout animate-view-in flex min-h-0 flex-1 overflow-hidden select-text">
             {!sidebarCollapsed && (
               <Sidebar onOpenSettings={() => openSettingsAt("general")} />
             )}
 
             <main className="flex min-w-0 flex-1 flex-col">
               {lastError && (
-                <div className="mx-auto mt-2.5 w-full max-w-[740px] px-4">
+                <div className="mx-auto mt-2 w-full max-w-[768px] px-4">
                   <div
                     className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                       isLight

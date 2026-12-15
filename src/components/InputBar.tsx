@@ -859,10 +859,10 @@ export function InputBar({ centered = false }: InputBarProps) {
       (text.trim() || attachments.length > 0 || images.length > 0),
   );
 
-  const iconBtnCls = `flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-75 disabled:opacity-35 ${
+  const iconBtnCls = `flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-75 disabled:opacity-35 ${
     isLight
       ? "text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900"
-      : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
+      : "text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
   }`;
 
   const permBtnCls =
@@ -887,10 +887,10 @@ export function InputBar({ centered = false }: InputBarProps) {
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
       className={
-        centered ? "w-full max-w-[740px] px-4" : "w-full px-4 pb-4 pt-1"
+        centered ? "composer-wrap w-full max-w-[768px] px-4" : "w-full px-4 pb-4 pt-1"
       }
     >
-      <div className={centered ? "w-full" : "mx-auto max-w-[740px]"}>
+      <div className={centered ? "w-full" : "composer-wrap mx-auto max-w-[768px]"}>
         <input
           ref={fileInputRef}
           type="file"
@@ -1146,16 +1146,13 @@ export function InputBar({ centered = false }: InputBarProps) {
                 : tr(lang, "何でも質問してください...", "Ask anything...")
             }
             disabled={isStreaming || compacting}
-            className={`max-h-48 min-h-[54px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-[14.5px] leading-relaxed outline-none disabled:opacity-50 ${
-              isLight
-                ? "text-zinc-900 placeholder-zinc-400"
-                : "text-zinc-100 placeholder-zinc-500"
-            }`}
+            className="composer-textarea max-h-48 min-h-[54px] w-full resize-none bg-transparent px-5 pb-2 pt-4 text-[15px] leading-relaxed outline-none disabled:opacity-50"
+            style={{ color: "var(--text-primary)" }}
           />
 
           {/* Composer toolbar: Left = + | Model & Profile Picker (with right-side Usage flyout) | Permission + Modes / Right = Mic + Send */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 pb-2.5 pt-1">
-            <div className="flex flex-wrap items-center gap-1">
+          <div className="composer-toolbar flex flex-wrap items-center justify-between gap-2 px-3.5 pb-3 pt-1">
+            <div className="composer-toolbar-main flex min-w-0 flex-wrap items-center gap-1.5">
               <PlusActionMenu
                 lang={lang}
                 disabled={isStreaming || compacting || attachProcessing}
@@ -1292,17 +1289,17 @@ export function InputBar({ centered = false }: InputBarProps) {
               )}
             </div>
 
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="composer-toolbar-send ml-auto flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={toggleVoiceInput}
                 disabled={isStreaming || compacting}
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors duration-100 disabled:opacity-35 ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-100 disabled:opacity-35 ${
                   listening
                     ? "bg-rose-500/15 text-rose-400"
                     : isLight
                       ? "text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900"
-                      : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
+                      : "text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
                 }`}
                 title={
                   listening
@@ -1326,26 +1323,32 @@ export function InputBar({ centered = false }: InputBarProps) {
                 <button
                   type="button"
                   onClick={() => void abortCurrentSession()}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950 shadow-sm transition-opacity duration-100 hover:bg-white"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-opacity duration-100 hover:opacity-90"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
                   title={tr(lang, "停止 (Esc)", "Stop (Esc)")}
                   aria-label="Stop generation"
                 >
-                  <Square className="h-3 w-3 fill-current" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!canSend}
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-100 disabled:cursor-not-allowed disabled:opacity-30 ${
-                    canSend
-                      ? isLight
-                        ? "bg-zinc-900 text-white shadow-sm hover:bg-zinc-800"
-                        : "bg-zinc-100 text-zinc-950 shadow-sm hover:bg-white"
-                      : isLight
-                        ? "bg-black/[0.08] text-zinc-400"
-                        : "bg-white/[0.08] text-zinc-500"
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-100 disabled:cursor-not-allowed disabled:opacity-30 ${
+                    canSend ? "hover:opacity-90" : ""
                   }`}
+                  style={
+                    !canSend
+                      ? {
+                          backgroundColor: "var(--nav-active-bg)",
+                          color: "var(--text-muted)",
+                        }
+                      : {
+                          backgroundColor: "var(--accent)",
+                          color: "var(--accent-fg)",
+                        }
+                  }
                   title={
                     config?.ui.sendOnEnter === false
                       ? tr(lang, "送信 (Ctrl+Enter)", "Send (Ctrl+Enter)")
@@ -1360,10 +1363,10 @@ export function InputBar({ centered = false }: InputBarProps) {
           </div>
         </div>
 
-        {/* ステータスバー OFF 時はコンポーザー直下に 1 行の静かなコンテキスト長のみ表示 */}
-        {config?.ui.showStatusBar !== true && (
+        {/* ステータスバー OFF 時は会話中のみコンポーザー直下に静かなコンテキスト長を表示（空画面は静寂を保つ） */}
+        {!centered && config?.ui.showStatusBar !== true && (
           <div
-            className="mt-1.5 flex items-center justify-end gap-3 px-1 font-mono text-[11px] tabular-nums"
+            className="mt-2 flex items-center justify-center gap-3 px-2 font-mono text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}
           >
             {text.length > 0 && (

@@ -130,55 +130,30 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
       !isServerStarting && connectionStatus === "error" && !bannerDismissed;
 
     return (
-      <div className="flex flex-1 flex-col items-center justify-center px-4 pb-16">
-        <div className="mb-5 flex w-full max-w-[740px] flex-col items-center text-center px-4">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.03] shadow-sm">
-            <svg
-              className="h-5 w-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <defs>
-                <linearGradient id="ark-hero-star" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#60a5fa" />
-                  <stop offset="48%" stopColor="#a78bfa" />
-                  <stop offset="100%" stopColor="#34d399" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
-                fill="url(#ark-hero-star)"
-              />
-            </svg>
-          </div>
+      <div className="chat-empty-state flex flex-1 flex-col items-center justify-center pb-20">
+        {/* Ollama / ChatGPT calm typographic hero */}
+        <div className="mb-8 flex w-full max-w-[768px] flex-col items-center px-4 text-center">
           <h1
-            className="text-[22px] font-medium tracking-[-0.025em]"
+            className="text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
             style={{ color: "var(--text-primary)" }}
           >
             {tr(lang, "何をお手伝いしましょうか？", "What can I help you with?")}
           </h1>
-          <div
-            className="mt-1.5 flex items-center gap-2 font-mono text-[11px]"
-            style={{ color: "var(--text-muted)" }}
-          >
-            <span>{currentSession.model || config?.defaultModel || "Noah's Ark"}</span>
-            <span>·</span>
-            <span>
-              {isServerStarting
-                ? tr(lang, "ローカルサーバー起動中...", "Starting local server...")
-                : connectionStatus === "connected"
-                  ? config?.apiUrl
-                  : tr(lang, "未接続", "Disconnected")}
-            </span>
-          </div>
+          {isServerStarting && (
+            <p
+              className="mt-2 text-xs"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {tr(lang, "ローカルサーバー起動中...", "Starting local server...")}
+            </p>
+          )}
         </div>
 
         {/* 3-Tier 自動起動中の静かな 1 行ステータス */}
         {isServerStarting && (
-          <div className="mb-2.5 w-full max-w-[740px] px-4">
+          <div className="mb-3 w-full max-w-[768px] px-4">
             <div
-              className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -204,9 +179,9 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
 
         {/* 未接続時のみ表示する 1 行の静かな再接続バー */}
         {showOfflineBanner && (
-          <div className="mb-2.5 w-full max-w-[740px] px-4">
+          <div className="mb-3 w-full max-w-[768px] px-4">
             <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -367,7 +342,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         <InputBar centered />
 
         {presets.length > 0 && (
-          <div className="mt-3 flex w-full max-w-[740px] flex-wrap items-center justify-center gap-1.5 px-4">
+          <div className="mt-5 flex w-full max-w-[768px] flex-wrap items-center justify-center gap-2 px-4">
             {presets.map((preset) => {
               const active = config?.systemPrompt === preset.content;
               return (
@@ -375,19 +350,17 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   key={preset.id}
                   type="button"
                   onClick={() => void setSystemPrompt(preset.content)}
-                  className="rounded-full border px-3 py-1 text-[11.5px] transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                  style={{
-                    backgroundColor: active
-                      ? "var(--nav-active-bg)"
-                      : "transparent",
-                    borderColor: active
-                      ? "var(--border-strong)"
-                      : "var(--border-subtle)",
-                    color: active
-                      ? "var(--text-primary)"
-                      : "var(--text-secondary)",
-                    fontWeight: active ? 500 : 400,
-                  }}
+                  className="prompt-chip px-3.5 py-1.5 text-[12px] transition-colors duration-100"
+                  style={
+                    active
+                      ? {
+                          backgroundColor: "var(--nav-active-bg)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--text-primary)",
+                          fontWeight: 500,
+                        }
+                      : undefined
+                  }
                 >
                   {preset.name}
                 </button>
@@ -404,9 +377,9 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className={`flex-1 overflow-y-auto px-4 py-7 ${fontSizeClass}`}
+        className={`flex-1 overflow-y-auto px-4 py-8 sm:px-6 ${fontSizeClass}`}
       >
-        <div className="mx-auto flex max-w-[740px] flex-col gap-7">
+        <div className="chat-reading-column mx-auto flex flex-col gap-8">
           {messages.map((msg, idx) => {
             const isLastAssistant =
               !isStreaming &&

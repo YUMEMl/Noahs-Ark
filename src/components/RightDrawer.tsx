@@ -229,18 +229,17 @@ export function RightDrawer() {
 
   return (
     <aside
-      className="animate-view-in flex h-full w-[288px] shrink-0 flex-col border-l text-xs"
+      className="right-drawer animate-view-in flex h-full w-[288px] shrink-0 flex-col text-xs"
       style={{
         backgroundColor: "var(--bg-sidebar)",
-        borderColor: "var(--border-subtle)",
         color: "var(--text-primary)",
       }}
     >
-      {/* Segmented pill tab bar (macOS / Linear Inspector style) */}
-      <div className="border-b px-3 py-2.5" style={hairline}>
+      {/* Segmented pill tab bar (ChatGPT / macOS Inspector style) */}
+      <div className="px-3 pb-2 pt-2.5">
         <div
           className="grid grid-cols-4 gap-0.5 rounded-xl p-1"
-          style={{ backgroundColor: "var(--bg-surface)" }}
+          style={{ backgroundColor: "var(--bg-muted)" }}
         >
           {tabs.map((item) => {
             const Icon = item.icon;
