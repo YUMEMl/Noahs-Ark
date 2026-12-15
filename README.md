@@ -84,7 +84,7 @@ Official MIT-licensed models tuned for Noah's Ark are available on Hugging Face 
 
 | Quantization | GPU VRAM | Verified Context (RTX 2080 Ti 11 GB) | KV Cache | Speed |
 | :--- | :--- | :--- | :---: | :---: |
-| `Q8_0` | 12–24 GB | Reference quality | `q8_0` | — |
+| `Q8_0` | 12–24 GB | `8K` (9,981 MiB peak) · Reference quality | `q8_0` | ~48–49 tok/s |
 | `Q6_K` | 11–12 GB+ | `128K` (9,767 MiB peak, 110K NIAH PASS) | `q8_0` | ~55–64 tok/s |
 | `Q4_K_M` | 8 GB+ | `32K`–`64K` (~6.4 GiB peak) | `q8_0` | ~70–72 tok/s |
 | `IQ4_XS` | 8–12 GB | **`256K`** (8,805 MiB peak, 227K NIAH PASS) | `q4_0` | ~76–79 tok/s |
