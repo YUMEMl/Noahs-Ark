@@ -82,7 +82,7 @@ Noah's Ark 向けに最適化した MIT ライセンスのオープンモデル�
 - [Noah's Ark 9B v4 (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF) — ネイティブ 256K コンテキスト対応のハイブリッド構造 9B モデル（`Q8_0` / `Q6_K` / `Q5_K_M` / `Q4_K_M` / `IQ4_XS` ＋ 画像認識用 `mmproj`）。
 - [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M) — フルスクラッチ学習した 126M 4 クラス意図ルーター（`chat` / `code` / `rag` / `agent`、評価正答率 96.7%、CPU 動作時 VRAM `0 MiB`）。
 
-| 量子化 | 目安 GPU VRAM | 実測コンテキスト（RTX 2080 Ti 11 GB） | KV キャッシュ | 生成速度 |
+| 量子化 | 目安 GPU VRAM | 実測コンテキスト（RTX 4070 Ti 12 GB） | KV キャッシュ | 生成速度 |
 | :--- | :--- | :--- | :---: | :---: |
 | `Q8_0` | 12–24 GB | リファレンス最高精度 | `q8_0` | — |
 | `Q6_K` | 11–12 GB 以上 | `128K`（ピーク 9,767 MiB・110K NIAH PASS） | `q8_0` | ~55–64 tok/s |
