@@ -1142,6 +1142,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     await get().updateServerConfig(preset);
     const mainUrl = `http://${preset.host || "127.0.0.1"}:${preset.port}`;
     await get().setApiUrl(mainUrl);
+    // Keep the visible session/model badge in sync with the detected GGUF alias.
+    if (preset.modelAlias?.trim()) {
+      await get().setModel(preset.modelAlias.trim());
+    }
     if (preset.launchRouter) {
       const currentRouter = get().config?.router;
       await get().setRouterConfig({

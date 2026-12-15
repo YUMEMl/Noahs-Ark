@@ -96,7 +96,11 @@ export function PermissionPicker({
         permissionOptions.find((p) => p.level === permissionLevel)
           ?.title ?? tr(lang, "オフ", "Off")
       }`}
-      aria-label="Command execution permission level"
+      aria-label={tr(
+        lang,
+        "コマンド実行権限レベル",
+        "Command execution permission level",
+      )}
     >
       <PermissionIcon level={permissionLevel} className="h-3.5 w-3.5" />
     </button>

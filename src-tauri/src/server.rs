@@ -14,7 +14,8 @@ pub const SERVER_LOG_EVENT_NAME: &str = "llm:server-log";
 pub const SERVER_STATUS_EVENT_NAME: &str = "llm:server-status";
 const MAX_LOG_LINES: usize = 300;
 const HEALTH_POLL_INTERVAL_MS: u64 = 400;
-const HEALTH_POLL_TIMEOUT_SECS: u64 = 120;
+// Large MoE GGUFs can take several minutes to cold-load before /health is ready.
+const HEALTH_POLL_TIMEOUT_SECS: u64 = 300;
 
 pub type SharedServer = Arc<Mutex<ServerManager>>;
 pub type SharedChildHandle = Arc<std::sync::Mutex<Option<Child>>>;

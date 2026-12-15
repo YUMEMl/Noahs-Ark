@@ -3,6 +3,8 @@ export type ReasoningEffort = "low" | "medium" | "high";
 export interface ModelParams {
   temperature: number;
   topP: number;
+  /** Local llama.cpp chat template control; null keeps the model template default. */
+  enableThinking?: boolean | null;
   topK: number | null;
   minP: number | null;
   typicalP?: number | null;

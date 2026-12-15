@@ -46,15 +46,14 @@ export function SettingsModal({
         color: "var(--text-primary)",
       }}
     >
-      {/* 左 240px ナビゲーション（モノクロームサイドバー） */}
+      {/* 左 240px ナビゲーション（ChatGPT / Ollama フラットレール） */}
       <nav
-        className="flex w-[240px] shrink-0 flex-col border-r px-2.5 py-3"
+        className="settings-sidebar flex w-[240px] shrink-0 flex-col px-2.5 py-4"
         style={{
           backgroundColor: "var(--bg-sidebar)",
-          borderColor: "var(--border-subtle)",
         }}
       >
-        <div className="flex-1 space-y-4 overflow-y-auto">
+        <div className="flex-1 space-y-5 overflow-y-auto">
           {NAV_GROUPS.map((groupSpec) => {
             const items = SETTINGS_NAV_ENTRIES.filter(
               (n) => n.group === groupSpec.ja,
@@ -62,7 +61,7 @@ export function SettingsModal({
             return (
               <div key={groupSpec.ja}>
                 <div
-                  className="mb-1 px-2 text-[11px] font-medium"
+                  className="mb-1.5 px-2.5 text-[11px] font-medium"
                   style={{ color: "var(--text-muted)" }}
                 >
                   {lang === "en" ? groupSpec.en : groupSpec.ja}
@@ -76,25 +75,25 @@ export function SettingsModal({
                         key={item.id}
                         type="button"
                         onClick={() => onNavigate(item.id)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors duration-100 ${
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors duration-100 ${
                           active
                             ? "font-medium"
-                            : "hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
+                            : "hover:bg-black/[0.045] dark:hover:bg-white/[0.06]"
                         }`}
                         style={
                           active
                             ? {
-                                backgroundColor: "var(--nav-accent-bg)",
-                                color: "var(--nav-accent-text)",
+                                backgroundColor: "var(--nav-active-bg)",
+                                color: "var(--nav-active-text)",
                               }
                             : { color: "var(--text-secondary)" }
                         }
                       >
                         <Icon
-                          className="h-3.5 w-3.5 shrink-0"
+                          className="h-4 w-4 shrink-0"
                           style={{
                             color: active
-                              ? "var(--nav-accent-text)"
+                              ? "var(--nav-active-text)"
                               : "var(--text-muted)",
                           }}
                         />
@@ -110,9 +109,8 @@ export function SettingsModal({
           })}
         </div>
         <div
-          className="mt-2 border-t px-2 pt-2.5 font-mono text-[10.5px] tabular-nums"
+          className="mt-2 px-2.5 pt-2.5 font-mono text-[10.5px] tabular-nums"
           style={{
-            borderColor: "var(--border-subtle)",
             color: "var(--text-muted)",
           }}
         >
@@ -121,10 +119,10 @@ export function SettingsModal({
       </nav>
 
       {/* 右ペイン：中央寄せ max-w-[680px]・全項目オートセーブ */}
-      <div className="flex-1 overflow-y-auto px-6 py-6">
+      <div className="settings-content min-w-0 flex-1 overflow-y-auto px-6 py-6">
         <div
           key={tab}
-          className="animate-view-in mx-auto max-w-[680px] space-y-6"
+          className="settings-page animate-view-in mx-auto max-w-[760px] space-y-7"
         >
           {tab === "general" && <GeneralTab onSavedPulse={onSavedPulse} />}
           {tab === "keybindings" && (

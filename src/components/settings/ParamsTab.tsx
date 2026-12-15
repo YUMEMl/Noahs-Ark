@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Gauge,
   Plus,
   RotateCcw,
   Trash2,
@@ -9,7 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import { useChatStore } from "../../store/chatStore";
-import type { ModelParams, ReasoningEffort } from "../../types/llm";
+import type { ModelParams, ParamPreset, ReasoningEffort } from "../../types/llm";
 import { SelectMenu } from "../ui/SelectMenu";
 import {
   DEFAULT_MODEL_PARAMS,
@@ -22,6 +23,32 @@ import {
   SECONDARY_BTN_CLS as secondaryBtnCls,
   type SettingsTabProps,
 } from "./shared";
+
+const CONTEXT_LIMIT_STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
+
+function contextSliderIndex(value: number | null | undefined): number {
+  if (!value) return 0;
+  let nearestIndex = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  CONTEXT_LIMIT_STOPS.forEach((stop, index) => {
+    const distance = Math.abs(stop - value);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = index + 1;
+    }
+  });
+  return nearestIndex;
+}
+
+function formatContextLimit(
+  value: number | null | undefined,
+  lang: "ja" | "en",
+): string {
+  if (value == null) return tr(lang, "自動", "Auto");
+  return value >= 1024
+    ? `${Math.round(value / 1024).toLocaleString()}K`
+    : value.toLocaleString();
+}
 
 export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
   const config = useChatStore((s) => s.config);
@@ -42,6 +69,9 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
   const [showAdvancedSamplers, setShowAdvancedSamplers] = useState(false);
   const [tempDraft, setTempDraft] = useState(activeParams.temperature);
   const [topPDraft, setTopPDraft] = useState(activeParams.topP);
+  const [contextSliderDraft, setContextSliderDraft] = useState(
+    contextSliderIndex(activeParams.contextLimit),
+  );
   const [stopDraft, setStopDraft] = useState(
     (activeParams.stop ?? []).join("\n"),
   );
@@ -55,12 +85,49 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
   useEffect(() => {
     setTempDraft(activeParams.temperature);
     setTopPDraft(activeParams.topP);
+    setContextSliderDraft(contextSliderIndex(activeParams.contextLimit));
     setStopDraft((activeParams.stop ?? []).join("\n"));
     setGrammarDraft(activeParams.grammar ?? "");
   }, [activeParams]);
 
   if (!config) return null;
   const lang = resolveLanguage(config.ui.language);
+  const modelQuickPresets: ParamPreset[] = [
+    {
+      id: "preset-noahs-ark-recommended",
+      name: tr(lang, "Noah’s Ark 9B · 推奨", "Noah’s Ark 9B · Recommended"),
+      description: tr(
+        lang,
+        "Temperature 0.60 · Top-P 0.95 · Thinking 有効",
+        "Temperature 0.60 · Top-P 0.95 · Thinking on",
+      ),
+      params: {
+        ...DEFAULT_MODEL_PARAMS,
+        temperature: 0.6,
+        topP: 0.95,
+        enableThinking: true,
+      },
+    },
+    {
+      id: "preset-noahs-ark-fast",
+      name: tr(lang, "Noah’s Ark 9B · 高速", "Noah’s Ark 9B · Fast"),
+      description: tr(
+        lang,
+        "Temperature 0.60 · Top-P 0.95 · Thinking 無効",
+        "Temperature 0.60 · Top-P 0.95 · Thinking off",
+      ),
+      params: {
+        ...DEFAULT_MODEL_PARAMS,
+        temperature: 0.6,
+        topP: 0.95,
+        enableThinking: false,
+      },
+    },
+  ];
+  const allParamPresets = [
+    ...modelQuickPresets,
+    ...(config.paramPresets ?? []),
+  ];
 
   const patchParams = async (patch: Partial<ModelParams>) => {
     await updateParams({ ...activeParams, ...patch });
@@ -119,20 +186,23 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
       }
     >
       <div className="space-y-3 p-3.5">
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          {(config.paramPresets ?? []).map((pp) => {
+        <div className="param-presets-grid grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {allParamPresets.map((pp) => {
             const isBuiltIn = pp.id.startsWith("preset-");
             const isActive =
               Math.abs(
                 pp.params.temperature - activeParams.temperature,
               ) < 0.005 &&
               Math.abs(pp.params.topP - activeParams.topP) < 0.005 &&
+              (pp.params.enableThinking ?? null) ===
+                (activeParams.enableThinking ?? null) &&
               (pp.params.dryMultiplier ?? null) ===
                 (activeParams.dryMultiplier ?? null);
             return (
               <div
                 key={pp.id}
-                className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
+                className="param-preset-option flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
+                data-active={isActive}
                 style={{
                   backgroundColor: isActive
                     ? "var(--nav-active-bg)"
@@ -221,8 +291,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     </GroupSheet>
 
     <GroupSheet label={tr(lang, "サンプリング", "Sampling")}>
-      <div className="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2">
-        <div>
+      <div className="sampling-slider-grid grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+        <div className="sampling-slider-cell">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-medium">Temperature</span>
             <span className="font-mono text-[11px]">
@@ -236,16 +306,30 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             step={0.01}
             value={tempDraft}
             onChange={(e) => setTempDraft(Number(e.target.value))}
-            onMouseUp={() =>
-              void patchParams({ temperature: tempDraft })
-            }
-            onKeyUp={() =>
-              void patchParams({ temperature: tempDraft })
-            }
+            onPointerUp={(e) => {
+              const value = Number(e.currentTarget.value);
+              setTempDraft(value);
+              void patchParams({ temperature: value });
+            }}
+            onBlur={(e) => {
+              const value = Number(e.currentTarget.value);
+              if (Math.abs(value - activeParams.temperature) >= 0.001) {
+                void patchParams({ temperature: value });
+              }
+            }}
+            onKeyUp={(e) => {
+              const value = Number(e.currentTarget.value);
+              setTempDraft(value);
+              void patchParams({ temperature: value });
+            }}
+            aria-label="Temperature"
+            style={{
+              ["--range-pct" as string]: `${Math.min(100, Math.max(0, (tempDraft / 2) * 100))}%`,
+            }}
             className="w-full"
           />
         </div>
-        <div>
+        <div className="sampling-slider-cell">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-medium">Top-P</span>
             <span className="font-mono text-[11px]">
@@ -259,18 +343,36 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             step={0.01}
             value={topPDraft}
             onChange={(e) => setTopPDraft(Number(e.target.value))}
-            onMouseUp={() => void patchParams({ topP: topPDraft })}
-            onKeyUp={() => void patchParams({ topP: topPDraft })}
+            onPointerUp={(e) => {
+              const value = Number(e.currentTarget.value);
+              setTopPDraft(value);
+              void patchParams({ topP: value });
+            }}
+            onBlur={(e) => {
+              const value = Number(e.currentTarget.value);
+              if (Math.abs(value - activeParams.topP) >= 0.001) {
+                void patchParams({ topP: value });
+              }
+            }}
+            onKeyUp={(e) => {
+              const value = Number(e.currentTarget.value);
+              setTopPDraft(value);
+              void patchParams({ topP: value });
+            }}
+            aria-label="Top-P"
+            style={{
+              ["--range-pct" as string]: `${Math.min(100, Math.max(0, ((topPDraft - 0.01) / 0.99) * 100))}%`,
+            }}
             className="w-full"
           />
         </div>
       </div>
 
       <div
-        className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3"
+        className="sampling-fields-grid grid grid-cols-1 gap-3 p-4 sm:grid-cols-3"
         style={hairline}
       >
-        <div>
+        <div className="sampling-param-field">
           <label className="mb-1 block text-xs font-medium">
             Max Tokens
           </label>
@@ -290,7 +392,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             style={inputStyle}
           />
         </div>
-        <div>
+        <div className="sampling-param-field">
           <label className="mb-1 block text-xs font-medium">
             Reasoning Effort
           </label>
@@ -314,26 +416,129 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             ariaLabel="Reasoning effort"
           />
         </div>
-        <div>
+        <div className="sampling-param-field">
           <label className="mb-1 block text-xs font-medium">
-            Context Limit
+            {tr(lang, "Thinking モード", "Thinking mode")}
           </label>
-          <input
-            type="number"
-            min={512}
-            step={1024}
-            defaultValue={activeParams.contextLimit ?? ""}
-            key={`ctx-${activeParams.contextLimit ?? "auto"}`}
-            onBlur={(e) => {
-              const v = parseOptInt(e.target.value);
+          <SelectMenu
+            value={
+              activeParams.enableThinking == null
+                ? ""
+                : activeParams.enableThinking
+                  ? "on"
+                  : "off"
+            }
+            onChange={(v) => {
               void patchParams({
-                contextLimit: v && v >= 512 ? v : null,
+                enableThinking:
+                  v === "on" ? true : v === "off" ? false : null,
               });
             }}
-            placeholder={tr(lang, "自動", "Auto")}
-            className={`${inputCls} font-mono`}
-            style={inputStyle}
+            className="w-full"
+            options={[
+              { value: "", label: tr(lang, "モデル既定", "Model default") },
+              { value: "on", label: tr(lang, "有効", "On") },
+              {
+                value: "off",
+                label: tr(lang, "無効・高速回答", "Off · faster replies"),
+              },
+            ]}
+            ariaLabel={tr(lang, "Thinking モード", "Thinking mode")}
           />
+          <p
+            className="mt-1 text-[10px] leading-relaxed"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {tr(
+              lang,
+              "対応するローカル llama.cpp モデルに適用します。",
+              "Applied to compatible local llama.cpp models.",
+            )}
+          </p>
+        </div>
+      </div>
+
+      <div className="context-length-control" style={hairline}>
+        <div className="context-length-heading">
+          <div className="context-length-copy">
+            <Gauge className="context-length-icon" aria-hidden="true" />
+            <div>
+              <div className="context-length-title">
+                {tr(lang, "コンテキスト長", "Context length")}
+              </div>
+              <p className="context-length-description">
+                {tr(
+                  lang,
+                  "会話でモデルが参照できる量です。長くするとメモリ使用量が増えます。",
+                  "Controls how much of the conversation the model can use. Longer context uses more memory.",
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="context-length-value-wrap">
+            <span className="context-length-value">
+              {formatContextLimit(activeParams.contextLimit, lang)}
+            </span>
+            <input
+              type="number"
+              min={512}
+              step={1024}
+              defaultValue={activeParams.contextLimit ?? ""}
+              key={`ctx-${activeParams.contextLimit ?? "auto"}`}
+              onBlur={(e) => {
+                const v = parseOptInt(e.target.value);
+                void patchParams({ contextLimit: v && v >= 512 ? v : null });
+              }}
+              placeholder={tr(lang, "手動入力", "Custom")}
+              aria-label={tr(lang, "コンテキスト長を数値で入力", "Enter context length")}
+              className="context-length-number font-mono"
+              style={inputStyle}
+            />
+          </div>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={CONTEXT_LIMIT_STOPS.length}
+          step={1}
+          value={contextSliderDraft}
+          aria-label={tr(lang, "コンテキスト長", "Context length")}
+          onChange={(e) => setContextSliderDraft(Number(e.target.value))}
+          onPointerUp={(e) => {
+            const selectedIndex = Number(e.currentTarget.value);
+            const value = CONTEXT_LIMIT_STOPS[selectedIndex - 1] ?? null;
+            void patchParams({ contextLimit: value });
+          }}
+          onBlur={(e) => {
+            const selectedIndex = Number(e.currentTarget.value);
+            const value = CONTEXT_LIMIT_STOPS[selectedIndex - 1] ?? null;
+            if ((activeParams.contextLimit ?? null) !== value) {
+              void patchParams({ contextLimit: value });
+            }
+          }}
+          onKeyUp={(e) => {
+            const selectedIndex = Number(e.currentTarget.value);
+            const value = CONTEXT_LIMIT_STOPS[selectedIndex - 1] ?? null;
+            void patchParams({ contextLimit: value });
+          }}
+          style={{
+            ["--range-pct" as string]: `${Math.round((contextSliderDraft / CONTEXT_LIMIT_STOPS.length) * 100)}%`,
+          }}
+          className="context-length-range"
+        />
+        <div className="context-length-ticks" aria-hidden="true">
+          {[null, ...CONTEXT_LIMIT_STOPS].map((value, index, values) => (
+            <span
+              key={value ?? "auto"}
+              data-edge={
+                index === 0 ? "start" : index === values.length - 1 ? "end" : undefined
+              }
+              data-active={contextSliderDraft === contextSliderIndex(value)}
+              style={{ left: `${(index / (values.length - 1)) * 100}%` }}
+            >
+              {formatContextLimit(value, lang)}
+            </span>
+          ))}
         </div>
       </div>
 
@@ -341,7 +546,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         <button
           type="button"
           onClick={() => setShowAdvancedSamplers((v) => !v)}
-          className="flex w-full items-center justify-between text-left"
+          className="advanced-samplers-toggle flex w-full items-center justify-between text-left"
         >
           <span className="text-xs font-medium">
             {tr(
@@ -496,7 +701,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     </GroupSheet>
 
     <GroupSheet label={tr(lang, "システムプロンプト", "System Prompt")}>
-      <div className="space-y-3 p-4">
+      <div className="system-prompt-editor space-y-3 p-4">
         <textarea
           rows={4}
           value={systemPromptDraft}
@@ -537,13 +742,15 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
           </button>
         </div>
       </div>
+      <div className="prompt-preset-list">
       {config.promptPresets.map((preset) => {
         const active =
           config.systemPrompt.trim() === preset.content.trim();
         return (
           <div
             key={preset.id}
-            className="flex items-center justify-between gap-2 px-3 py-2"
+            className="prompt-preset-row flex items-center justify-between gap-2 px-3 py-2"
+            data-active={active}
             style={hairline}
           >
             <button
@@ -553,7 +760,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                 void setSystemPrompt(preset.content);
                 onSavedPulse();
               }}
-              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+              className="prompt-preset-select flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
             >
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -597,6 +804,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
           </div>
         );
       })}
+      </div>
     </GroupSheet>
   </>
   );

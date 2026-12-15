@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import React, { type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatView } from "../src/components/ChatView";
+import { ModelProfileUsagePicker } from "../src/components/input/ModelProfileUsagePicker";
 import { CompareView } from "../src/components/CompareView";
 import { InputBar } from "../src/components/InputBar";
 import { RightDrawer } from "../src/components/RightDrawer";
@@ -107,6 +108,23 @@ function buildFixtureSession(withMessages: boolean): Session {
             id: "a1",
             role: "assistant",
             content: "| Mode | Context |\n|---|---|\n| Daily | 32K |\n| Dev | 256K |",
+            reasoning: "Inspecting the available context settings.",
+            taskProgress: {
+              focus: "Verifying 256K context",
+              steps: [
+                { title: "Inspect model metadata", status: "done" },
+                { title: "Confirm runtime support", status: "in_progress" },
+              ],
+            },
+            toolCalls: [
+              {
+                id: "tool-1",
+                name: "inspect_context",
+                arguments: "{}",
+                result: "256K supported",
+                ok: true,
+              },
+            ],
             createdAt: "2026-12-08T00:00:02Z",
           },
         ]
@@ -214,7 +232,7 @@ describe("UI component render smoke & design-system invariants", () => {
     const sidebarHtml = renderStatic(
       <Sidebar onOpenSettings={() => {}} />,
     );
-    expect(sidebarHtml).toContain("w-[240px]");
+    expect(sidebarHtml).toContain("width:240px");
     expect(sidebarHtml).toContain(`v${APP_VERSION}`);
 
     const emptyJa = renderStatic(<ChatView />);
@@ -242,7 +260,62 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(activeHtml).toContain("git status");
     expect(activeHtml).toContain("Allow &amp; Run");
     expect(activeHtml).toContain("var(--accent-fg)");
+    expect(activeHtml).toContain('class="assistant-activity-card"');
+    expect(activeHtml).toContain("Activity");
+    expect(activeHtml).toContain("Tool calls");
+    expect(activeHtml).toContain("Thinking");
     useChatStore.setState({ pendingCommandApproval: null });
+  });
+
+  test("conversation send errors provide localized retry and connection settings actions", () => {
+    for (const lang of ["ja", "en"] as const) {
+      seedStore(lang, true);
+      const config = useChatStore.getState().config!;
+      useChatStore.setState({
+        lastError: "Connection refused",
+        config: {
+          ...config,
+          server: { ...config.server, binaryPath: "llama-server.exe", modelPath: "model.gguf" },
+        },
+      });
+      const html = renderStatic(<ChatView onOpenSettings={() => {}} />);
+      expect(html).toContain('role="alert"');
+      expect(html).toContain(lang === "ja" ? "回答を生成できませんでした" : "Could not generate a response");
+      expect(html).toContain(lang === "ja" ? "再試行" : "Retry");
+      expect(html).toContain(lang === "ja" ? "接続設定" : "Connection settings");
+      expect(html).toContain(lang === "ja" ? "サーバー起動" : "Start server");
+      expect(html).toContain("Connection refused");
+      expect(html).not.toMatch(/<select\b/i);
+    }
+    useChatStore.setState({ lastError: null });
+  });
+
+  test("model picker keeps refresh available and shows the model each profile will activate", () => {
+    for (const lang of ["ja", "en"] as const) {
+      seedStore(lang, false);
+      useChatStore.setState({ models: ["noahs-ark-9b"] });
+      const html = renderStatic(
+        <ModelProfileUsagePicker
+          lang={lang}
+          isLight={false}
+          ctxPct={0}
+          ctxLimit={32768}
+          estTokens={0}
+          modelMenuOpen
+          setModelMenuOpen={() => {}}
+          usagePanelOpen={false}
+          setUsagePanelOpen={() => {}}
+          setPlusMenuOpen={() => {}}
+          setPermMenuOpen={() => {}}
+          modelMenuRef={React.createRef<HTMLDivElement>()}
+        />,
+      );
+      expect(html).toContain(lang === "ja" ? "使用可能なモデル (1)" : "Available models (1)");
+      expect(html).toContain(lang === "ja" ? "更新" : "Refresh");
+      expect(html).toContain("noahs-ark-9b");
+      expect(html).toContain("gpt-4o");
+      expect(html).not.toMatch(/<select\b/i);
+    }
   });
 
   test("SettingsModal renders all 8 tabs in JA & EN with 240px rail, 256K presets, and zero native <select>", () => {

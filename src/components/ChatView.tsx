@@ -1,10 +1,12 @@
 import {
   ArrowDown,
+  AlertCircle,
   Check,
   Cloud,
   Cpu,
   Download,
   Radar,
+  RotateCcw,
   ShieldAlert,
   Terminal,
   X,
@@ -48,6 +50,8 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   );
   const pendingCommandApproval = useChatStore((s) => s.pendingCommandApproval);
   const respondCommandApproval = useChatStore((s) => s.respondCommandApproval);
+  const lastError = useChatStore((s) => s.lastError);
+  const clearError = useChatStore((s) => s.clearError);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -66,7 +70,16 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         : "text-sm";
 
   const messages = currentSession?.messages ?? [];
+  const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
+  const showConversationError = Boolean(lastError && messages.length > 0);
   const isStreaming = Boolean(currentSession?.isStreaming || streamingMessage);
+  const hasConfiguredLocalServer = Boolean(
+    config?.server.binaryPath.trim() && config?.server.modelPath.trim(),
+  );
+  const isLocalEndpoint = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(
+    config?.apiUrl ?? "",
+  );
+  const isServerStarting = serverStatus.phase === "starting";
 
   const handleScroll = () => {
     const el = containerRef.current;
@@ -126,59 +139,44 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
     const hasConfiguredServer = Boolean(
       config?.server.binaryPath.trim() && config?.server.modelPath.trim(),
     );
+    const detectedModelAlias =
+      threeTierPreset?.modelAlias?.trim() ||
+      tr(lang, "モデル名未設定", "unnamed model");
+    const detectedModelMatch = detectedModelAlias.match(
+      /(?:^|[-_\s])(\d+(?:\.\d+)?B)(?:-A(\d+(?:\.\d+)?B))?(?:[-_\s]|$)/i,
+    );
+    const detectedModelSize = detectedModelMatch?.[1]?.toUpperCase();
+    const detectedActiveSize = detectedModelMatch?.[2]?.toUpperCase();
+    const detectedLargeModel =
+      detectedModelSize != null && Number.parseFloat(detectedModelSize) >= 20;
     const showOfflineBanner =
       !isServerStarting && connectionStatus === "error" && !bannerDismissed;
 
     return (
-      <div className="flex flex-1 flex-col items-center justify-center px-4 pb-16">
-        <div className="mb-5 flex w-full max-w-[740px] flex-col items-center text-center px-4">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.03] shadow-sm">
-            <svg
-              className="h-5 w-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <defs>
-                <linearGradient id="ark-hero-star" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#60a5fa" />
-                  <stop offset="48%" stopColor="#a78bfa" />
-                  <stop offset="100%" stopColor="#34d399" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"
-                fill="url(#ark-hero-star)"
-              />
-            </svg>
-          </div>
+      <div className="chat-empty-state flex flex-1 flex-col items-center justify-center pb-20">
+        {/* Ollama / ChatGPT calm typographic hero */}
+        <div className="mb-8 flex w-full max-w-[768px] flex-col items-center px-4 text-center">
           <h1
-            className="text-[22px] font-medium tracking-[-0.025em]"
+            className="text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
             style={{ color: "var(--text-primary)" }}
           >
             {tr(lang, "何をお手伝いしましょうか？", "What can I help you with?")}
           </h1>
-          <div
-            className="mt-1.5 flex items-center gap-2 font-mono text-[11px]"
-            style={{ color: "var(--text-muted)" }}
-          >
-            <span>{currentSession.model || config?.defaultModel || "Noah's Ark"}</span>
-            <span>·</span>
-            <span>
-              {isServerStarting
-                ? tr(lang, "ローカルサーバー起動中...", "Starting local server...")
-                : connectionStatus === "connected"
-                  ? config?.apiUrl
-                  : tr(lang, "未接続", "Disconnected")}
-            </span>
-          </div>
+          {isServerStarting && (
+            <p
+              className="mt-2 text-xs"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {tr(lang, "ローカルサーバー起動中...", "Starting local server...")}
+            </p>
+          )}
         </div>
 
         {/* 3-Tier 自動起動中の静かな 1 行ステータス */}
         {isServerStarting && (
-          <div className="mb-2.5 w-full max-w-[740px] px-4">
+          <div className="mb-3 w-full max-w-[768px] px-4">
             <div
-              className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -204,9 +202,9 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
 
         {/* 未接続時のみ表示する 1 行の静かな再接続バー */}
         {showOfflineBanner && (
-          <div className="mb-2.5 w-full max-w-[740px] px-4">
+          <div className="mb-3 w-full max-w-[768px] px-4">
             <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -267,7 +265,17 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                     }}
                   >
                     <Cpu className="h-3 w-3" />
-                    {tr(lang, "3-Tier 自動起動を有効化", "Enable 3-Tier Auto-Start")}
+                    {detectedModelSize
+                      ? tr(
+                          lang,
+                          `検出した ${detectedModelSize} モデルを設定して起動`,
+                          `Configure and start detected ${detectedModelSize} model`,
+                        )
+                      : tr(
+                          lang,
+                          "検出したモデルを設定して起動",
+                          "Configure and start detected model",
+                        )}
                   </button>
                 ) : (
                   <button
@@ -296,7 +304,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   }}
                 >
                   <Cpu className="h-3 w-3" />
-                  Server
+                  {tr(lang, "サーバー設定", "Server settings")}
                 </button>
                 <button
                   type="button"
@@ -308,6 +316,56 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 </button>
               </div>
             </div>
+            {threeTierPreset && !hasConfiguredServer && (
+              <div
+                className="mt-2 rounded-xl border px-3 py-2 text-[11px] leading-relaxed"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <>
+                  <span>
+                    {tr(
+                      lang,
+                      `このPCで llama-server と「${detectedModelAlias}」を検出しました。`,
+                      `Found llama-server and “${detectedModelAlias}” on this PC.`,
+                    )}
+                  </span>
+                  {detectedModelSize && (
+                    <span className="ml-2 inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+                      {detectedModelSize}
+                      {detectedActiveSize && (
+                        <>
+                          {" · "}
+                          {tr(lang, "有効", "active")} {detectedActiveSize}
+                        </>
+                      )}
+                    </span>
+                  )}
+                  <span className="ml-1">
+                    {tr(
+                      lang,
+                      "上のボタンで設定を適用して起動できます。",
+                      "Use the button above to apply the setup and start it.",
+                    )}
+                  </span>
+                  {detectedLargeModel && (
+                    <p
+                      className="mt-1"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {tr(
+                        lang,
+                        `大規模${detectedActiveSize ? " MoE" : ""}モデルです。${detectedActiveSize ? `1トークンの推論で動く規模は約${detectedActiveSize}ですが、VRAMには総重み ${detectedModelSize} 分が必要です。` : `総重み ${detectedModelSize} 分のVRAMが必要です。`} 9B級より動作が遅くなる場合があります。`,
+                        `This is a large${detectedActiveSize ? " MoE" : ""} model. ${detectedActiveSize ? `About ${detectedActiveSize} are active per token, but VRAM still needs to hold all ${detectedModelSize} of weights.` : `VRAM needs to hold all ${detectedModelSize} of weights.`} It may run slower than a 9B model.`,
+                      )}
+                    </p>
+                  )}
+                </>
+              </div>
+            )}
             {shouldShowFirstRunSetup({
               connectionStatus,
               isServerStarting,
@@ -367,7 +425,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         <InputBar centered />
 
         {presets.length > 0 && (
-          <div className="mt-3 flex w-full max-w-[740px] flex-wrap items-center justify-center gap-1.5 px-4">
+          <div className="mt-5 flex w-full max-w-[768px] flex-wrap items-center justify-center gap-2 px-4">
             {presets.map((preset) => {
               const active = config?.systemPrompt === preset.content;
               return (
@@ -375,19 +433,17 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   key={preset.id}
                   type="button"
                   onClick={() => void setSystemPrompt(preset.content)}
-                  className="rounded-full border px-3 py-1 text-[11.5px] transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                  style={{
-                    backgroundColor: active
-                      ? "var(--nav-active-bg)"
-                      : "transparent",
-                    borderColor: active
-                      ? "var(--border-strong)"
-                      : "var(--border-subtle)",
-                    color: active
-                      ? "var(--text-primary)"
-                      : "var(--text-secondary)",
-                    fontWeight: active ? 500 : 400,
-                  }}
+                  className="prompt-chip px-3.5 py-1.5 text-[12px] transition-colors duration-100"
+                  style={
+                    active
+                      ? {
+                          backgroundColor: "var(--nav-active-bg)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--text-primary)",
+                          fontWeight: 500,
+                        }
+                      : undefined
+                  }
                 >
                   {preset.name}
                 </button>
@@ -404,9 +460,9 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className={`flex-1 overflow-y-auto px-4 py-7 ${fontSizeClass}`}
+        className={`flex-1 overflow-y-auto px-4 py-8 sm:px-6 ${fontSizeClass}`}
       >
-        <div className="mx-auto flex max-w-[740px] flex-col gap-7">
+        <div className="chat-reading-column mx-auto flex flex-col gap-8">
           {messages.map((msg, idx) => {
             const isLastAssistant =
               !isStreaming &&
@@ -448,6 +504,84 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
               />
             );
           })}
+          {showConversationError && lastError && (
+            <section
+              role="alert"
+              className="mx-auto -mt-4 flex w-full max-w-[768px] flex-col gap-3 rounded-2xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              style={{
+                backgroundColor: "var(--status-error-soft)",
+                borderColor: "var(--status-error-border)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--status-error)" }} />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium">
+                    {tr(lang, "回答を生成できませんでした", "Could not generate a response")}
+                  </p>
+                  <p className="mt-1 break-words text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                    {tr(
+                      lang,
+                      "モデルサーバーへの接続を確認してください。質問は保存されています。",
+                      "Check the model server connection. Your message is saved.",
+                    )}
+                  </p>
+                  <details className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    <summary className="w-fit cursor-pointer select-none">
+                      {tr(lang, "エラーの詳細", "Error details")}
+                    </summary>
+                    <p className="mt-1 break-all font-mono">{lastError}</p>
+                  </details>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+                {hasConfiguredLocalServer && isLocalEndpoint && (
+                  <button
+                    type="button"
+                    disabled={isServerStarting}
+                    onClick={() => void startLocalServer()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors hover:bg-white/[0.05] disabled:cursor-wait disabled:opacity-60"
+                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                  >
+                    <Cpu className="h-3.5 w-3.5" />
+                    {isServerStarting
+                      ? tr(lang, "起動中…", "Starting…")
+                      : tr(lang, "サーバー起動", "Start server")}
+                  </button>
+                )}
+                {lastUserMessage && !isStreaming && (
+                  <button
+                    type="button"
+                    onClick={() => void editMessageAndResend(lastUserMessage.id, lastUserMessage.content)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-opacity hover:opacity-85"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {tr(lang, "再試行", "Retry")}
+                  </button>
+                )}
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings("connection")}
+                    className="h-8 rounded-full border px-3 text-xs font-medium transition-colors hover:bg-white/[0.05]"
+                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                  >
+                    {tr(lang, "接続設定", "Connection settings")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearError}
+                  className="rounded-md p-1.5 transition-colors hover:bg-white/[0.06]"
+                  aria-label={tr(lang, "エラーを閉じる", "Dismiss error")}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </section>
+          )}
           {streamingMessage && (
             <MessageBubble
               message={streamingMessage}

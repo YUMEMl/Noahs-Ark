@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub struct ModelParams {
     pub temperature: f64,
     pub top_p: f64,
+    /// Local llama.cpp chat-template control; None preserves the model template default.
+    #[serde(default)]
+    pub enable_thinking: Option<bool>,
     #[serde(default)]
     pub top_k: Option<u32>,
     #[serde(default)]
@@ -55,6 +58,7 @@ impl Default for ModelParams {
         Self {
             temperature: 0.7,
             top_p: 0.9,
+            enable_thinking: None,
             top_k: None,
             min_p: None,
             typical_p: None,

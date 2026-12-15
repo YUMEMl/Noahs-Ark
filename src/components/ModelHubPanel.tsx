@@ -1,6 +1,7 @@
 import { Check, Cpu, Download, Package, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { tr } from "../lib/i18n";
+import { recommendMainModelId } from "../lib/modelRecommendations";
 import { tauriApi } from "../lib/tauri";
 import { SelectMenu } from "./ui/SelectMenu";
 import type {
@@ -19,6 +20,8 @@ interface ModelHubPanelProps {
   lang: LanguageMode;
   gpuVramGb?: number;
   serverDraft: ServerLaunchConfig;
+  detectedRuntime?: boolean;
+  detectedModelAlias?: string;
   onApplyDownloadedModel: (role: string, savedPath: string) => void;
   onToast: (message: string, kind?: "success" | "info") => void;
 }
@@ -27,6 +30,8 @@ export function ModelHubPanel({
   lang,
   gpuVramGb,
   serverDraft,
+  detectedRuntime = false,
+  detectedModelAlias,
   onApplyDownloadedModel,
   onToast,
 }: ModelHubPanelProps) {
@@ -171,6 +176,14 @@ export function ModelHubPanel({
   };
 
   const runtimeProg = downloads[RUNTIME_DOWNLOAD_ID];
+  const recommendedMainModelId = recommendMainModelId(catalog, gpuVramGb);
+  const displayCatalog = recommendedMainModelId
+    ? [...catalog].sort(
+        (a, b) =>
+          Number(b.id === recommendedMainModelId) -
+          Number(a.id === recommendedMainModelId),
+      )
+    : catalog;
   const isInstallingRuntime =
     runtimeProg?.phase === "fetching" ||
     runtimeProg?.phase === "downloading" ||
@@ -187,14 +200,14 @@ export function ModelHubPanel({
     <div className="space-y-4">
       {/* Official llama.cpp Runtime 1-Click Installer */}
       <div
-        className="overflow-hidden rounded-lg border"
+        className="model-hub-panel rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
         <div
-          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-xs font-medium"
+          className="model-hub-panel-heading flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs font-medium"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <span className="flex items-center gap-1.5">
@@ -206,14 +219,20 @@ export function ModelHubPanel({
             )}
           </span>
           <span
-            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-              serverDraft.binaryPath.trim()
-                ? "bg-emerald-500/12 text-emerald-400"
-                : "bg-amber-500/12 text-amber-400"
-            }`}
+            className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+            style={{
+              backgroundColor: serverDraft.binaryPath.trim() || detectedRuntime
+                ? "var(--accent-soft)"
+                : "var(--bg-input)",
+              color: serverDraft.binaryPath.trim() || detectedRuntime
+                ? "var(--text-primary)"
+                : "var(--text-muted)",
+            }}
           >
             {serverDraft.binaryPath.trim()
               ? tr(lang, "設定済み", "Configured")
+              : detectedRuntime
+                ? tr(lang, "PC内で検出", "Detected on this PC")
               : tr(lang, "未導入", "Not Installed")}
           </span>
         </div>
@@ -225,6 +244,21 @@ export function ModelHubPanel({
               "Downloads, SHA-256 checks, and securely extracts the official Windows x64 llama-server.exe (plus matching cudart DLLs for CUDA) from GitHub Releases and configures it automatically.",
             )}
           </p>
+          {detectedRuntime && !serverDraft.binaryPath.trim() && (
+            <p
+              className="rounded-lg border px-3 py-2 text-[11px] leading-relaxed"
+              style={{
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {tr(
+                lang,
+                `このPCに既存のランタイム${detectedModelAlias ? `と「${detectedModelAlias}」` : ""}が見つかりました。チャット画面の「検出したモデルを設定して起動」から接続できます。`,
+                `An existing runtime${detectedModelAlias ? ` and “${detectedModelAlias}”` : ""} was found on this PC. Choose “Configure and start detected model” on the chat screen to use it.`,
+              )}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <SelectMenu
               value={runtimeBackend}
@@ -249,7 +283,7 @@ export function ModelHubPanel({
                   label: tr(lang, "CPU のみ（GPU なし環境）", "CPU Only (No GPU required)"),
                 },
               ]}
-              ariaLabel="llama.cpp runtime backend"
+              ariaLabel={tr(lang, "推論ランタイム", "Inference runtime")}
             />
             <button
               type="button"
@@ -361,14 +395,14 @@ export function ModelHubPanel({
 
       {/* GGUF VRAM & KV Cache Fit Calculator */}
       <div
-        className="overflow-hidden rounded-lg border"
+        className="model-hub-panel rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
         <div
-          className="flex items-center justify-between border-b px-4 py-2.5 text-xs font-medium"
+          className="model-hub-panel-heading flex items-center justify-between border-b px-4 py-3 text-xs font-medium"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <span className="flex items-center gap-1.5">
@@ -416,7 +450,7 @@ export function ModelHubPanel({
                 { value: "131072", label: "128K ctx" },
                 { value: "262144", label: "256K ctx" },
               ]}
-              ariaLabel="Context size"
+              ariaLabel={tr(lang, "コンテキスト長", "Context size")}
             />
             <SelectMenu
               value={inspectKv}
@@ -428,7 +462,7 @@ export function ModelHubPanel({
                 { value: "q4_0", label: "KV Q4_0" },
                 { value: "f16", label: "KV FP16" },
               ]}
-              ariaLabel="KV cache quantization"
+              ariaLabel={tr(lang, "KVキャッシュ量子化", "KV cache quantization")}
             />
             <button
               type="button"
@@ -501,14 +535,14 @@ export function ModelHubPanel({
 
       {/* Curated Model & Runtime Hub */}
       <div
-        className="overflow-hidden rounded-lg border"
+        className="model-hub-panel rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
         <div
-          className="border-b px-4 py-2.5 text-xs font-medium"
+          className="model-hub-panel-heading border-b px-4 py-3 text-xs font-medium"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           {tr(
@@ -517,14 +551,29 @@ export function ModelHubPanel({
             "Built-in Model Hub (Resumable & SHA-256 Verified 1-Click Download)",
           )}
         </div>
-        <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-          {catalog.map((item) => {
+        {recommendedMainModelId && (
+          <p
+            className="border-b px-4 py-2 text-[11px] leading-relaxed"
+            style={{
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            {tr(
+              lang,
+              `搭載VRAM ${gpuVramGb?.toFixed(1)} GB を目安に、対応する主力モデルを先頭に表示しています。実際の空き容量やコンテキスト長により必要量は変わります。導入前に事前診断してください。`,
+              `The main model matching your ${gpuVramGb?.toFixed(1)} GB GPU is shown first. Actual memory needs vary with free VRAM and context length; run Check Fit before downloading.`,
+            )}
+          </p>
+        )}
+        <div className="model-hub-list">
+          {displayCatalog.map((item) => {
             const prog = downloads[item.id];
             const isDownloading =
               prog?.phase === "downloading" || prog?.phase === "verifying";
             const fitsGpu = !gpuVramGb || gpuVramGb >= item.minVramGb;
             return (
-              <div key={item.id} className="space-y-2 p-4 text-xs">
+              <div key={item.id} className="model-hub-row space-y-2 p-4 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -547,6 +596,17 @@ export function ModelHubPanel({
                       >
                         {tr(lang, `推奨 ${item.minVramGb}GB+`, `${item.minVramGb}GB+ VRAM`)}
                       </span>
+                      {item.id === recommendedMainModelId && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {tr(lang, "このPC向け候補", "Suggested for this PC")}
+                        </span>
+                      )}
                     </div>
                     <p
                       className="mt-1 text-[11px]"
@@ -590,10 +650,11 @@ export function ModelHubPanel({
                       <button
                         type="button"
                         onClick={() => void handleDownload(item)}
-                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition hover:opacity-90"
+                        className="model-hub-download inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors"
                         style={{
-                          backgroundColor: "var(--accent)",
-                          color: "var(--accent-fg)",
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--text-primary)",
                         }}
                       >
                         <Download className="h-3 w-3" />

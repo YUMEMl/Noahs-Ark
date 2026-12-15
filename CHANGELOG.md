@@ -2,6 +2,25 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.1.0] - 2026-12-16
+
+### Added
+- **Borderless ChatGPT / Ollama-Inspired UI Redesign & Resizable Panels (`App.tsx`, `Sidebar.tsx`, `ChatView.tsx`, `InputBar.tsx`, `MessageBubble.tsx`, `index.css`)**:
+  - Overhauled Dark (Charcoal `#212121`/`#171717`), Midnight, and Light surface hierarchies with seamless borderless layout separation, calm typographic welcome hero, floating capsule composer (`26px` radius), pill user bubbles, and chronological date-grouped sidebar (`Pinned` / `Today` / `Yesterday` / `Previous 7 Days` / `Older`).
+  - Added draggable & keyboard-accessible left Sidebar and right Inspector resize handles (`PointerCapture`, Arrow/Home/End keys, double-click reset, `localStorage` persistence, and `prefers-reduced-motion` support).
+  - Consolidated header controls into a clean overflow menu with auto-close on item selection, outside click, and `Escape`.
+- **Native Thinking Mode Control (`presets.rs`, `payload.rs`, `ParamsTab.tsx`, `llm.ts`)**:
+  - Added backward-compatible `ModelParams.enable_thinking: Option<bool>` mapped to `chat_template_kwargs.enable_thinking` for compatible local `llama.cpp` models (automatically stripped on cloud APIs), along with **Noah's Ark 9B · Recommended (Thinking On)** and **Fast (Thinking Off)** quick presets and an interactive stepped Context Length slider (`Auto`, `4K`–`256K`).
+- **Smart Hardware Model Recommendations & Detected Local Runtime Onboarding (`modelRecommendations.ts`, `ModelHubPanel.tsx`, `ChatView.tsx`, `RuntimeTab.tsx`, `chatStore.ts`)**:
+  - Automatically highlights and sorts the highest-fidelity main model matching detected GPU VRAM in Built-in Model Hub, displays detected local runtime & model alias guidance (including large MoE VRAM notices), synchronizes detected model aliases on one-click startup, and adds in-conversation error recovery cards with 1-click Retry and Start Server actions.
+- **Noah's Ark 9B v4 Official Catalog Sync (`hub.rs`, `README.md`, `README.ja.md`)**:
+  - Updated all 5 Built-in Model Hub quants (`Q8_0`, `Q6_K`, `Q5_K_M`, `Q4_K_M`, `IQ4_XS`) to verified **Noah's Ark 9B v4** SHA-256 hashes and benchmarks.
+
+### Fixed
+- **Head+Tail Router Truncation (`router.rs`)**: Preserved both the beginning and end of long prompts within the 512-character 126M router budget so requests placed at the end of long messages are accurately routed.
+- **Large GGUF Startup Resilience (`server.rs`)**: Extended local `llama-server` `/health` polling timeout from `120s` to `300s` for cold-loading large GGUFs/MoE models.
+- **UI/UX & Accessibility Polish**: Localized remaining `aria-label` attributes across EN/JA, prevented `SelectMenu` dropdown clipping in settings cards, ensured range slider `onBlur` persistence, and guarded responsive width calculations for SSR safety.
+
 ## [3.0.2] - 2026-12-08
 
 ### Added

@@ -17,6 +17,7 @@ import {
 
 export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
   const config = useChatStore((s) => s.config);
+  const threeTierPreset = useChatStore((s) => s.threeTierPreset);
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
   const ggufModels = useChatStore((s) => s.ggufModels);
   const setVramProtection = useChatStore((s) => s.setVramProtection);
@@ -67,7 +68,8 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
               void setVramProtection(preset.level);
               onSavedPulse();
             }}
-            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-100 hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
+            className="runtime-vram-option flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-100 hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
+            data-selected={selected}
             style={hairline}
           >
             <div className="min-w-0">
@@ -124,18 +126,29 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
     >
       <div className="p-4">
         {gpuTelemetry ? (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-medium">
+          <div className="runtime-gpu-panel space-y-3">
+            <div className="runtime-gpu-summary">
+              <span className="runtime-gpu-name flex items-center gap-2 font-medium">
                 <Cpu className="h-3.5 w-3.5" />
                 {gpuTelemetry.name}
               </span>
-              <span className="font-mono text-[11px] tabular-nums">
-                {(gpuTelemetry.vramUsedMb / 1024).toFixed(2)} /{" "}
-                {(gpuTelemetry.vramTotalMb / 1024).toFixed(1)} GB ·{" "}
-                {gpuTelemetry.temperatureC}°C · GPU{" "}
-                {gpuTelemetry.utilizationPct}%
-              </span>
+              <div className="runtime-gpu-metrics">
+                <span>
+                  <strong>
+                    {(gpuTelemetry.vramUsedMb / 1024).toFixed(2)} /{" "}
+                    {(gpuTelemetry.vramTotalMb / 1024).toFixed(1)} GB
+                  </strong>
+                  <small>VRAM</small>
+                </span>
+                <span>
+                  <strong>{gpuTelemetry.temperatureC}°C</strong>
+                  <small>{tr(lang, "温度", "Temp")}</small>
+                </span>
+                <span>
+                  <strong>{gpuTelemetry.utilizationPct}%</strong>
+                  <small>GPU</small>
+                </span>
+              </div>
             </div>
             <div
               className="h-1.5 w-full overflow-hidden rounded-full"
@@ -203,7 +216,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
         </div>
         {ggufModels.length > 0 && (
           <div
-            className="max-h-48 divide-y overflow-y-auto rounded-md border text-xs"
+            className="gguf-model-results max-h-48 divide-y overflow-y-auto rounded-xl border text-xs"
             style={{
               backgroundColor: "var(--bg-input)",
               borderColor: "var(--border-subtle)",
@@ -219,7 +232,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
                   void updateServerConfig(next);
                   onSavedPulse();
                 }}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+                className="gguf-model-row flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
                 style={hairline}
               >
                 <span className="truncate font-mono text-[11px]">
@@ -246,6 +259,8 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
           : undefined
       }
       serverDraft={serverDraft}
+      detectedRuntime={Boolean(threeTierPreset?.binaryPath)}
+      detectedModelAlias={threeTierPreset?.modelAlias}
       onApplyDownloadedModel={(role, savedPath) => {
         const next =
           role === "runtime"

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Brain,
+  Activity,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -708,10 +709,9 @@ export function MessageBubble({
             )}
             {message.content && (
               <div
-                className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl border px-4 py-2.5 leading-relaxed"
+                className="user-message-bubble whitespace-pre-wrap break-words px-4 py-2.5 leading-relaxed"
                 style={{
                   backgroundColor: "var(--user-bubble)",
-                  borderColor: "var(--border-subtle)",
                   color: "var(--text-primary)",
                 }}
               >
@@ -775,7 +775,7 @@ export function MessageBubble({
 
   // フラットなリーディングカラム＋1行モノスペースアコーディオン
   return (
-    <div className="group flex flex-col">
+    <div className="assistant-message group flex flex-col">
       {message.routeDecision && (
         <div
           className="mb-1.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums"
@@ -809,6 +809,20 @@ export function MessageBubble({
           </span>
         </div>
       )}
+
+      {(message.taskProgress || toolCalls.length > 0 || ragSources.length > 0 || parsed.reasoning) && (
+        <section className="assistant-activity-card" aria-label={tr(lang, "アクティビティ", "Activity")}>
+          <div className="assistant-activity-heading">
+            <span className="flex items-center gap-2">
+              <Activity className="h-3.5 w-3.5" />
+              {tr(lang, "アクティビティ", "Activity")}
+            </span>
+            <span className="assistant-activity-state">
+              {isStreaming
+                ? tr(lang, "実行中", "In progress")
+                : tr(lang, "完了", "Complete")}
+            </span>
+          </div>
 
       {message.taskProgress && (
         <TaskProgressCard
@@ -1066,12 +1080,12 @@ export function MessageBubble({
       )}
 
       {parsed.reasoning && (
-        <div className="mb-2 text-xs">
+        <div className="mb-3 text-xs">
           <button
             type="button"
             onClick={() => setThinkOpen((v) => !v)}
-            className={`-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11.5px] transition-colors duration-100 ${
-              isLight ? "hover:bg-black/[0.04]" : "hover:bg-white/[0.045]"
+            className={`-ml-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-100 ${
+              isLight ? "hover:bg-black/[0.045]" : "hover:bg-white/[0.06]"
             }`}
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={thinkOpen}
@@ -1106,7 +1120,7 @@ export function MessageBubble({
           <div className="accordion-grid" data-open={thinkOpen}>
             <div className="accordion-inner">
               <div
-                className="ml-1.5 mt-1.5 whitespace-pre-wrap break-words border-l pl-3.5 py-0.5 text-[12px] leading-relaxed"
+                className="ml-1.5 mt-2 whitespace-pre-wrap break-words border-l-2 pl-4 py-0.5 text-[12.5px] leading-relaxed"
                 style={{
                   borderColor: "var(--border-strong)",
                   color: "var(--text-secondary)",
@@ -1118,8 +1132,10 @@ export function MessageBubble({
           </div>
         </div>
       )}
+        </section>
+      )}
 
-      <div className="markdown-body break-words leading-7">
+      <div className="assistant-message-content markdown-body break-words leading-7">
         {parsed.content ? (
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}

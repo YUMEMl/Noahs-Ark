@@ -121,6 +121,15 @@ fn model_params_validation_checks_all_extended_bounds() {
 }
 
 #[test]
+fn model_params_without_thinking_mode_remain_backward_compatible() {
+    let mut value = serde_json::to_value(ModelParams::default()).unwrap();
+    value.as_object_mut().unwrap().remove("enableThinking");
+
+    let restored: ModelParams = serde_json::from_value(value).unwrap();
+    assert_eq!(restored.enable_thinking, None);
+}
+
+#[test]
 fn server_launch_config_validation_checks_required_fields() {
     assert!(ServerLaunchConfig::default().validate().is_err());
     assert!(ServerLaunchConfig {

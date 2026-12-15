@@ -7,6 +7,7 @@ import {
   Cpu,
   FolderOpen,
   FolderPlus,
+  X,
   Play,
   Plus,
   RefreshCw,
@@ -34,6 +35,7 @@ type DrawerTab = "params" | "rag" | "memory" | "server";
 export function RightDrawer() {
   const tab = useChatStore((s) => s.rightDrawerTab);
   const setTab = useChatStore((s) => s.setRightDrawerTab);
+  const toggleRightDrawer = useChatStore((s) => s.toggleRightDrawer);
 
   const config = useChatStore((s) => s.config);
   const currentSession = useChatStore((s) => s.currentSession);
@@ -229,18 +231,30 @@ export function RightDrawer() {
 
   return (
     <aside
-      className="animate-view-in flex h-full w-[288px] shrink-0 flex-col border-l text-xs"
+      className="right-drawer flex h-full w-full shrink-0 flex-col text-xs"
       style={{
+        width: "100%",
         backgroundColor: "var(--bg-sidebar)",
-        borderColor: "var(--border-subtle)",
         color: "var(--text-primary)",
       }}
     >
-      {/* Segmented pill tab bar (macOS / Linear Inspector style) */}
-      <div className="border-b px-3 py-2.5" style={hairline}>
+      <div className="right-drawer-heading">
+        <span>{tr(lang, "インスペクター", "Inspector")}</span>
+        <button
+          type="button"
+          onClick={() => void toggleRightDrawer()}
+          title={tr(lang, "インスペクターを閉じる", "Close inspector")}
+          aria-label={tr(lang, "インスペクターを閉じる", "Close inspector")}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Segmented tab bar groups the four inspector views. */}
+      <div className="px-3 pb-3 pt-1">
         <div
           className="grid grid-cols-4 gap-0.5 rounded-xl p-1"
-          style={{ backgroundColor: "var(--bg-surface)" }}
+          style={{ backgroundColor: "var(--bg-muted)" }}
         >
           {tabs.map((item) => {
             const Icon = item.icon;

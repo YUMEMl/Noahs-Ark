@@ -1287,6 +1287,7 @@ fn v210_extended_model_params_presets_and_ui_preferences() {
     let fine = ModelParams {
         temperature: 0.42,
         top_p: 0.88,
+        enable_thinking: Some(true),
         top_k: Some(64),
         min_p: Some(0.05),
         typical_p: Some(0.95),

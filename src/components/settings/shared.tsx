@@ -23,11 +23,11 @@ export const THEME_OPTIONS: {
 }[] = [
   {
     id: "dark",
-    label: "Graphite",
-    bg: "#111317",
-    side: "#16181d",
-    bubble: "#21252e",
-    line: "#2b303c",
+    label: "Charcoal",
+    bg: "#212121",
+    side: "#171717",
+    bubble: "#2f2f2f",
+    line: "#333333",
   },
   {
     id: "midnight",
@@ -146,6 +146,7 @@ export const VRAM_PRESETS: {
 export const DEFAULT_MODEL_PARAMS: ModelParams = {
   temperature: 0.7,
   topP: 0.9,
+  enableThinking: null,
   topK: null,
   minP: null,
   typicalP: null,
@@ -233,7 +234,7 @@ export function GroupSheet({
         {action}
       </div>
       <div
-        className="divide-y rounded-xl border"
+        className="settings-group-sheet divide-y rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
