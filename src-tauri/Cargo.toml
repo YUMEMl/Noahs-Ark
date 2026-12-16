@@ -34,7 +34,7 @@ quick-xml = "0.42"
 # default context menu, autofill, popups, clipboard read). Same versions wry uses.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.101"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
