@@ -1,6 +1,7 @@
 import { Check, Cpu, Play, RefreshCw, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
+import { withSyncedModelPath } from "../../lib/settingsUtils";
 import { useChatStore } from "../../store/chatStore";
 import type { ServerLaunchConfig, VramProtectionLevel } from "../../types/llm";
 import { ModelHubPanel } from "../ModelHubPanel";
@@ -323,7 +324,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
                 key={entry.path}
                 type="button"
                 onClick={() => {
-                  const next = { ...serverDraft, modelPath: entry.path };
+                  const next = withSyncedModelPath(serverDraft, entry.path);
                   setServerDraft(next);
                   void updateServerConfig(next);
                   onSavedPulse();
@@ -366,7 +367,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
               ? { ...serverDraft, launchRouter: true, routerModelPath: savedPath }
               : role === "vision"
                 ? { ...serverDraft, withVision: true, mmprojPath: savedPath }
-                : { ...serverDraft, modelPath: savedPath };
+                : withSyncedModelPath(serverDraft, savedPath);
         setServerDraft(next);
         void updateServerConfig(next);
         onSavedPulse();

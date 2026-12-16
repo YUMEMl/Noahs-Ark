@@ -522,19 +522,41 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
     };
 
     let is_mmproj = |name: &str| name.to_ascii_lowercase().contains("mmproj");
+    let is_draft_hint = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        lower.contains("dflash") || lower.contains("draft")
+    };
     let is_router_hint = |name: &str, size_mb: u64| {
         let lower = name.to_ascii_lowercase();
         size_mb > 0
             && size_mb <= 512
+            && !is_draft_hint(name)
             && (lower.contains("router") || lower.contains("126m") || lower.contains("scratch"))
     };
 
-    let model_path = env_file("LLM_DESKTOP_MAIN_MODEL").or_else(|| {
-        discovered_ggufs
-            .iter()
-            .find(|e| !is_mmproj(&e.name) && !is_router_hint(&e.name, e.size_mb))
-            .map(|e| e.path.clone())
-    })?;
+    let is_noahs_ark_main = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        lower.contains("noahs-ark-9b") && !is_mmproj(name) && !is_draft_hint(name)
+    };
+
+    let model_path = env_file("LLM_DESKTOP_MAIN_MODEL")
+        .or_else(|| {
+            // 公式 Noah's Ark 9B GGUF が導入済みなら他社大型 35B 等より優先選択する
+            discovered_ggufs
+                .iter()
+                .find(|e| is_noahs_ark_main(&e.name))
+                .map(|e| e.path.clone())
+        })
+        .or_else(|| {
+            discovered_ggufs
+                .iter()
+                .find(|e| {
+                    !is_mmproj(&e.name)
+                        && !is_draft_hint(&e.name)
+                        && !is_router_hint(&e.name, e.size_mb)
+                })
+                .map(|e| e.path.clone())
+        })?;
 
     let detected_mmproj = env_file("LLM_DESKTOP_MMPROJ")
         .or_else(|| {
@@ -1183,10 +1205,21 @@ pub fn scan_gguf_models(custom_dir: Option<&str>) -> Vec<GgufModelEntry> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Some(dir) = custom_dir.map(str::trim).filter(|s| !s.is_empty()) {
         roots.push(PathBuf::from(dir));
-    } else if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
-        let home_path = PathBuf::from(home);
-        roots.push(home_path.join(".lmstudio").join("models"));
-        roots.push(home_path.join(".cache").join("lm-studio").join("models"));
+    } else {
+        if let Ok(app_data) = std::env::var("APPDATA") {
+            let app_data_path = PathBuf::from(app_data);
+            roots.push(
+                app_data_path
+                    .join("io.github.yumeml.noahs-ark")
+                    .join("models"),
+            );
+            roots.push(app_data_path.join("com.llmdesktop.app").join("models"));
+        }
+        if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+            let home_path = PathBuf::from(home);
+            roots.push(home_path.join(".lmstudio").join("models"));
+            roots.push(home_path.join(".cache").join("lm-studio").join("models"));
+        }
     }
 
     let mut found = Vec::new();

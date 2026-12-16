@@ -530,9 +530,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         });
 
         const { config, currentSession } = get();
+        const isLocal = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(
+          config?.apiUrl ?? "",
+        );
+        const activeModel = currentSession?.model ?? "";
+        const staleOnLocalOrSingle =
+          (isLocal || result.models.length === 1) &&
+          (!activeModel || !result.models.includes(activeModel));
         if (
           result.models.length > 0 &&
-          (!currentSession?.model || !config?.defaultModel)
+          (!activeModel || !config?.defaultModel || staleOnLocalOrSingle)
         ) {
           await get().setModel(result.models[0]);
         }
@@ -1162,13 +1169,25 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       });
       return false;
     }
-    set({ threeTierPreset: preset, lastError: null });
-    await get().updateServerConfig(preset);
-    const mainUrl = `http://${preset.host || "127.0.0.1"}:${preset.port}`;
+    const existingSrv = get().config?.server;
+    const mergedPreset = existingSrv
+      ? {
+          ...preset,
+          sleepIdleSeconds: existingSrv.sleepIdleSeconds ?? preset.sleepIdleSeconds,
+          specMode: existingSrv.specMode ?? preset.specMode,
+          specDraftModelPath:
+            existingSrv.specDraftModelPath ?? preset.specDraftModelPath,
+          specDraftNMax: existingSrv.specDraftNMax ?? preset.specDraftNMax,
+          cacheReuse: existingSrv.cacheReuse ?? preset.cacheReuse,
+        }
+      : preset;
+    set({ threeTierPreset: mergedPreset, lastError: null });
+    await get().updateServerConfig(mergedPreset);
+    const mainUrl = `http://${mergedPreset.host || "127.0.0.1"}:${mergedPreset.port}`;
     await get().setApiUrl(mainUrl);
     // Keep the visible session/model badge in sync with the detected GGUF alias.
-    if (preset.modelAlias?.trim()) {
-      await get().setModel(preset.modelAlias.trim());
+    if (mergedPreset.modelAlias?.trim()) {
+      await get().setModel(mergedPreset.modelAlias.trim());
     }
     if (preset.launchRouter) {
       const currentRouter = get().config?.router;

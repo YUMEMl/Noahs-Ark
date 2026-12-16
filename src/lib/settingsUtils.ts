@@ -226,6 +226,43 @@ export function buildClaudeCodeBridgeSnippets(opts: {
   return { baseUrl, model, powershell, bash };
 }
 
+/**
+ * Derives a CLI-safe `--alias` matching Rust's `validate_cli_alias` rules
+ * (ASCII alphanumeric + `- _ .`, max 48 chars, no leading `-`) from a GGUF file path.
+ */
+export function deriveModelAliasFromPath(modelPath: string): string {
+  const trimmed = modelPath.trim();
+  if (!trimmed) return "";
+  const filename = trimmed.split(/[\\/]/).pop() ?? "";
+  const stem = filename.replace(/\.gguf$/i, "");
+  const cleaned = stem
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+  return cleaned;
+}
+
+/**
+ * Updates `modelPath` and automatically syncs `modelAlias` when switching to a
+ * different GGUF file so `/v1/models` and chat badges never display a stale model name.
+ */
+export function withSyncedModelPath<
+  T extends { modelPath: string; modelAlias?: string },
+>(server: T, nextModelPath: string): T {
+  const prevTrimmed = server.modelPath.trim();
+  const nextTrimmed = nextModelPath.trim();
+  if (!nextTrimmed || prevTrimmed === nextTrimmed) {
+    return { ...server, modelPath: nextModelPath };
+  }
+  const derived = deriveModelAliasFromPath(nextTrimmed);
+  return {
+    ...server,
+    modelPath: nextModelPath,
+    modelAlias: derived,
+  };
+}
+
 export interface ExternalToolLaunchSnippets {
   claudeCli: string;
   opencodeCli: string;

@@ -3,12 +3,14 @@ import { APP_VERSION, resolveLanguage, tr } from "../src/lib/i18n";
 import {
   buildExternalToolLaunchSnippets,
   createSettingsHistory,
+  deriveModelAliasFromPath,
   formatCompactCtx,
   goBackSettingsHistory,
   goForwardSettingsHistory,
   maskServerLogLine,
   notifyTurnCompletedIfBackground,
   pushSettingsHistory,
+  withSyncedModelPath,
 } from "../src/lib/settingsUtils";
 import { useChatStore } from "../src/store/chatStore";
 
@@ -199,5 +201,49 @@ describe("v2.7.0 settings utilities & native features", () => {
     expect(snippets.opencodeCli).toContain("launch opencode");
     expect(snippets.codexCli).toContain("launch codex");
     expect(snippets.clineCli).toContain("launch cline");
+  });
+
+  test("deriveModelAliasFromPath and withSyncedModelPath keep modelAlias synced and CLI-safe", () => {
+    expect(
+      deriveModelAliasFromPath(
+        "C:\\Users\\sunna\\.lmstudio\\models\\y0mes\\Noahs-Ark-9B-GGUF\\Noahs-Ark-9B-Q8_0.gguf",
+      ),
+    ).toBe("Noahs-Ark-9B-Q8_0");
+    expect(deriveModelAliasFromPath("/models/--weird model (v2)!!.gguf")).toBe(
+      "weird-model-v2",
+    );
+    expect(deriveModelAliasFromPath("C:\\models\\日本語モデル.gguf")).toBe("");
+    expect(
+      deriveModelAliasFromPath(`/models/${"a".repeat(80)}.gguf`).length,
+    ).toBeLessThanOrEqual(48);
+
+    const switched = withSyncedModelPath(
+      {
+        modelPath: "C:\\models\\Huihui-Qwen3.6-35B-A3B-Q4_K_M.gguf",
+        modelAlias: "Huihui-Qwen3.6-35B-A3B",
+      },
+      "C:\\Users\\sunna\\.lmstudio\\models\\y0mes\\Noahs-Ark-9B-Q8_0.gguf",
+    );
+    expect(switched.modelAlias).toBe("Noahs-Ark-9B-Q8_0");
+
+    // Same path preserves user's custom alias
+    const unchanged = withSyncedModelPath(
+      {
+        modelPath: "C:\\models\\Noahs-Ark-9B-Q8_0.gguf",
+        modelAlias: "my-custom-alias",
+      },
+      "C:\\models\\Noahs-Ark-9B-Q8_0.gguf",
+    );
+    expect(unchanged.modelAlias).toBe("my-custom-alias");
+
+    // Non-ASCII stem clears stale alias instead of leaving old model name
+    const nonAscii = withSyncedModelPath(
+      {
+        modelPath: "C:\\models\\Huihui-Qwen3.6-35B-A3B.gguf",
+        modelAlias: "Huihui-Qwen3.6-35B-A3B",
+      },
+      "C:\\models\\日本語モデル.gguf",
+    );
+    expect(nonAscii.modelAlias).toBe("");
   });
 });

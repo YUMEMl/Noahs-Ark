@@ -21,6 +21,7 @@ import {
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { localizeParamPreset } from "../lib/presetLocalization";
+import { withSyncedModelPath } from "../lib/settingsUtils";
 import { useChatStore } from "../store/chatStore";
 import {
   GBNF_PRESETS,
@@ -146,7 +147,10 @@ export function RightDrawer() {
         multiple: false,
         filters: [{ name: "Executable", extensions: ["exe"] }],
       });
-      if (typeof selected === "string" && selected) setBinPath(selected);
+      if (typeof selected === "string" && selected) {
+        setBinPath(selected);
+        void updateServerConfig({ ...buildServerCfg(), binaryPath: selected });
+      }
     } catch (err) {
       setServerErr(err instanceof Error ? err.message : String(err));
     }
@@ -158,7 +162,10 @@ export function RightDrawer() {
         multiple: false,
         filters: [{ name: "GGUF Model", extensions: ["gguf"] }],
       });
-      if (typeof selected === "string" && selected) setModelPath(selected);
+      if (typeof selected === "string" && selected) {
+        setModelPath(selected);
+        void updateServerConfig(buildServerCfg(selected));
+      }
     } catch (err) {
       setServerErr(err instanceof Error ? err.message : String(err));
     }
@@ -190,10 +197,12 @@ export function RightDrawer() {
     }
   };
 
-  const buildServerCfg = () => ({
-    ...config.server,
+  const buildServerCfg = (overrideModelPath?: string) => ({
+    ...withSyncedModelPath(
+      config.server,
+      (overrideModelPath ?? modelPath).trim(),
+    ),
     binaryPath: binPath.trim(),
-    modelPath: modelPath.trim(),
     host: config.server.host || "127.0.0.1",
     port,
     ctxSize,
@@ -1353,10 +1362,7 @@ export function RightDrawer() {
                     value={modelPath}
                     onChange={(nextPath) => {
                       setModelPath(nextPath);
-                      void updateServerConfig({
-                        ...buildServerCfg(),
-                        modelPath: nextPath,
-                      });
+                      void updateServerConfig(buildServerCfg(nextPath));
                     }}
                     placeholder={`${tr(lang, "検出済み", "Detected")} (${ggufModels.length})...`}
                     size="sm"

@@ -6,6 +6,7 @@ import {
   buildClaudeCodeBridgeSnippets,
   buildExternalToolLaunchSnippets,
   maskServerLogLine,
+  withSyncedModelPath,
 } from "../../lib/settingsUtils";
 import { useChatStore } from "../../store/chatStore";
 import type { ServerLaunchConfig, SpeculativeMode } from "../../types/llm";
@@ -85,7 +86,10 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             : [{ name: "GGUF Model", extensions: ["gguf"] }],
       });
       if (typeof selected === "string" && selected) {
-        const next = { ...serverDraft, [field]: selected };
+        const next =
+          field === "modelPath"
+            ? withSyncedModelPath(serverDraft, selected)
+            : { ...serverDraft, [field]: selected };
         setServerDraft(next);
         void updateServerConfig(next);
         onSavedPulse();
@@ -369,7 +373,16 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 }))
               }
               onBlur={() => {
-                void updateServerConfig(serverDraft);
+                const next =
+                  serverDraft.modelPath.trim() !==
+                  (config.server.modelPath ?? "").trim()
+                    ? withSyncedModelPath(
+                        { ...serverDraft, modelPath: config.server.modelPath },
+                        serverDraft.modelPath,
+                      )
+                    : serverDraft;
+                setServerDraft(next);
+                void updateServerConfig(next);
                 onSavedPulse();
               }}
               placeholder="model.gguf"
