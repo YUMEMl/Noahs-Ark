@@ -2,6 +2,37 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.12] - 2026-12-17
+
+### Security
+- **Saved API Keys Stay With Their Endpoint (`config/mod.rs`, `commands.rs`)**:
+  - A masked key (the active key or a profile's key) is restored only when the target URL has the same origin as the endpoint it was saved with; `set_api_key` and `update_profiles` no longer restore a saved key onto a different host. Switching and cloning profiles work as before.
+- **WebView2 Permissions Fail Closed (`native_webview.rs`)**:
+  - The new-window and permission handlers are registered before the cosmetic settings, so a failing setting can no longer leave them out.
+  - Anything that is not the app's own page is denied every permission. The app page may read the clipboard, keeps the normal microphone prompt for voice input, and is denied camera, location, notifications and the rest; an unreadable request is denied.
+- **Offline Lock Covers MCP and Browser Links (`commands.rs`, `config/endpoints.rs`)**:
+  - While Offline Lock is on, MCP servers are not started and links (including middle-click) are not opened in the browser; the reason is shown in a toast. The setting's description now says that servers on this PC and the local network still work.
+- **Artifact Preview CSP Is Always First (`artifactHtml.ts`, `ArtifactPreview.tsx`)**:
+  - The strict CSP is placed at the top of the preview document instead of being spliced in at the first `<head` match, which could land inside a comment or attribute and broke `<head lang="en">`.
+- **Session Import Limits (`exportMarkdown.ts`, `SessionsTab.tsx`, `state/sessions.rs`)**:
+  - Files over 64 MiB are not read, messages are capped at 5,000, long reasoning text is cut like message text, and unreadable or future timestamps become the current time so an imported chat cannot pin itself to the top of the list.
+- **Release Pipeline (`.github/workflows/`, `.github/dependabot.yml`)**:
+  - Every action is pinned to a full commit SHA, `cargo` runs with `--locked`, Bun is pinned, release tags must point to a commit on `main`, and Dependabot checks actions and dependencies weekly.
+
+### Fixed
+- **Delete Needs Two Deliberate Clicks (`ConfirmButton.tsx`, `confirm.ts`)**:
+  - A double-click no longer confirms a two-step delete; the second click counts only after 400 ms.
+- **New Chats From an Old Branch Sort as New (`config/models.rs`)**:
+  - A chat created with "branch into a new chat" appears under Today instead of the date of the messages it copied.
+- **Context Menu (`NativeContextMenu.tsx`, `contextMenu.ts`)**:
+  - `Enter` with no item selected closes the menu instead of sending the message, the menu no longer closes while a reply is streaming, sidebar rows show only their own menu, and Paste goes only into the field the menu was opened on.
+- **Honest Feedback (`InputBar.tsx`, `Sidebar.tsx`, `server.rs`)**:
+  - `/auto`, `/preset:` and the RAG shortcut no longer report success after a failed save, and the restart notice also appears when the llama-server executable changes or only the router was started by the app.
+- **Saving Images (`commands.rs`)**:
+  - Size is checked before the image is copied, and the file is written to a temporary file and renamed so a failed save cannot truncate an existing file.
+- **Checksums File (`release.yml`)**:
+  - `SHA256SUMS.txt` lists the installer under its published name, so `sha256sum -c` works for all files.
+
 ## [3.2.11] - 2026-12-17
 
 ### Added
