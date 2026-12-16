@@ -8,7 +8,7 @@
 
 Run open models locally or connect to cloud APIs with complete privacy in a lightweight native Windows desktop app.
 
-English | [日本語](README.ja.md)
+[Website](https://yumeml.github.io/Noahs-Ark/) · [App Overview](https://yumeml.github.io/Noahs-Ark/app/) · English | [日本語](README.ja.md)
 
 ## Download
 

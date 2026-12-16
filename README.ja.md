@@ -8,7 +8,7 @@
 
 オープンモデルを自分の PC でローカル実行し、必要に応じてクラウド API ともシームレスに切り替えられる軽量・完全プライバシー設計の Windows 向けデスクトップ AI アプリです。
 
-[English](README.md) | 日本語
+[公式サイト](https://yumeml.github.io/Noahs-Ark/) · [アプリ紹介](https://yumeml.github.io/Noahs-Ark/app/) · [English](README.md) | 日本語
 
 ## ダウンロード
 

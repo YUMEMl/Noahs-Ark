@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Noah's Ark's new app</title>
+  <meta name="description" content="Chat with local and cloud models, drop in files and images, check VRAM before downloading, and let an agent work in your project folder." />
+  <meta name="x-title-en" content="Noah's Ark's new app" />
+  <meta name="x-title-ja" content="Noah's Ark の新しいアプリ" />
+  <meta name="x-description-en" content="Chat with local and cloud models, drop in files and images, check VRAM before downloading, and let an agent work in your project folder." />
+  <meta name="x-description-ja" content="ローカルとクラウドのモデルとの会話、ファイルや画像の読み込み、ダウンロード前の VRAM 確認、作業フォルダで動くエージェント。Noah's Ark のデスクトップアプリを紹介します。" />
+  <meta property="og:title" content="Noah's Ark's new app" />
+  <meta property="og:description" content="A native Windows app for local and cloud models." />
+  <meta property="og:type" content="article" />
+  <meta property="og:image" content="../assets/logo.png" />
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
+  <link rel="alternate icon" type="image/png" href="../assets/favicon.png" />
+  <link rel="stylesheet" href="../assets/styles.css" />
+  <script src="../assets/site.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">
+    <span class="i18n-en">Skip to content</span>
+    <span class="i18n-ja">本文へ移動</span>
+  </a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a href="../" class="brand">
+        <img src="../assets/logo.png" alt="" width="28" height="28" />
+        <span>Noah's Ark</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="./" aria-current="page">
+          <span class="i18n-en">The app</span>
+          <span class="i18n-ja">アプリ紹介</span>
+        </a>
+        <a href="../#models">
+          <span class="i18n-en">Models</span>
+          <span class="i18n-ja">モデル</span>
+        </a>
+        <a href="../#developers">
+          <span class="i18n-en">Developers</span>
+          <span class="i18n-ja">開発者向け</span>
+        </a>
+        <a href="https://github.com/YUMEMl/Noahs-Ark" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="lang-btn" data-lang-toggle aria-label="Switch language">
+          <span class="i18n-en" lang="ja">日本語</span>
+          <span class="i18n-ja" lang="en">EN</span>
+        </button>
+        <a href="#get-started" class="btn btn-sm">
+          <span class="i18n-en">Download</span>
+          <span class="i18n-ja">ダウンロード</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <article>
+      <header class="article-head">
+        <div class="wrap-narrow">
+          <h1 class="display">
+            <span class="i18n-en">Noah's Ark's new app</span>
+            <span class="i18n-ja">Noah's Ark の新しいアプリ</span>
+          </h1>
+          <p class="article-date">
+            <time datetime="2026-12-16">
+              <span class="i18n-en">December 16, 2026</span>
+              <span class="i18n-ja">2026年12月16日</span>
+            </time>
+          </p>
+          <p class="lede">
+            <span class="i18n-en">Noah's Ark is now a native desktop app for Windows. Download it, pick a model, and start chatting, without opening a terminal.</span>
+            <span class="i18n-ja">Noah's Ark は Windows のネイティブアプリになりました。ダウンロードしてモデルを選べば、ターミナルを開かずにそのまま会話を始められます。</span>
+          </p>
+        </div>
+      </header>
+
+      <figure class="window window-wide window-hero" role="img" aria-label="The Noah's Ark home screen: a greeting, the message composer and suggested prompts, with the conversation list on the left.">
+        <div class="aw" aria-hidden="true">
+          <div class="aw-titlebar">
+            <span class="aw-tb-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg></span>
+            <span class="aw-title">Noah's Ark</span>
+            <span class="aw-pill"><span class="aw-dot"></span>38ms</span>
+            <span class="aw-spacer"></span>
+            <span class="aw-tb-icon aw-hide-xs"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg></span>
+            <span class="aw-tb-icon aw-hide-xs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg></span>
+            <span class="aw-winctl">
+              <span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"/></svg></span>
+              <span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9"/></svg></span>
+              <span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></span>
+            </span>
+          </div>
+          <div class="aw-body">
+            <aside class="aw-side">
+              <div class="aw-new">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
+                <span class="i18n-en">New Chat</span>
+                <span class="i18n-ja">新規チャット</span>
+                <kbd>Ctrl+N</kbd>
+              </div>
+              <div class="aw-search">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                <span class="i18n-en">Search chats</span>
+                <span class="i18n-ja">チャットを検索</span>
+              </div>
+              <div class="aw-two">
+                <span><span class="i18n-en">Temp</span><span class="i18n-ja">一時チャット</span></span>
+                <span><span class="i18n-en">Compare</span><span class="i18n-ja">並列比較</span></span>
+              </div>
+              <div class="aw-side-row">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4.5v8h13v-7H7.5L6 4H2z"/></svg>
+                <span class="i18n-en">Open Workspace</span>
+                <span class="i18n-ja">ワークスペースを開く</span>
+              </div>
+              <div class="aw-group"><span class="i18n-en">Today</span><span class="i18n-ja">今日</span></div>
+              <div class="aw-session"><span class="i18n-en">Summarize the release checklist</span><span class="i18n-ja">リリース手順の要約</span></div>
+              <div class="aw-session"><span class="i18n-en">Review the ring buffer in Rust</span><span class="i18n-ja">Rust のリングバッファをレビュー</span></div>
+              <div class="aw-group"><span class="i18n-en">Yesterday</span><span class="i18n-ja">昨日</span></div>
+              <div class="aw-session"><span class="i18n-en">Translate the README to Japanese</span><span class="i18n-ja">README を日本語に翻訳</span></div>
+              <div class="aw-session"><span class="i18n-en">Q6_K or IQ4_XS for 8 GB?</span><span class="i18n-ja">8 GB なら Q6_K か IQ4_XS か</span></div>
+              <div class="aw-side-foot">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>
+                <span class="i18n-en">Settings</span>
+                <span class="i18n-ja">設定</span>
+                <span class="aw-ver">v3.2.8</span>
+                <span class="aw-dot"></span>
+              </div>
+            </aside>
+            <div class="aw-main">
+              <div class="aw-welcome">
+                <h3>
+                  <span class="i18n-en">What can I help you with?</span>
+                  <span class="i18n-ja">何をお手伝いしましょうか？</span>
+                </h3>
+                <div class="aw-composer">
+                  <div class="aw-placeholder">
+                    <span class="i18n-en">Ask anything...</span>
+                    <span class="i18n-ja">何でも質問してください...</span>
+                  </div>
+                  <div class="aw-toolbar">
+                    <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
+                    <span class="aw-picker"><b>Noah's Ark 9B v4</b><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
+                    <span class="aw-picker aw-hide-sm"><span class="i18n-en">Ask Every Time</span><span class="i18n-ja">毎回確認</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
+                    <span class="aw-spacer"></span>
+                    <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v1.5"/></svg></span>
+                    <span class="aw-send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
+                  </div>
+                </div>
+                <div class="aw-prompt-chips aw-hide-xs">
+                  <span><span class="i18n-en">Summarize a PDF</span><span class="i18n-ja">PDF を要約</span></span>
+                  <span><span class="i18n-en">Review my code</span><span class="i18n-ja">コードをレビュー</span></span>
+                  <span><span class="i18n-en">Translate to English</span><span class="i18n-ja">英語に翻訳</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="aw-status">
+            <span><span class="aw-dot"></span><span class="i18n-en">Connected 38ms</span><span class="i18n-ja">接続中 38ms</span></span>
+            <span class="aw-hide-sm"><span class="i18n-en">Perm: Ask</span><span class="i18n-ja">権限: 毎回確認</span></span>
+            <span class="aw-push"><span class="aw-dot aw-dot-accent"></span>Noah's Ark 9B v4</span>
+            <span class="aw-hide-xs">CTX 0/32k</span>
+            <span class="aw-hide-md"><span class="i18n-en">Enter to send</span><span class="i18n-ja">Enter 送信</span></span>
+          </div>
+        </div>
+      </figure>
+
+      <div class="article-body">
+        <section class="article-section">
+          <div class="wrap-narrow">
+            <h2 class="h2">
+              <span class="i18n-en">An easier way to chat with models</span>
+              <span class="i18n-ja">モデルとの会話を、もっと手軽に</span>
+            </h2>
+            <p>
+              <span class="i18n-en">Install <code>llama-server</code> for CUDA 12, Vulkan or CPU from Settings, download a model from the built-in Model Hub, and press Start. Already running Ollama, LM Studio or your own <code>llama-server</code>? Type <code>/discover</code> and Noah's Ark connects to it.</span>
+              <span class="i18n-ja">設定画面から <code>llama-server</code>（CUDA 12 / Vulkan / CPU）を導入し、内蔵の Model Hub でモデルをダウンロードして「起動」を押すだけです。Ollama や LM Studio、自分で立てた <code>llama-server</code> がすでに動いているなら、<code>/discover</code> と入力すればそのまま接続します。</span>
+            </p>
+            <p>
+              <span class="i18n-en">When you need a bigger model, switch to OpenAI, Google Gemini, OpenRouter, Groq, DeepSeek or xAI from the same model picker. API keys are encrypted with Windows DPAPI and stay on your PC.</span>
+              <span class="i18n-ja">もっと大きなモデルが必要なときは、同じモデル選択から OpenAI・Google Gemini・OpenRouter・Groq・DeepSeek・xAI に切り替えられます。API キーは Windows の DPAPI で暗号化され、PC の中に保存されます。</span>
+            </p>
+          </div>
+        </section>
+
+        <section class="article-section">
+          <div class="wrap-narrow">
+            <h2 class="h2">
+              <span class="i18n-en">Chat with files and images</span>
+              <span class="i18n-ja">ファイルや画像と会話する</span>
+            </h2>
+            <p>
+              <span class="i18n-en">Drop a PDF, a Word document, source code or a screenshot into the message box. Documents are read on your PC, and folders can be indexed for local search with BM25 and vectors.</span>
+              <span class="i18n-ja">PDF や Word 文書、ソースコード、スクリーンショットを入力欄へドロップしてください。文書は PC の中で読み込まれ、フォルダごと登録すれば BM25 とベクトルを組み合わせたローカル検索にも使えます。</span>
+            </p>
+            <p>
+              <span class="i18n-en">Before an image is sent, Noah's Ark asks the local server whether a vision projector (<code>mmproj</code>) is loaded, and tells you if it is not. Click any image, before or after sending, to see it full size.</span>
+              <span class="i18n-ja">画像を送る前には、ローカルサーバーに画像認識用のプロジェクタ（<code>mmproj</code>）が読み込まれているかを確認し、無ければ知らせます。画像は送信の前でも後でも、クリックすれば拡大して確認できます。</span>
+            </p>
+          </div>
+          <figure class="window window-wide" role="img" aria-label="A conversation with two attached images and a PDF, and the composer holding a Word document and an image ready to send.">
+            <div class="aw aw-sm" aria-hidden="true">
+              <div class="aw-body">
+                <div class="aw-main">
+                  <div class="aw-scroll">
+                    <div class="aw-col">
+                      <div class="aw-user-imgs">
+                        <span class="aw-thumb"></span>
+                        <span class="aw-thumb aw-thumb-b"></span>
+                      </div>
+                      <div class="aw-user">
+                        <div>
+                          <span class="i18n-en">Do these latency charts match the targets in section 4 of the spec?</span>
+                          <span class="i18n-ja">この 2 枚の遅延グラフは、仕様書 4 章の目標値と合っていますか？</span>
+                        </div>
+                      </div>
+                      <div class="aw-assistant">
+                        <p>
+                          <span class="i18n-en">The first chart meets the 420 ms first-token target. The second, taken with Flash Attention off, peaks at 465 ms, so it misses the target by 45 ms.</span>
+                          <span class="i18n-ja">1 枚目は初回トークン 420 ms の目標を満たしています。Flash Attention を切った状態の 2 枚目はピークが 465 ms で、目標を 45 ms 超えています。</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="aw-composer-wrap">
+                    <div class="aw-composer">
+                      <div class="aw-attachments">
+                        <span class="aw-file"><b>PDF</b><span>system-spec.pdf<small>48 <span class="i18n-en">pages</span><span class="i18n-ja">ページ</span></small></span></span>
+                        <span class="aw-file aw-hide-xs"><b>DOCX</b><span>release-checklist.docx<small>Word</small></span></span>
+                        <span class="aw-thumb"></span>
+                      </div>
+                      <div class="aw-toolbar">
+                        <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
+                        <span class="aw-picker"><b>Noah's Ark 9B v4</b><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
+                        <span class="aw-chip aw-hide-xs">RAG</span>
+                        <span class="aw-spacer"></span>
+                        <span class="aw-send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+        </section>
+
+        <section class="article-section">
+          <div class="wrap-narrow">
+            <h2 class="h2">
+              <span class="i18n-en">Know if it fits before you download</span>
+              <span class="i18n-ja">落とす前に、動くかどうかが分かる</span>
+            </h2>
+            <p>
+              <span class="i18n-en">Model files are large. Noah's Ark reads only the first 256 KB of a GGUF file on Hugging Face, works out the size of every attention and state layer, and estimates the VRAM it will need on NVIDIA, AMD and Intel GPUs.</span>
+              <span class="i18n-ja">モデルのファイルは大きいものです。Noah's Ark は Hugging Face 上の GGUF の先頭 256 KB だけを読み、Attention 層と状態層の大きさから、NVIDIA・AMD・Intel の GPU で必要になる VRAM を見積もります。</span>
+            </p>
+            <p>
+              <span class="i18n-en">Once a model is running, the Inspector on the right holds the server settings: context length from 8K up to 256K, KV cache quantization, speculative decoding, and freeing VRAM automatically when you step away.</span>
+              <span class="i18n-ja">モデルを動かしたあとは、右側のインスペクターでサーバーの設定を変えられます。8K から 256K までのコンテキスト長、KV キャッシュの量子化、投機デコード、離席中に VRAM を自動で解放する設定もここにあります。</span>
+            </p>
+          </div>
+          <figure class="window window-wide" role="img" aria-label="The Inspector panel on the Server tab, showing the model file, port, context length, KV cache quantization and GPU memory in use.">
+            <div class="aw aw-sm" aria-hidden="true">
+              <div class="aw-body">
+                <div class="aw-main aw-hide-sm">
+                  <div class="aw-scroll">
+                    <div class="aw-col">
+                      <div class="aw-user">
+                        <div>
+                          <span class="i18n-en">Load the whole repository and find where the config is parsed.</span>
+                          <span class="i18n-ja">リポジトリ全体を読み込んで、設定を解析している場所を探して。</span>
+                        </div>
+                      </div>
+                      <div class="aw-assistant">
+                        <p>
+                          <span class="i18n-en">Config is parsed in <code>src/config/mod.rs</code>, then validated in <code>server_cfg.rs</code> before the server starts.</span>
+                          <span class="i18n-ja">設定は <code>src/config/mod.rs</code> で解析され、サーバーの起動前に <code>server_cfg.rs</code> で検証されています。</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <aside class="aw-drawer">
+                  <div class="aw-drawer-head">
+                    <span class="i18n-en">Inspector</span>
+                    <span class="i18n-ja">インスペクター</span>
+                  </div>
+                  <div class="aw-tabs">
+                    <span><span class="i18n-en">Sampling</span><span class="i18n-ja">推論</span></span>
+                    <span>RAG</span>
+                    <span><span class="i18n-en">Memory</span><span class="i18n-ja">メモリ</span></span>
+                    <span class="is-on"><span class="i18n-en">Server</span><span class="i18n-ja">サーバー</span></span>
+                    <span><span class="i18n-en">Changes</span><span class="i18n-ja">変更</span></span>
+                  </div>
+                  <div class="aw-rows">
+                    <div class="aw-row"><span><span class="i18n-en">Server program</span><span class="i18n-ja">サーバープログラム</span></span><span>llama-server.exe</span></div>
+                    <div class="aw-row"><span><span class="i18n-en">Model file</span><span class="i18n-ja">モデルファイル</span></span><span>Noahs-Ark-9B-Q6_K.gguf</span></div>
+                    <div class="aw-row"><span><span class="i18n-en">Port</span><span class="i18n-ja">ポート</span></span><span>1235</span></div>
+                    <div class="aw-row"><span><span class="i18n-en">Context length</span><span class="i18n-ja">コンテキスト長</span></span><span>131072</span></div>
+                    <div class="aw-row"><span><span class="i18n-en">KV cache quantization</span><span class="i18n-ja">KVキャッシュ量子化</span></span><span>q8_0</span></div>
+                  </div>
+                  <div class="aw-meter">
+                    <div class="aw-meter-label"><span>VRAM</span><span>9.5 / 12.0 GB</span></div>
+                    <div class="aw-meter-track"><div class="aw-meter-fill"></div></div>
+                  </div>
+                  <div class="aw-drawer-actions">
+                    <span class="aw-btn"><span class="i18n-en">Stop</span><span class="i18n-ja">停止</span></span>
+                    <span class="aw-btn"><span class="i18n-en">Logs</span><span class="i18n-ja">ログ</span></span>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </figure>
+        </section>
+
+        <section class="article-section">
+          <div class="wrap-narrow">
+            <h2 class="h2">
+              <span class="i18n-en">An agent that works in your folder</span>
+              <span class="i18n-ja">作業フォルダで働くエージェント</span>
+            </h2>
+            <p>
+              <span class="i18n-en">Open a workspace and the model can search, read and edit files in it. Every edit is shown as a diff with a checkpoint, so one click puts the file back.</span>
+              <span class="i18n-ja">ワークスペースを開くと、モデルがその中のファイルを検索・読み込み・編集できるようになります。編集はすべて差分とチェックポイント付きで表示され、ワンクリックで元に戻せます。</span>
+            </p>
+            <p>
+              <span class="i18n-en">You choose how much it may do on its own, from Off to Allow All. With Auto-Review, read-only commands run straight away, and anything else waits for your approval.</span>
+              <span class="i18n-ja">どこまで任せるかは「オフ」から「すべて許可」まで選べます。「自動レビュー」なら読み取りだけのコマンドはすぐに実行し、それ以外はあなたの承認を待ちます。</span>
+            </p>
+          </div>
+          <figure class="window window-wide" role="img" aria-label="An agent reply listing three completed tool calls, the unified diff of the edited file with a Revert button, and a prompt asking to approve running the tests.">
+            <div class="aw aw-auto" aria-hidden="true">
+              <div class="aw-body">
+                <div class="aw-main">
+                  <div class="aw-scroll">
+                    <div class="aw-col">
+                      <div class="aw-user">
+                        <div>
+                          <span class="i18n-en">Clear the API key whenever the endpoint changes to another origin.</span>
+                          <span class="i18n-ja">接続先のオリジンが変わったら、API キーを消すようにして。</span>
+                        </div>
+                      </div>
+                      <div class="aw-assistant">
+                        <div class="aw-activity">
+                          <div class="aw-activity-head">
+                            <span class="i18n-en">Activity</span>
+                            <span class="i18n-ja">アクティビティ</span>
+                            <span class="aw-state"><span class="i18n-en">Complete</span><span class="i18n-ja">完了</span></span>
+                          </div>
+                          <div class="aw-activity-row">
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6l4 4 4-4"/></svg>
+                            <span class="i18n-en">Tool calls</span>
+                            <span class="i18n-ja">ツール実行</span>
+                            <span class="aw-count">(3)</span>
+                          </div>
+                          <div class="aw-tools">
+                            <div><span class="ok">✓</span> search_files "setApiUrl"</div>
+                            <div><span class="ok">✓</span> read_file src/lib/endpoint.ts</div>
+                            <div><span class="ok">✓</span> write_file src/lib/endpoint.ts</div>
+                          </div>
+                        </div>
+                        <div class="aw-codeblock">
+                          <div class="aw-codeblock-head"><span>src/lib/endpoint.ts</span><span><span class="i18n-en">Revert</span><span class="i18n-ja">元に戻す</span></span></div>
+<pre><span class="hunk">@@ -42,4 +42,6 @@ export function applyEndpoint(prev, nextUrl) {</span><span class="del">-  return { ...prev, apiUrl: normalize(nextUrl) };</span><span class="add">+  const apiUrl = normalize(nextUrl);</span><span class="add">+  const same = originOf(prev.apiUrl) === originOf(apiUrl);</span><span class="add">+  return { ...prev, apiUrl, apiKey: same ? prev.apiKey : "" };</span> }</pre>
+                        </div>
+                        <div class="aw-approval aw-approval-amber">
+                          <div class="aw-approval-head">
+                            <svg viewBox="0 0 16 16" fill="none" stroke="#fbbf24" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4l3.5 4-3.5 4M8 12h5.5"/></svg>
+                            <span class="i18n-en">Agent command approval required</span>
+                            <span class="i18n-ja">エージェントからのコマンド実行確認</span>
+                          </div>
+                          <pre>bun test src/lib/endpoint.test.ts</pre>
+                          <div class="aw-approval-actions">
+                            <span class="aw-btn"><span class="i18n-en">Deny</span><span class="i18n-ja">拒否</span></span>
+                            <span class="aw-btn aw-btn-primary"><span class="i18n-en">Allow &amp; Run</span><span class="i18n-ja">許可して実行</span></span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+        </section>
+
+        <section class="article-section">
+          <div class="wrap-narrow">
+            <h2 class="h2">
+              <span class="i18n-en">Quick Ask, from anywhere</span>
+              <span class="i18n-ja">どこからでも Quick Ask</span>
+            </h2>
+            <p>
+              <span class="i18n-en">Press <kbd>Alt+Shift+Space</kbd> in any app to open a small prompt over your work. Summarize, translate between Japanese and English, or review code, then press Esc to get back to what you were doing.</span>
+              <span class="i18n-ja">どのアプリを使っていても <kbd>Alt+Shift+Space</kbd> を押せば、作業中の画面の上に小さな入力欄が開きます。要約、日英翻訳、コードレビューを済ませたら、Esc で元の作業に戻れます。</span>
+            </p>
+            <p>
+              <span class="i18n-en">And when the work is confidential, turn on Offline Lock. Every request that would leave your PC, including web search and downloads, is blocked in the app's Rust backend.</span>
+              <span class="i18n-ja">機密を扱うときは、オフラインロックをオンにしてください。Web 検索やダウンロードを含め、PC の外へ出る通信はすべてアプリの Rust バックエンドで止まります。</span>
+            </p>
+          </div>
+          <figure class="window window-wide" role="img" aria-label="The Quick Ask overlay floating over the desktop, with actions to summarize, translate, review code, paste the clipboard or capture the screen.">
+            <div class="aw-desktop" aria-hidden="true">
+              <div class="aw-quick">
+                <div class="aw-quick-head">
+                  Quick Ask
+                  <kbd>Alt+Shift+Space</kbd>
+                </div>
+                <div class="aw-quick-input">
+                  <span class="i18n-en">Ask anything (Enter to send / Shift+Enter for newline / Esc to close)...</span>
+                  <span class="i18n-ja">すぐ質問する（Enter で送信 / Shift+Enter で改行 / Esc で閉じる）...</span>
+                </div>
+                <div class="aw-quick-actions">
+                  <span><span class="i18n-en">Summarize</span><span class="i18n-ja">要約</span></span>
+                  <span><span class="i18n-en">Translate JP↔EN</span><span class="i18n-ja">日英翻訳</span></span>
+                  <span><span class="i18n-en">Review Code</span><span class="i18n-ja">コードレビュー</span></span>
+                  <span class="aw-hide-xs"><span class="i18n-en">Paste Clipboard</span><span class="i18n-ja">クリップボード貼付</span></span>
+                  <span class="aw-hide-sm"><span class="i18n-en">Capture Screen</span><span class="i18n-ja">画面キャプチャ</span></span>
+                  <span class="aw-send-sm"><span class="i18n-en">Send</span><span class="i18n-ja">送信</span></span>
+                </div>
+              </div>
+            </div>
+          </figure>
+        </section>
+
+        <section id="get-started" class="article-section">
+          <div class="wrap-narrow">
+            <h2 class="h2">
+              <span class="i18n-en">Get started</span>
+              <span class="i18n-ja">はじめる</span>
+            </h2>
+            <p>
+              <span class="i18n-en">Noah's Ark runs on Windows 10 and 11 (x64). The installer needs no administrator rights, and your settings, chats and models are kept across updates.</span>
+              <span class="i18n-ja">Windows 10 / 11（x64）で動きます。インストーラーに管理者権限は不要で、設定・会話・モデルはアップデート後もそのまま残ります。</span>
+            </p>
+            <div class="get-started-links">
+              <a href="https://github.com/YUMEMl/Noahs-Ark/releases/latest" class="btn" data-dl-setup>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg>
+                <span class="i18n-en">Download for Windows</span>
+                <span class="i18n-ja">Windows 版をダウンロード</span>
+              </a>
+              <a href="https://github.com/YUMEMl/Noahs-Ark/releases/latest" class="text-link" data-dl-portable>
+                <span class="i18n-en">Portable ZIP</span>
+                <span class="i18n-ja">ポータブル版（ZIP）</span>
+              </a>
+              <a href="https://github.com/YUMEMl/Noahs-Ark" class="text-link" target="_blank" rel="noopener noreferrer">
+                <span class="i18n-en">Source on GitHub</span>
+                <span class="i18n-ja">GitHub のソースコード</span>
+              </a>
+            </div>
+            <p class="small">
+              <span class="i18n-en">Latest release <span data-release-tag>v3.2.8</span></span>
+              <span class="i18n-ja">最新版 <span data-release-tag>v3.2.8</span></span>
+            </p>
+          </div>
+        </section>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <nav class="footer-links" aria-label="Footer">
+        <a href="../"><span class="i18n-en">Home</span><span class="i18n-ja">ホーム</span></a>
+        <a href="https://github.com/YUMEMl/Noahs-Ark" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/YUMEMl/Noahs-Ark/releases" target="_blank" rel="noopener noreferrer"><span class="i18n-en">Releases</span><span class="i18n-ja">リリース</span></a>
+        <a href="https://github.com/YUMEMl/Noahs-Ark/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><span class="i18n-en">Changelog</span><span class="i18n-ja">変更履歴</span></a>
+        <a href="https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF" target="_blank" rel="noopener noreferrer">Hugging Face</a>
+        <a href="https://github.com/YUMEMl/Noahs-Ark/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer"><span class="i18n-en">Security</span><span class="i18n-ja">セキュリティ</span></a>
+      </nav>
+      <p class="small">
+        <span class="i18n-en">© 2026 Noah's Ark. MIT License. No telemetry.</span>
+        <span class="i18n-ja">© 2026 Noah's Ark。MIT ライセンス。テレメトリはありません。</span>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

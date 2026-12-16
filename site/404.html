@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Served at any depth, so it cannot rely on relative asset paths: self-contained, no scripts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Page not found — Noah's Ark</title>
+  <style>
+    :root { --bg: #ffffff; --ink: #0d0d0d; --ink-2: #5d5d5d; --btn-bg: #0d0d0d; --btn-fg: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #171717; --ink: #ececec; --ink-2: #b4b4b4; --btn-bg: #ececec; --btn-fg: #0d0d0d; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      text-align: center;
+      -webkit-font-smoothing: antialiased;
+    }
+    main { max-width: 420px; }
+    h1 { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: -0.02em; }
+    p { margin: 12px 0 0; color: var(--ink-2); font-size: 16px; line-height: 1.7; }
+    a {
+      display: inline-flex;
+      align-items: center;
+      height: 44px;
+      margin-top: 32px;
+      padding: 0 22px;
+      border-radius: 999px;
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      font-size: 15px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    a:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Page not found</h1>
+    <p>This page doesn't exist or has moved.</p>
+    <p lang="ja">お探しのページは見つかりませんでした。</p>
+    <a href="https://yumeml.github.io/Noahs-Ark/">Back to Noah's Ark</a>
+  </main>
+</body>
+</html>
