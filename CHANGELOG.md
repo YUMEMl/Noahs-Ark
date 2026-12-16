@@ -2,6 +2,22 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.8] - 2026-12-16
+
+### Security
+- **AutoReview Shell Comma-Array, Non-ASCII Separator & Build-Manifest Write Hardening (`shell.rs`, `tools/security.rs`)**:
+  - Blocked PowerShell comma-array expressions (`cat README.md,.env`, `ls x,.git`) from auto-execution and inspected every comma-delimited sub-argument inside `has_out_of_workspace_or_secret_arg`, while preserving strictly validated `nvidia-smi --query-*` CSV field queries.
+  - Added `U+180E` (Mongolian Vowel Separator), invisible fillers, and non-ASCII Unicode whitespace checks (`contains_non_ascii_whitespace`) so parser differentials between Rust and PowerShell always require approval or block as `HighRisk`.
+  - Protected `package.json`, `Cargo.toml`, `pyproject.toml`, `setup.py`, `conftest.py`, `Makefile`, `justfile`, `.gitattributes`, `.envrc`, `tsconfig.json`, `vite.config.*`, `.husky/`, `.githooks/`, and script extensions (`.ps1`, `.psm1`, `.psd1`, `.bat`, `.cmd`, `.vbs`, `.wsf`, `.hta`, `.sh`) against automated `write_file` changes under `AutoReview`.
+- **API Key Cross-Origin & Cleartext HTTP Leak Prevention (`config/endpoints.rs`, `config/mod.rs`, `commands.rs`, `stream/`, `chatStore.ts`, `ConnectionTab.tsx`)**:
+  - Added `AppConfig::apply_normalized_api_url` to automatically clear `api_key` whenever `set_api_url` changes `scheme://host[:port]` origin, and updated `applyProfile` / `ConnectionTab` to apply URL before resolving profile keys atomically.
+  - Added `should_attach_bearer_auth` across all 5 HTTP request call sites so `Authorization: Bearer` is never transmitted over remote plaintext `http://` connections.
+- **Fail-Closed Runtime SHA-256, O(N) PDF Hex Scanning, Voice Sidecar & CI Hardening (`runtime_hub.rs`, `rag.rs`, `companion/noahs-ark-voice`, `.github/workflows/release.yml`)**:
+  - Rejected `llama.cpp` runtime archives lacking SHA-256 `digest` metadata (`[SECURITY_BLOCKED]`), eliminated quadratic `O(N²)` rescans on unclosed `<` bytes in `extract_pdf_text`, and removed non-tag `SIGNING_KEY` exposure and `${{ github.ref_name }}` script interpolation in `release.yml`.
+  - Added loopback `Host` header verification, strict Tauri/loopback `Origin` allowlisting, and mandatory `Content-Type: application/json` (`415`) checks to `noahs-ark-voice`.
+- **Anti-Hiding Command Approval & Code-Block Run Confirmation (`ChatView.tsx`, `MessageBubble.tsx`, `commandDisplay.ts`)**:
+  - Expanded agent command approval cards with multi-line line-count badges, visible `⟦U+XXXX⟧` escaping for hidden/control/non-ASCII-space characters, and full unfolded wrapped command previews inside code-block Run confirmation banners.
+
 ## [3.2.7] - 2026-12-16
 
 ### Added

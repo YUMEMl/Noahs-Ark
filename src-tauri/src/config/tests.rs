@@ -67,6 +67,25 @@ fn api_url_validation_normalizes_and_rejects_bad_schemes() {
     assert!(validate_and_normalize_api_url("").is_err());
     assert!(validate_and_normalize_api_url("file:///etc/passwd").is_err());
     assert!(validate_and_normalize_api_url("http://").is_err());
+
+    // M10: Bearer トークンは https:// またはローカル/LAN のみ付与し、非ローカル平文 http:// への漏洩を遮断
+    assert!(should_attach_bearer_auth("https://api.openai.com", "sk-secret"));
+    assert!(should_attach_bearer_auth("http://127.0.0.1:1235", "local-key"));
+    assert!(should_attach_bearer_auth("http://192.168.1.50:8080", "lan-key"));
+    assert!(!should_attach_bearer_auth("http://api.openai.com", "sk-secret"));
+    assert!(!should_attach_bearer_auth("http://evil.example.com:8080", "sk-secret"));
+    assert!(!should_attach_bearer_auth("https://api.openai.com", "   "));
+
+    // M9: オリジン変更時に旧ホストの API キーを自動消去（同一オリジン内のパス変更では保持）
+    let mut cfg = AppConfig {
+        api_url: "https://openrouter.ai/api".to_string(),
+        api_key: "sk-or-secret".to_string(),
+        ..Default::default()
+    };
+    cfg.apply_normalized_api_url("https://openrouter.ai/custom".to_string());
+    assert_eq!(cfg.api_key, "sk-or-secret");
+    cfg.apply_normalized_api_url("http://127.0.0.1:1235".to_string());
+    assert!(cfg.api_key.is_empty());
 }
 
 #[test]

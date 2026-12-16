@@ -819,6 +819,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.setApiKey(apiKey);
       set({ config, lastError: null });
+      if (apiKey.trim()) {
+        await get().refreshModels();
+      }
     } catch (err) {
       set({ lastError: err instanceof Error ? err.message : String(err) });
     }
@@ -897,10 +900,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   applyProfile: async (profile: EndpointProfile) => {
-    await get().setApiKey(profile.apiKey);
-    await get().setApiUrl(profile.apiUrl);
-    if (profile.defaultModel.trim()) {
-      await get().setModel(profile.defaultModel.trim());
+    try {
+      await tauriApi.setApiUrl(profile.apiUrl);
+      const config = await tauriApi.setApiKey(profile.apiKey);
+      set({ config, serverCtxSize: null, lastError: null });
+      if (profile.defaultModel.trim()) {
+        await get().setModel(profile.defaultModel.trim());
+      }
+      await get().refreshModels();
+    } catch (err) {
+      set({ lastError: err instanceof Error ? err.message : String(err) });
     }
   },
 

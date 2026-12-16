@@ -28,6 +28,10 @@ import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { formatMetrics } from "../lib/exportMarkdown";
+import {
+  formatCommandForApproval,
+  hasInvisibleOrSpoofChars,
+} from "../lib/commandDisplay";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isAllowedMarkdownImageSrc,
@@ -158,7 +162,9 @@ function CodeBlock({
   const lines = useMemo(() => code.split("\n"), [code]);
   const lineCount = lines.length;
   const isFoldable = lineCount > 24;
-  const visibleLines = collapsed ? lines.slice(0, 12) : lines;
+  const effectiveCollapsed = collapsed && pendingConfirm === null;
+  const effectiveWrap = wrap || pendingConfirm !== null;
+  const visibleLines = effectiveCollapsed ? lines.slice(0, 12) : lines;
   const tokenizedLines = useMemo(
     () => visibleLines.map((line) => tokenizeCodeLine(line, language)),
     [visibleLines, language],
@@ -166,9 +172,14 @@ function CodeBlock({
   const langLower = language.toLowerCase();
   const isShell = SHELL_LANGS.has(langLower);
   const canRun = isShell && permissionLevel !== "off" && code.trim().length > 0;
-  // Trojan Source / Unicode BiDi 制御文字・ゼロ幅文字の視覚偽装を検知
-  const hasBidiOrInvisible = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u061C]/.test(
-    code,
+  // Trojan Source / Unicode BiDi 制御文字・ゼロ幅文字・非 ASCII 空白等の視覚偽装を検知
+  const hasBidiOrInvisible = useMemo(
+    () => hasInvisibleOrSpoofChars(code, isShell),
+    [code, isShell],
+  );
+  const confirmPreview = useMemo(
+    () => (pendingConfirm ? formatCommandForApproval(code) : null),
+    [pendingConfirm, code],
   );
   const canPreview =
     code.trim().length > 0 &&
@@ -369,7 +380,7 @@ function CodeBlock({
 
       <pre
         className={`!my-0 !rounded-none !border-0 !bg-transparent py-2.5 text-xs leading-[1.6] ${
-          wrap ? "whitespace-pre-wrap break-all" : "overflow-x-auto"
+          effectiveWrap ? "whitespace-pre-wrap break-all" : "overflow-x-auto"
         }`}
       >
         <code className="block min-w-full">
@@ -403,7 +414,7 @@ function CodeBlock({
         </code>
       </pre>
 
-      {collapsed && isFoldable && (
+      {effectiveCollapsed && isFoldable && (
         <button
           type="button"
           onClick={() => setCollapsed(false)}
@@ -423,56 +434,77 @@ function CodeBlock({
         </button>
       )}
 
-      {pendingConfirm && (
+      {pendingConfirm && confirmPreview && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 border-t px-3.5 py-2 text-xs ${
+          className={`space-y-2 border-t px-3.5 py-2.5 text-xs ${
             pendingConfirm === "high_risk"
               ? "border-rose-500/30 bg-rose-500/10 text-rose-400"
               : "border-amber-500/30 bg-amber-500/10 text-amber-400"
           }`}
         >
-          <span className="flex items-center gap-1.5">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-            {pendingConfirm === "high_risk"
-              ? tr(
-                  lang,
-                  "自動レビュー警告: 破壊的操作または高リスクコマンドです。本当に実行しますか？",
-                  "AutoReview warning: destructive or high-risk command. Execute anyway?",
-                )
-              : tr(
-                  lang,
-                  "このコマンドの実行を承認しますか？",
-                  "Approve executing this command?",
-                )}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPendingConfirm(null)}
-              className="rounded-md border px-2.5 py-1 text-[11px] transition"
-              style={{
-                borderColor: "var(--border-strong)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              {tr(lang, "キャンセル", "Cancel")}
-            </button>
-            <button
-              type="button"
-              onClick={() => void runNow(true)}
-              className="rounded-md px-2.5 py-1 text-[11px] font-medium transition"
-              style={
-                pendingConfirm === "high_risk"
-                  ? { backgroundColor: "#dc2626", color: "#ffffff" }
-                  : {
-                      backgroundColor: "var(--accent)",
-                      color: "var(--accent-fg)",
-                    }
-              }
-            >
-              {tr(lang, "承認して実行", "Approve & Run")}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              {pendingConfirm === "high_risk"
+                ? tr(
+                    lang,
+                    "自動レビュー警告: 破壊的操作または高リスクコマンドです。本当に実行しますか？",
+                    "AutoReview warning: destructive or high-risk command. Execute anyway?",
+                  )
+                : tr(
+                    lang,
+                    "このコマンドの実行を承認しますか？（全文折り返し表示）",
+                    "Approve executing this command? (full wrapped view)",
+                  )}
+              {confirmPreview.hasHiddenChars && (
+                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                  {tr(
+                    lang,
+                    "⚠ 不可視文字を可視化済み",
+                    "⚠ Invisible chars revealed",
+                  )}
+                </span>
+              )}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-md border px-2.5 py-1 text-[11px] transition"
+                style={{
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {tr(lang, "キャンセル", "Cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => void runNow(true)}
+                className="rounded-md px-2.5 py-1 text-[11px] font-medium transition"
+                style={
+                  pendingConfirm === "high_risk"
+                    ? { backgroundColor: "#dc2626", color: "#ffffff" }
+                    : {
+                        backgroundColor: "var(--accent)",
+                        color: "var(--accent-fg)",
+                      }
+                }
+              >
+                {tr(lang, "承認して実行", "Approve & Run")}
+              </button>
+            </div>
           </div>
+          <pre
+            className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded border px-2.5 py-1.5 font-mono text-[11px]"
+            style={{
+              backgroundColor: "var(--bg-base)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+          >
+            {confirmPreview.display}
+          </pre>
         </div>
       )}
 

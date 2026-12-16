@@ -51,7 +51,7 @@ pub async fn stream_compare_slot(
     }
 
     let mut req = client.post(&url).json(&payload);
-    if !api_key.trim().is_empty() {
+    if crate::config::should_attach_bearer_auth(&api_url, &api_key) {
         req = req.bearer_auth(api_key.trim());
     }
 

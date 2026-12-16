@@ -80,13 +80,26 @@ fn contains_bidi_or_invisible_control(s: &str) -> bool {
         matches!(
             c,
             '\u{0085}'
+                | '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{180E}'
                 | '\u{200B}'..='\u{200F}'
                 | '\u{2028}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
                 | '\u{FEFF}'
-                | '\u{061C}'
+                | '\u{FFA0}'
         ) || (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
     })
+}
+
+/// Returns true if `s` contains non-ASCII Unicode whitespace (e.g. NBSP `\u{00A0}`, `\u{2000}..=\u{200A}`,
+/// `\u{202F}`, `\u{205F}`, full-width space `\u{3000}`) that could split tokens differently between Rust and PowerShell.
+fn contains_non_ascii_whitespace(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_whitespace() && !c.is_ascii_whitespace())
 }
 
 fn is_quote_like(c: char) -> bool {
@@ -112,48 +125,50 @@ fn contains_unicode_quote_or_dash(s: &str) -> bool {
 /// Returns true if any argument attempts to traverse outside the workspace, target absolute/UNC/env paths, or read sensitive secret files.
 fn has_out_of_workspace_or_secret_arg(args: &[&str]) -> bool {
     args.iter().any(|&raw| {
-        // PowerShell strips mid-token quotes too (`.e'n'v` -> `.env`, `.'.'/x` -> `../x`), so strip all quote chars first
+        // PowerShell strips mid-token quotes too (`.e'n'v` -> `.env`, `.'.'/x` -> `../x`) and splits `,` into arrays,
+        // so strip all quote chars first and inspect every comma-delimited element independently.
         let stripped: String = raw.chars().filter(|&c| !is_quote_like(c)).collect();
-        let a = stripped.as_str();
-        if a.is_empty() {
-            return false;
-        }
-        // Parent traversal, UNC (\\ or //), env expansion (%), home (~), or drive/ADS colon
-        if a.contains("..")
-            || a.contains("//")
-            || a.contains("\\\\")
-            || a.contains('%')
-            || a.starts_with('/')
-            || a.starts_with('\\')
-            || a.starts_with('~')
-            || a.contains(':')
-        {
-            return true;
-        }
-        // Sensitive secret file targets (normalize trailing dots/spaces on Windows)
-        let norm = a.trim_end_matches(['.', ' ']);
-        let last_seg = norm.rsplit(['/', '\\']).next().unwrap_or(norm);
-        last_seg == ".env"
-            || last_seg.starts_with(".env.")
-            || last_seg == ".git"
-            || norm.contains(".git/")
-            || norm.contains(".git\\")
-            || norm.contains(".ssh")
-            || matches!(
-                last_seg,
-                "id_rsa"
-                    | "id_ed25519"
-                    | "id_ecdsa"
-                    | ".npmrc"
-                    | ".netrc"
-                    | "_netrc"
-                    | "credentials.json"
-                    | "secrets.json"
-            )
-            || last_seg.ends_with(".pem")
-            || last_seg.ends_with(".key")
-            || last_seg.ends_with(".pfx")
-            || last_seg.ends_with(".p12")
+        stripped.split(',').any(|a| {
+            if a.is_empty() {
+                return false;
+            }
+            // Parent traversal, UNC (\\ or //), env expansion (%), home (~), or drive/ADS colon
+            if a.contains("..")
+                || a.contains("//")
+                || a.contains("\\\\")
+                || a.contains('%')
+                || a.starts_with('/')
+                || a.starts_with('\\')
+                || a.starts_with('~')
+                || a.contains(':')
+            {
+                return true;
+            }
+            // Sensitive secret file targets (normalize trailing dots/spaces on Windows)
+            let norm = a.trim_end_matches(['.', ' ']);
+            let last_seg = norm.rsplit(['/', '\\']).next().unwrap_or(norm);
+            last_seg == ".env"
+                || last_seg.starts_with(".env.")
+                || last_seg == ".git"
+                || norm.contains(".git/")
+                || norm.contains(".git\\")
+                || norm.contains(".ssh")
+                || matches!(
+                    last_seg,
+                    "id_rsa"
+                        | "id_ed25519"
+                        | "id_ecdsa"
+                        | ".npmrc"
+                        | ".netrc"
+                        | "_netrc"
+                        | "credentials.json"
+                        | "secrets.json"
+                )
+                || last_seg.ends_with(".pem")
+                || last_seg.ends_with(".key")
+                || last_seg.ends_with(".pfx")
+                || last_seg.ends_with(".p12")
+        })
     })
 }
 
@@ -462,6 +477,7 @@ pub fn classify_command_risk_with_extra(
         || lower.contains('}')
         || lower.contains('`')
         || contains_unicode_quote_or_dash(trimmed)
+        || contains_non_ascii_whitespace(trimmed)
     {
         return CommandRisk::NeedsApproval;
     }
@@ -476,6 +492,34 @@ pub fn classify_command_risk_with_extra(
             }
         })
     {
+        return CommandRisk::NeedsApproval;
+    }
+
+    // nvidia-smi: allow read-only telemetry queries only (strictly validated CSV field lists may contain `,`)
+    if first_token == "nvidia-smi" {
+        let is_safe_smi = tokens.len() == 1
+            || tokens[1..].iter().all(|&a| {
+                let valid_csv = |v: &str| {
+                    !v.is_empty()
+                        && v.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '.' | '-'))
+                };
+                if let Some((k, v)) = a.split_once('=') {
+                    (k.starts_with("--query-") || k == "--format") && valid_csv(v)
+                } else {
+                    matches!(a, "-q" | "--query" | "--list-gpus")
+                }
+            });
+        return if is_safe_smi {
+            CommandRisk::SafeReadOnly
+        } else {
+            CommandRisk::NeedsApproval
+        };
+    }
+
+    // PowerShell parses `,` as an array construction operator even without whitespace (`cat README.md,.env` -> `@("README.md", ".env")`).
+    // Outside strictly validated `nvidia-smi` telemetry field lists above, any comma requires explicit user approval.
+    if lower.contains(',') {
         return CommandRisk::NeedsApproval;
     }
 
@@ -502,21 +546,6 @@ pub fn classify_command_risk_with_extra(
             CommandRisk::NeedsApproval
         } else {
             CommandRisk::SafeReadOnly
-        };
-    }
-
-    // nvidia-smi: allow read-only telemetry queries only
-    if first_token == "nvidia-smi" {
-        let is_safe_smi = tokens.len() == 1
-            || tokens[1..].iter().all(|&a| {
-                a.starts_with("--query-")
-                    || a.starts_with("--format=")
-                    || matches!(a, "-q" | "--query" | "--list-gpus")
-            });
-        return if is_safe_smi {
-            CommandRisk::SafeReadOnly
-        } else {
-            CommandRisk::NeedsApproval
         };
     }
 
@@ -853,6 +882,16 @@ mod tests {
             "get-process —ComputerName x",
             "rg -iz secret src",
             "ls .git",
+            // H1/H3: PowerShell カンマ配列演算子および不可視書式文字・非 ASCII 空白による秘密ファイルすり抜け防止
+            "cat README.md,.env",
+            "type a,.env",
+            "ls x,.git",
+            "get-content README.md,id_rsa",
+            "cat -Path\u{180E}.env",
+            "cat\u{180E}.env",
+            "cat\u{00A0}.env",
+            "cat\u{2000}.env",
+            "cat\u{3000}.env",
         ] {
             assert_ne!(
                 classify_command_risk(cmd),
@@ -861,6 +900,10 @@ mod tests {
                 cmd
             );
         }
+        assert_eq!(
+            classify_command_risk("cat -Path\u{180E}.env"),
+            CommandRisk::HighRisk
+        );
 
         // ユーザー追加の読み取り専用プレフィックスでもワイルドカードは承認必須
         let extras = vec!["wc".to_string()];

@@ -26,6 +26,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
   const setApiUrl = useChatStore((s) => s.setApiUrl);
   const setApiKey = useChatStore((s) => s.setApiKey);
   const setModel = useChatStore((s) => s.setModel);
+  const applyProfile = useChatStore((s) => s.applyProfile);
   const updateProfiles = useChatStore((s) => s.updateProfiles);
   const checkConnection = useChatStore((s) => s.checkConnection);
 
@@ -373,10 +374,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
           <button
             type="button"
             onClick={() => {
-              void setApiKey(prof.apiKey);
-              void setApiUrl(prof.apiUrl);
-              if (prof.defaultModel) void setModel(prof.defaultModel);
-              onSavedPulse();
+              void applyProfile(prof).then(() => onSavedPulse());
             }}
             className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
           >

@@ -177,25 +177,48 @@ pub(super) fn check_protected_write_target(
         );
     }
 
-    // Under AutoReview, block writes to IDE/build auto-exec configs and instruction backdoor targets
+    // Under AutoReview, block writes to IDE/build/package auto-exec configs, git hooks/filters, scripts, and instruction backdoor targets
     if permission == PermissionLevel::AutoReview {
-        let blocked_dir = components
-            .iter()
-            .any(|c| matches!(c.as_str(), ".vscode" | ".idea" | ".cargo" | ".github" | ".ssh"));
-        let blocked_file = matches!(
-            file_name,
-            "agents.md"
-                | "claude.md"
-                | ".cursorrules"
-                | "build.rs"
-                | ".npmrc"
-                | ".yarnrc"
-                | ".gitmodules"
-                | ".bashrc"
-                | ".zshrc"
-                | ".profile"
-                | ".gitconfig"
-        );
+        let blocked_dir = components.iter().any(|c| {
+            matches!(
+                c.as_str(),
+                ".vscode" | ".idea" | ".cargo" | ".github" | ".ssh" | ".husky" | ".githooks"
+            )
+        });
+        let blocked_script_ext = [
+            ".ps1", ".psm1", ".psd1", ".bat", ".cmd", ".vbs", ".wsf", ".hta", ".sh",
+        ]
+        .iter()
+        .any(|ext| file_name.ends_with(ext));
+        let blocked_file = blocked_script_ext
+            || matches!(
+                file_name,
+                "agents.md"
+                    | "claude.md"
+                    | ".cursorrules"
+                    | "build.rs"
+                    | "package.json"
+                    | "cargo.toml"
+                    | "pyproject.toml"
+                    | "setup.py"
+                    | "conftest.py"
+                    | "makefile"
+                    | "justfile"
+                    | "tsconfig.json"
+                    | "vite.config.ts"
+                    | "vite.config.js"
+                    | "vite.config.mjs"
+                    | ".npmrc"
+                    | ".yarnrc"
+                    | ".yarnrc.yml"
+                    | ".gitmodules"
+                    | ".gitattributes"
+                    | ".envrc"
+                    | ".bashrc"
+                    | ".zshrc"
+                    | ".profile"
+                    | ".gitconfig"
+            );
         if blocked_dir || blocked_file {
             return Err(format!(
                 "[SECURITY_BLOCKED] AutoReview prohibits automated modification of protected config/instruction file '{}'.",

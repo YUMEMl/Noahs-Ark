@@ -105,3 +105,40 @@ fn write_checkpoint_builds_unified_diff_and_reverts_modified_and_new_files() {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&other_dir);
 }
+
+#[test]
+fn autoreview_blocks_build_manifests_gitattributes_hooks_and_executable_scripts() {
+    let dir = std::env::temp_dir().join(format!("noahs_ark_h2_test_{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let ws = dir.to_str().unwrap();
+
+    for protected in [
+        "package.json",
+        "apps/web/package.json",
+        "Cargo.toml",
+        "pyproject.toml",
+        "setup.py",
+        "conftest.py",
+        "Makefile",
+        "justfile",
+        ".gitattributes",
+        ".envrc",
+        "vite.config.ts",
+        ".husky/pre-commit",
+        ".githooks/post-checkout",
+        "scripts/deploy.ps1",
+        "run.bat",
+        "hook.cmd",
+        "bootstrap.sh",
+    ] {
+        let err = write_workspace_file(ws, protected, "pwned", PermissionLevel::AutoReview)
+            .expect_err(&format!("AutoReview must block {}", protected));
+        assert!(err.contains("[SECURITY_BLOCKED]"), "{}", err);
+    }
+
+    // Normal source files remain writable under AutoReview, and AllowAll still allows explicit package.json edits
+    assert!(write_workspace_file(ws, "src/index.ts", "export const x = 1;\n", PermissionLevel::AutoReview).is_ok());
+    assert!(write_workspace_file(ws, "package.json", "{\"name\":\"ok\"}\n", PermissionLevel::AllowAll).is_ok());
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -65,6 +65,64 @@ pub fn is_loopback_bind(bind_addr: &str) -> bool {
     )
 }
 
+/// DNS Rebinding 防止: ループバック待受時の `Host` ヘッダーが `127.0.0.1` / `localhost` / `[::1]` であるか検証する
+pub fn is_loopback_host_header(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let host = if let Some(rest) = trimmed.strip_prefix('[') {
+        let Some((h, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        if !tail.is_empty() && !tail.starts_with(':') {
+            return false;
+        }
+        h
+    } else {
+        trimmed.split(':').next().unwrap_or("")
+    };
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
+}
+
+/// ブラウザからの Cross-Origin 要求防止: Tauri WebView およびループバック開発オリジンのみ許可する
+pub fn is_allowed_voice_origin(origin: &str) -> bool {
+    let trimmed = origin.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    if matches!(
+        trimmed.to_ascii_lowercase().as_str(),
+        "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost"
+    ) {
+        return true;
+    }
+    let Ok(parsed) = reqwest::Url::parse(trimmed) else {
+        return false;
+    };
+    if parsed.scheme() != "http" || parsed.path() != "/" || parsed.query().is_some() {
+        return false;
+    }
+    matches!(
+        parsed.host_str().map(str::to_ascii_lowercase).as_deref(),
+        Some("127.0.0.1") | Some("localhost") | Some("[::1]") | Some("::1")
+    )
+}
+
+fn has_json_content_type(headers: &[(String, String)]) -> bool {
+    headers
+        .iter()
+        .find(|(k, _)| k == "content-type")
+        .map(|(_, v)| {
+            let media = v.split(';').next().unwrap_or("").trim();
+            media.eq_ignore_ascii_case("application/json")
+        })
+        .unwrap_or(false)
+}
+
 pub fn validate_voice_config(cfg: &VoiceConfig) -> Result<(), String> {
     let has_token = cfg
         .auth_token
@@ -293,6 +351,79 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
         .collect();
     let body = &buf[h..buf.len().min(h + clen)];
 
+    if is_loopback_bind(&cfg.bind_addr) {
+        let host_ok = headers
+            .iter()
+            .find(|(k, _)| k == "host")
+            .map(|(_, v)| is_loopback_host_header(v))
+            .unwrap_or(false);
+        if !host_ok {
+            let _ = stream
+                .write_all(&write_reply(
+                    403,
+                    "Forbidden",
+                    "application/json",
+                    br#"{"error":"Forbidden Host header on loopback voice sidecar"}"#,
+                ))
+                .await;
+            return;
+        }
+    }
+
+    let validated_origin = if let Some((_, origin_val)) = headers.iter().find(|(k, _)| k == "origin")
+    {
+        if !is_allowed_voice_origin(origin_val) {
+            let _ = stream
+                .write_all(&write_reply(
+                    403,
+                    "Forbidden",
+                    "application/json",
+                    br#"{"error":"Forbidden Origin header"}"#,
+                ))
+                .await;
+            return;
+        }
+        Some(origin_val.clone())
+    } else {
+        None
+    };
+
+    let write_reply = |status: u16, reason: &str, ctype: &str, data: &[u8]| {
+        let cors = validated_origin
+            .as_deref()
+            .map(|o| format!("Access-Control-Allow-Origin: {}\r\nVary: Origin\r\n", o))
+            .unwrap_or_default();
+        let mut out = format!(
+            "HTTP/1.1 {} {}\r\n{}Content-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            status,
+            reason,
+            cors,
+            ctype,
+            data.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(data);
+        out
+    };
+
+    if method == "OPTIONS" {
+        let cors_header = validated_origin
+            .as_deref()
+            .map(|o| {
+                format!(
+                    "Access-Control-Allow-Origin: {}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, X-Api-Key\r\nVary: Origin\r\n",
+                    o
+                )
+            })
+            .unwrap_or_default();
+        let reply = format!(
+            "HTTP/1.1 204 No Content\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n",
+            cors_header
+        );
+        let _ = stream.write_all(reply.as_bytes()).await;
+        return;
+    }
+
     if let Some(ref expected) = cfg.auth_token {
         let provided = headers
             .iter()
@@ -327,6 +458,17 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
     }
 
     if method == "POST" && path == "/tts" {
+        if !has_json_content_type(&headers) {
+            let _ = stream
+                .write_all(&write_reply(
+                    415,
+                    "Unsupported Media Type",
+                    "application/json",
+                    br#"{"error":"Content-Type must be application/json"}"#,
+                ))
+                .await;
+            return;
+        }
         let Ok(v) = serde_json::from_slice::<Value>(body) else {
             let _ = stream
                 .write_all(&write_reply(
@@ -359,6 +501,17 @@ async fn handle_conn(mut stream: TcpStream, client: reqwest::Client, cfg: Arc<Vo
     }
 
     if method == "POST" && path == "/stt" {
+        if !has_json_content_type(&headers) {
+            let _ = stream
+                .write_all(&write_reply(
+                    415,
+                    "Unsupported Media Type",
+                    "application/json",
+                    br#"{"error":"Content-Type must be application/json"}"#,
+                ))
+                .await;
+            return;
+        }
         let (Some(ref bin), Some(ref model)) = (&cfg.whisper_bin, &cfg.whisper_model) else {
             let _ = stream
                 .write_all(&write_reply(
@@ -611,5 +764,81 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(authed.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn v328_voice_blocks_cross_origin_csrf_dns_rebinding_and_non_json_mime() {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test HTTP client");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let cfg = Arc::new(VoiceConfig {
+            bind_addr: format!("127.0.0.1:{}", port),
+            auth_token: None,
+            ..VoiceConfig::default()
+        });
+        let client_srv = client.clone();
+        let cfg_srv = Arc::clone(&cfg);
+        tokio::spawn(async move {
+            for _ in 0..5 {
+                let (sock, _) = listener.accept().await.unwrap();
+                handle_conn(sock, client_srv.clone(), Arc::clone(&cfg_srv)).await;
+            }
+        });
+
+        // 1) Arbitrary web Origin MUST be rejected with 403
+        let evil_origin = client
+            .post(format!("http://127.0.0.1:{}/tts", port))
+            .header("Origin", "https://evil.example")
+            .header("Content-Type", "application/json")
+            .body(r#"{"text":"hi"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(evil_origin.status(), reqwest::StatusCode::FORBIDDEN);
+
+        // 2) Sandboxed iframe `Origin: null` MUST be rejected with 403
+        let null_origin = client
+            .post(format!("http://127.0.0.1:{}/tts", port))
+            .header("Origin", "null")
+            .header("Content-Type", "application/json")
+            .body(r#"{"text":"hi"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(null_origin.status(), reqwest::StatusCode::FORBIDDEN);
+
+        // 3) DNS Rebinding non-loopback Host header MUST be rejected with 403
+        let rebind = client
+            .get(format!("http://127.0.0.1:{}/health", port))
+            .header("Host", "rebind.attacker.example:1242")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rebind.status(), reqwest::StatusCode::FORBIDDEN);
+
+        // 4) Simple-request CSRF `Content-Type: text/plain` on POST /tts MUST be rejected with 415
+        let text_plain = client
+            .post(format!("http://127.0.0.1:{}/tts", port))
+            .header("Content-Type", "text/plain")
+            .body(r#"{"text":"hi"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            text_plain.status(),
+            reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+
+        // 5) Legitimate Tauri WebView Origin succeeds
+        let tauri_ok = client
+            .get(format!("http://127.0.0.1:{}/health", port))
+            .header("Origin", "http://tauri.localhost")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(tauri_ok.status(), reqwest::StatusCode::OK);
     }
 }

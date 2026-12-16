@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatCommandForApproval } from "../lib/commandDisplay";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isPromptPresetActive,
@@ -908,94 +909,137 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         </button>
       )}
 
-      {pendingCommandApproval && (
-        <div className="mx-auto mb-2 w-full max-w-[780px] px-4">
-          <div
-            className="rounded-lg border px-3.5 py-2.5 text-xs"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor:
-                pendingCommandApproval.risk === "high_risk"
-                  ? "rgba(239, 68, 68, 0.45)"
-                  : "rgba(245, 158, 11, 0.4)",
-            }}
-          >
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-medium">
-                {pendingCommandApproval.risk === "high_risk" ? (
-                  <ShieldAlert className="h-3.5 w-3.5 text-red-400" />
-                ) : (
-                  <Terminal className="h-3.5 w-3.5 text-amber-400" />
-                )}
-                <span style={{ color: "var(--text-primary)" }}>
-                  {pendingCommandApproval.risk === "high_risk"
-                    ? tr(
-                        lang,
-                        "高リスクコマンドの実行確認",
-                        "High-risk command approval required",
-                      )
-                    : tr(
-                        lang,
-                        "エージェントからのコマンド実行確認",
-                        "Agent command approval required",
-                      )}
-                </span>
-              </div>
-              {pendingCommandApproval.cwd && (
-                <span
-                  className="max-w-[260px] truncate font-mono text-[10px]"
-                  style={{ color: "var(--text-muted)" }}
-                  title={pendingCommandApproval.cwd}
-                >
-                  {pendingCommandApproval.cwd}
-                </span>
-              )}
-            </div>
-            <pre
-              className="mb-2.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-md border px-2.5 py-1.5 font-mono text-[11px]"
+      {pendingCommandApproval && (() => {
+        const approvalView = formatCommandForApproval(
+          pendingCommandApproval.command,
+        );
+        return (
+          <div className="mx-auto mb-2 w-full max-w-[780px] px-4">
+            <div
+              role="alertdialog"
+              aria-live="assertive"
+              className="rounded-lg border px-3.5 py-2.5 text-xs"
               style={{
-                backgroundColor: "var(--bg-base)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-primary)",
+                backgroundColor: "var(--bg-surface)",
+                borderColor:
+                  pendingCommandApproval.risk === "high_risk"
+                    ? "rgba(239, 68, 68, 0.45)"
+                    : "rgba(245, 158, 11, 0.4)",
               }}
             >
-              {pendingCommandApproval.command}
-            </pre>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => void respondCommandApproval(false)}
-                className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75"
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                  {pendingCommandApproval.risk === "high_risk" ? (
+                    <ShieldAlert className="h-3.5 w-3.5 text-red-400" />
+                  ) : (
+                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  <span style={{ color: "var(--text-primary)" }}>
+                    {pendingCommandApproval.risk === "high_risk"
+                      ? tr(
+                          lang,
+                          "高リスクコマンドの実行確認",
+                          "High-risk command approval required",
+                        )
+                      : tr(
+                          lang,
+                          "エージェントからのコマンド実行確認",
+                          "Agent command approval required",
+                        )}
+                  </span>
+                  {approvalView.lineCount > 1 && (
+                    <span
+                      className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                      style={{
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      {tr(
+                        lang,
+                        `${approvalView.lineCount} 行`,
+                        `${approvalView.lineCount} lines`,
+                      )}
+                    </span>
+                  )}
+                  {approvalView.hasHiddenChars && (
+                    <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-400">
+                      {tr(
+                        lang,
+                        "⚠ 制御/不可視文字を可視化",
+                        "⚠ Control/invisible chars revealed",
+                      )}
+                    </span>
+                  )}
+                </div>
+                {pendingCommandApproval.cwd && (
+                  <span
+                    className="max-w-[260px] truncate font-mono text-[10px]"
+                    style={{ color: "var(--text-muted)" }}
+                    title={pendingCommandApproval.cwd}
+                  >
+                    {pendingCommandApproval.cwd}
+                  </span>
+                )}
+              </div>
+              <pre
+                className="mb-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-md border px-2.5 py-1.5 font-mono text-[11px]"
                 style={{
+                  backgroundColor: "var(--bg-base)",
                   borderColor: "var(--border-subtle)",
-                  color: "var(--text-secondary)",
+                  color: "var(--text-primary)",
                 }}
               >
-                <X className="h-3 w-3" />
-                {tr(lang, "拒否", "Deny")}
-              </button>
-              <button
-                type="button"
-                onClick={() => void respondCommandApproval(true)}
-                className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
-                style={{
-                  backgroundColor:
-                    pendingCommandApproval.risk === "high_risk"
-                      ? "#dc2626"
-                      : "var(--accent)",
-                  color:
-                    pendingCommandApproval.risk === "high_risk"
-                      ? "#ffffff"
-                      : "var(--accent-fg)",
-                }}
-              >
-                <Check className="h-3 w-3" />
-                {tr(lang, "許可して実行", "Allow & Run")}
-              </button>
+                {approvalView.display}
+              </pre>
+              {approvalView.lineCount > 8 && (
+                <p
+                  className="mb-2 text-[10.5px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "複数行コマンドです。末尾の行まで確認してから許可してください。",
+                    "Multi-line command — inspect all lines down to the end before allowing.",
+                  )}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void respondCommandApproval(false)}
+                  className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75"
+                  style={{
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <X className="h-3 w-3" />
+                  {tr(lang, "拒否", "Deny")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void respondCommandApproval(true)}
+                  className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
+                  style={{
+                    backgroundColor:
+                      pendingCommandApproval.risk === "high_risk"
+                        ? "#dc2626"
+                        : "var(--accent)",
+                    color:
+                      pendingCommandApproval.risk === "high_risk"
+                        ? "#ffffff"
+                        : "var(--accent-fg)",
+                  }}
+                >
+                  <Check className="h-3 w-3" />
+                  {tr(lang, "許可して実行", "Allow & Run")}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <InputBar />
     </div>

@@ -19,20 +19,23 @@ jobs:
       - name: Validate update-signing configuration
         shell: pwsh
         env:
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
           PUBKEY: ${{ vars.NOAHS_ARK_UPDATE_PUBKEY }}
-          SIGNING_KEY: ${{ secrets.NOAHS_ARK_UPDATE_SIGNING_KEY }}
+          SIGNING_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.NOAHS_ARK_UPDATE_SIGNING_KEY || '' }}
           REQUIRE_SIG: ${{ vars.NOAHS_ARK_REQUIRE_UPDATE_SIGNATURE }}
         run: |
+          $isTag = $env:IS_TAG -eq "true"
           $hasPub = -not [string]::IsNullOrWhiteSpace($env:PUBKEY)
           $hasKey = -not [string]::IsNullOrWhiteSpace($env:SIGNING_KEY)
-          # 片方だけの設定は「署名なしで検証が無効」または「全ユーザーの更新が失敗」を招くため失敗させる
-          if ($hasPub -ne $hasKey) {
+          # タグビルド時は片方だけの設定（「署名なしで検証が無効」または「全ユーザーの更新が失敗」）を失敗させる
+          # 非タグビルドでは SIGNING_KEY をジョブ環境へ渡さないため PUBKEY 単独を許容する
+          if ($isTag -and ($hasPub -ne $hasKey)) {
             throw "Update signing is half-configured: set BOTH vars.NOAHS_ARK_UPDATE_PUBKEY and secrets.NOAHS_ARK_UPDATE_SIGNING_KEY, or neither."
           }
           if (($env:REQUIRE_SIG -in @("1", "true", "yes")) -and -not $hasPub) {
             throw "vars.NOAHS_ARK_REQUIRE_UPDATE_SIGNATURE is enabled but no update-signing key pair is configured."
           }
-          if ($hasPub) { Write-Output "Ed25519 update signing: enabled" } else { Write-Output "Ed25519 update signing: not configured (SHA-256 only; staged migration)" }
+          if ($hasPub) { Write-Output "Ed25519 update signing: public key configured (tag signing=$isTag)" } else { Write-Output "Ed25519 update signing: not configured (SHA-256 only; staged migration)" }
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -214,7 +217,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = "$env:GITHUB_REF_NAME"
           $notesPath = "docs/releases/$tag.md"
           if (Test-Path -LiteralPath $notesPath) {
             "has_notes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

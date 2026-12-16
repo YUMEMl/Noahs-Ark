@@ -565,6 +565,8 @@ pub fn extract_pdf_text(pdf_bytes: &[u8]) -> Result<String, String> {
 
     fn collect_pdf_text_ops(stream: &[u8], out: &mut String) {
         let mut i = 0usize;
+        // 一度も閉じ `>` が残っていないことが判明した後は後続の `<` 走査を打ち切り、細工 PDF での O(N^2) DoS を防ぐ
+        let mut no_more_hex_gt = false;
         while i < stream.len() {
             if stream[i] == b'(' {
                 i += 1;
@@ -612,7 +614,11 @@ pub fn extract_pdf_text(pdf_bytes: &[u8]) -> Result<String, String> {
                         out.push(' ');
                     }
                 }
-            } else if stream[i] == b'<' && i + 1 < stream.len() && stream[i + 1] != b'<' {
+            } else if !no_more_hex_gt
+                && stream[i] == b'<'
+                && i + 1 < stream.len()
+                && stream[i + 1] != b'<'
+            {
                 let start = i + 1;
                 if let Some(end_rel) = stream[start..].iter().position(|&b| b == b'>') {
                     let hex_slice = &stream[start..start + end_rel];
@@ -646,6 +652,8 @@ pub fn extract_pdf_text(pdf_bytes: &[u8]) -> Result<String, String> {
                     }
                     i = start + end_rel + 1;
                     continue;
+                } else {
+                    no_more_hex_gt = true;
                 }
                 i += 1;
             } else {
@@ -970,5 +978,24 @@ mod tests {
         assert!(prompt.contains("TAIL_MARKER_END"));
         assert!(prompt.contains("<local_document"));
         assert!(prompt.contains("</local_document>"));
+    }
+
+    #[test]
+    fn pdf_extractor_resists_quadratic_unclosed_hex_brackets() {
+        let mut pdf = Vec::with_capacity(180_000);
+        pdf.extend_from_slice(b"%PDF-1.7\n1 0 obj\n<<>>\nstream\n(Safe PDF Text) Tj ");
+        for _ in 0..80_000 {
+            pdf.extend_from_slice(b"< ");
+        }
+        pdf.extend_from_slice(b"\nendstream\nendobj\n%%EOF");
+
+        let started = std::time::Instant::now();
+        let text = extract_pdf_text(&pdf).expect("extract digital text in O(N)");
+        assert_eq!(text, "Safe PDF Text");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "PDF unclosed-< scan took too long: {:?}",
+            started.elapsed()
+        );
     }
 }

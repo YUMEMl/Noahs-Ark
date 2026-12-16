@@ -6,8 +6,8 @@ mod server_cfg;
 mod tests;
 
 pub use endpoints::{
-    build_openai_endpoint, extract_url_origin, is_local_llm_endpoint, strip_trailing_v1,
-    validate_and_normalize_api_url,
+    build_openai_endpoint, extract_url_origin, is_local_llm_endpoint, should_attach_bearer_auth,
+    strip_trailing_v1, validate_and_normalize_api_url,
 };
 pub use models::{
     ChatMessage, CompareSlotConfig, CompareStreamEvent, ConnectionCheckResult, DbStats,
@@ -265,6 +265,19 @@ pub fn sanitize_and_validate_extra_readonly_prefixes(
 }
 
 impl AppConfig {
+    /// 接続先 URL を更新し、オリジン（`scheme://host[:port]`）が変わった場合は旧オリジンの API キーを自動消去する。
+    /// URL 自体が変化した場合は `true` を返す。
+    pub fn apply_normalized_api_url(&mut self, normalized_url: String) -> bool {
+        let prev_origin = extract_url_origin(&self.api_url);
+        let next_origin = extract_url_origin(&normalized_url);
+        let url_changed = self.api_url != normalized_url;
+        if prev_origin != next_origin {
+            self.api_key.clear();
+        }
+        self.api_url = normalized_url;
+        url_changed
+    }
+
     /// フロントエンド IPC 返却用に API キーをマスクしたクローンを生成（生シークレットを WebView2 JS へ渡さない）
     pub fn redacted_for_ipc(&self) -> Self {
         let mut out = self.clone();

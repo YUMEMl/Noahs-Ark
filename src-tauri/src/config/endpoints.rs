@@ -116,3 +116,14 @@ pub fn extract_url_origin(url: &str) -> String {
         String::new()
     }
 }
+
+/// Bearer API キーを HTTP リクエストへ付与して安全かを判定する。
+/// 非ローカルの平文 `http://` エンドポイントへの Bearer 送出（盗聴によるシークレット漏洩）を遮断し、
+/// `https://` またはローカル／同一 LAN 推論エンドポイント（`is_local_llm_endpoint`）のみ許可する。
+pub fn should_attach_bearer_auth(api_url: &str, api_key: &str) -> bool {
+    if api_key.trim().is_empty() {
+        return false;
+    }
+    let lower = api_url.trim().to_ascii_lowercase();
+    lower.starts_with("https://") || is_local_llm_endpoint(api_url)
+}

@@ -44,10 +44,9 @@ pub async fn set_api_url(
 ) -> Result<AppConfig, String> {
     let normalized = validate_and_normalize_api_url(&api_url)?;
     let mut guard = state.lock().await;
-    if guard.config.api_url != normalized {
+    if guard.config.apply_normalized_api_url(normalized) {
         guard.detected_server_ctx = None;
     }
-    guard.config.api_url = normalized;
     guard.persist_config();
     Ok(guard.config.redacted_for_ipc())
 }
@@ -1264,7 +1263,7 @@ pub async fn execute_compaction_request(
         .post(&endpoint)
         .timeout(std::time::Duration::from_secs(90))
         .json(&payload);
-    if !prep.api_key.trim().is_empty() {
+    if crate::config::should_attach_bearer_auth(&prep.api_url, &prep.api_key) {
         req = req.bearer_auth(prep.api_key.trim());
     }
 

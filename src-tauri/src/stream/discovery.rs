@@ -8,7 +8,7 @@ pub async fn fetch_models(
 ) -> Result<Vec<String>, String> {
     let url = crate::config::build_openai_endpoint(api_url, "models");
     let mut req = client.get(&url).timeout(std::time::Duration::from_secs(10));
-    if !api_key.trim().is_empty() {
+    if crate::config::should_attach_bearer_auth(api_url, api_key) {
         req = req.bearer_auth(api_key.trim());
     }
 
@@ -59,7 +59,7 @@ pub async fn probe_server_props(
     let mut req = client
         .get(&url)
         .timeout(std::time::Duration::from_millis(1200));
-    if !api_key.trim().is_empty() {
+    if crate::config::should_attach_bearer_auth(api_url, api_key) {
         req = req.bearer_auth(api_key.trim());
     }
     let Ok(resp) = req.send().await else {

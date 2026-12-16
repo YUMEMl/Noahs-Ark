@@ -968,15 +968,25 @@ where
         error: None,
     });
 
+    let Some(expected) = asset
+        .sha256
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(format!(
+            "[SECURITY_BLOCKED] Missing SHA-256 digest metadata for {}; refusing unverified runtime archive.",
+            safe_name
+        ));
+    };
     let actual_sha = compute_sha256(&part_path).await?;
-    if let Some(expected) = asset.sha256.as_deref() {
-        if !actual_sha.eq_ignore_ascii_case(expected) {
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err(format!(
-                "SHA-256 mismatch on {}: expected {}, got {}",
-                safe_name, expected, actual_sha
-            ));
-        }
+    if !actual_sha.eq_ignore_ascii_case(expected) {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(format!(
+            "SHA-256 mismatch on {}: expected {}, got {}",
+            safe_name, expected, actual_sha
+        ));
     }
 
     if final_path.exists() {
@@ -1430,6 +1440,79 @@ mod tests {
             find_installed_managed_runtime(&tmp).unwrap(),
             PathBuf::from(&res.binary_path)
         );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn runtime_install_rejects_missing_sha256_digest() {
+        let primary_zip = build_test_zip(&[
+            ("build/llama-server.exe", b"MZ_FAKE_LLAMA_SERVER_BINARY", 8, 0),
+            ("build/ggml.dll", b"MZ_FAKE_GGML_DLL", 0, 0),
+        ]);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Omit `digest` completely to simulate missing hash metadata
+        let release_json = serde_json::json!({
+            "tag_name": "b9999",
+            "published_at": "2026-12-08T00:00:00Z",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b9999",
+            "assets": [
+                {
+                    "name": "llama-b9999-bin-win-cpu-x64.zip",
+                    "browser_download_url": format!("http://127.0.0.1:{}/primary.zip", port),
+                    "size": primary_zip.len()
+                }
+            ]
+        })
+        .to_string();
+
+        let p_clone = primary_zip.clone();
+        let r_clone = release_json.clone();
+        let srv = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/");
+                let (ctype, body): (&str, &[u8]) = match path {
+                    "/latest" => ("application/json", r_clone.as_bytes()),
+                    "/primary.zip" => ("application/zip", &p_clone),
+                    _ => ("text/plain", b"not found"),
+                };
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    ctype,
+                    body.len()
+                );
+                sock.write_all(header.as_bytes()).await.unwrap();
+                sock.write_all(body).await.unwrap();
+            }
+        });
+
+        let tmp =
+            std::env::temp_dir().join(format!("noahs_ark_rt_nodigest_{}", uuid::Uuid::new_v4()));
+        let (_tx, rx) = oneshot::channel();
+        let err = install_llama_runtime_from_api(
+            &format!("http://127.0.0.1:{}/latest", port),
+            "cpu",
+            &tmp,
+            rx,
+            |_| {},
+        )
+        .await
+        .expect_err("Missing SHA-256 digest MUST fail closed");
+
+        srv.await.unwrap();
+        assert!(err.contains("[SECURITY_BLOCKED]"), "unexpected err: {}", err);
+        assert!(find_installed_managed_runtime(&tmp).is_none());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
