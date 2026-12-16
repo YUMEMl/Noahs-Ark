@@ -21,7 +21,6 @@ import {
   Volume2,
   VolumeX,
   WrapText,
-  Wrench,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
@@ -49,6 +48,7 @@ import type {
   LanguageMode,
   PermissionLevel,
   ShellExecResult,
+  ToolCallRecord,
 } from "../types/llm";
 
 interface MessageBubbleProps {
@@ -588,6 +588,38 @@ function CodeBlock({
   );
 }
 
+// Argument keys used by the agent tools (src-tauri/src/tools): path, query, command.
+const TOOL_SUMMARY_KEYS = ["path", "query", "command"] as const;
+
+/** One-line summary shown after the tool name, e.g. `"setApiUrl"` or `src/lib/endpoint.ts`. */
+function toolCallSummary(tc: ToolCallRecord): string {
+  if (tc.filePath) return tc.filePath;
+  let args: unknown = null;
+  try {
+    args = JSON.parse(tc.arguments);
+  } catch {
+    // Not JSON: fall back to the raw argument text below.
+  }
+  if (args && typeof args === "object") {
+    const record = args as Record<string, unknown>;
+    for (const key of TOOL_SUMMARY_KEYS) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) {
+        const text = value.trim().replace(/\s+/g, " ");
+        return key === "query" ? `"${text}"` : text;
+      }
+    }
+  }
+  const raw = tc.arguments.trim().replace(/\s+/g, " ");
+  return raw === "{}" ? "" : raw;
+}
+
+/** Target file from a unified diff header (`+++ b/<path>`), used when the record has no filePath. */
+function diffTargetPath(diff: string): string | null {
+  const match = /^\+\+\+ b\/(.+)$/m.exec(diff);
+  return match ? match[1].replace(/\s+\(.*\)$/, "").trim() : null;
+}
+
 function extractText(children: ReactNode): string {
   if (typeof children === "string") return children;
   if (Array.isArray(children)) return children.map(extractText).join("");
@@ -618,6 +650,7 @@ function MessageBubbleInner({
   const [thinkOpen, setThinkOpen] = useState(isStreaming);
   const [thinkLiveMs, setThinkLiveMs] = useState<number | null>(null);
   const [revertingId, setRevertingId] = useState<string | null>(null);
+  const [openToolDetails, setOpenToolDetails] = useState<Record<number, boolean>>({});
   const uiPrefs = useChatStore((s) => s.config?.ui);
   const revertFileCheckpoint = useChatStore((s) => s.revertFileCheckpoint);
   const lang = resolveLanguage(uiPrefs?.language);
@@ -903,7 +936,9 @@ function MessageBubbleInner({
               <Activity className="h-3.5 w-3.5" />
               {tr(lang, "アクティビティ", "Activity")}
             </span>
-            <span className="assistant-activity-state">
+            <span
+              className={`assistant-activity-state ${isStreaming ? "" : "is-complete"}`}
+            >
               {isStreaming
                 ? tr(lang, "実行中", "In progress")
                 : tr(lang, "完了", "Complete")}
@@ -937,155 +972,48 @@ function MessageBubbleInner({
                 style={{ color: "var(--text-muted)" }}
               />
             )}
-            <Wrench
-              className="h-3 w-3 shrink-0"
-              style={{ color: "var(--text-muted)" }}
-            />
-            <span>
-              {tr(lang, "ツール実行", "Tool calls")} ({toolCalls.length})
+            <span>{tr(lang, "ツール実行", "Tool calls")}</span>
+            <span style={{ color: "var(--text-muted)" }}>
+              ({toolCalls.length})
             </span>
           </button>
           <div className="accordion-grid" data-open={toolsOpen}>
             <div className="accordion-inner">
-              <div
-                className="assistant-tool-call-list ml-1.5 mt-1.5 space-y-1.5 border-l pl-3.5 py-0.5"
-                style={{ borderColor: "var(--border-strong)" }}
-              >
-                {toolCalls.map((tc, idx) => (
-                  <div
-                    key={`${tc.name}-${idx}`}
-                    className="assistant-tool-call rounded-lg px-2.5 py-2 text-[11px]"
-                    style={{
-                      backgroundColor: "var(--bg-surface)",
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className="assistant-tool-call-title flex min-w-0 items-center gap-1.5 font-medium"
-                        style={{ color: "var(--text-primary)" }}
+              <ul className="assistant-tool-call-list">
+                {toolCalls.map((tc, idx) => {
+                  const detailOpen = openToolDetails[idx] === true;
+                  const hasDetail = Boolean(tc.result);
+                  return (
+                    <li key={`${tc.name}-${idx}`} className="assistant-tool-call">
+                      <button
+                        type="button"
+                        className="assistant-tool-call-row"
+                        onClick={() =>
+                          hasDetail &&
+                          setOpenToolDetails((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                        }
+                        aria-expanded={hasDetail ? detailOpen : undefined}
+                        disabled={!hasDetail}
+                        title={tc.arguments || tc.name}
                       >
                         <span
-                          className="h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: tc.ok ? "var(--activity-success)" : "var(--activity-error)" }}
-                        />
-                        {tc.name}
-                        {tc.filePath && (
-                          <span
-                            className="font-normal"
-                            style={{ color: "var(--text-secondary)" }}
-                          >
-                            · {tc.filePath}
-                          </span>
-                        )}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {tc.checkpointId &&
-                          (tc.reverted ? (
-                            <span className="activity-status activity-status-success font-sans text-[10px]">
-                              {tr(lang, "復元済み", "Reverted")}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={
-                                isStreaming || revertingId === tc.checkpointId
-                              }
-                              onClick={() => {
-                                const cid = tc.checkpointId;
-                                if (!cid) return;
-                                setRevertingId(cid);
-                                void revertFileCheckpoint(cid).finally(() =>
-                                  setRevertingId(null),
-                                );
-                              }}
-                              className="activity-revert inline-flex items-center gap-1 rounded-full border px-2 py-1 font-sans text-[10px] transition disabled:opacity-45"
-                              style={{
-                                borderColor: "var(--border-strong)",
-                                color: "var(--text-primary)",
-                              }}
-                              title={tr(
-                                lang,
-                                "このファイル変更を直前の状態へ戻す",
-                                "Revert this file edit back to pre-write checkpoint",
-                              )}
-                            >
-                              <RotateCcw className="h-2.5 w-2.5" />
-                              {revertingId === tc.checkpointId
-                                ? tr(lang, "復元中...", "Reverting...")
-                                : tr(lang, "元に戻す", "Revert")}
-                            </button>
-                          ))}
-                        <span
-                          className={`activity-status text-[9.5px] font-medium ${tc.ok ? "activity-status-success" : "activity-status-error"}`}
+                          className={`assistant-tool-call-mark ${tc.ok ? "is-ok" : "is-error"}`}
+                          aria-label={tc.ok ? "ok" : "error"}
                         >
-                          {tc.ok ? "ok" : "error"}
+                          {tc.ok ? "✓" : "✗"}
                         </span>
-                      </div>
-                    </div>
-                    {tc.arguments && !tc.diff && (
-                      <div
-                        className="activity-tool-arguments mt-1 truncate text-[10.5px]"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        {tc.arguments}
-                      </div>
-                    )}
-                    {tc.diff && (
-                      <div
-                        className="activity-diff my-2 max-h-56 overflow-auto rounded-lg border font-mono text-[10.5px] leading-relaxed"
-                        style={{
-                          backgroundColor: "var(--code-bg)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                      >
-                        {tc.diff.split("\n").map((line, li) => {
-                          const isAdd =
-                            line.startsWith("+") && !line.startsWith("+++");
-                          const isDel =
-                            line.startsWith("-") && !line.startsWith("---");
-                          const isHunk = line.startsWith("@@");
-                          const isHeader =
-                            line.startsWith("--- ") || line.startsWith("+++ ");
-                          return (
-                            <div
-                              key={li}
-                              className={`whitespace-pre px-2 py-0.5 ${
-                                isAdd
-                                  ? "activity-diff-add"
-                                  : isDel
-                                    ? "activity-diff-delete"
-                                    : isHunk
-                                      ? "activity-diff-hunk"
-                                      : isHeader
-                                        ? "font-semibold opacity-75"
-                                        : ""
-                              }`}
-                              style={
-                                !isAdd && !isDel && !isHunk
-                                  ? { color: "var(--text-secondary)" }
-                                  : undefined
-                              }
-                            >
-                              {line || " "}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {tc.result && (
-                      <pre
-                        className="activity-tool-result !my-2 max-h-36 overflow-auto whitespace-pre-wrap rounded-lg px-3 py-2 text-[10.5px]"
-                        style={{
-                          backgroundColor: "var(--code-bg)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {tc.result}
-                      </pre>
-                    )}
-                  </div>
-                ))}
-              </div>
+                        <span className="assistant-tool-call-name">{tc.name}</span>
+                        <span className="assistant-tool-call-summary">
+                          {toolCallSummary(tc)}
+                        </span>
+                      </button>
+                      {hasDetail && detailOpen && (
+                        <pre className="activity-tool-result">{tc.result}</pre>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           </div>
         </div>
@@ -1216,6 +1144,77 @@ function MessageBubbleInner({
         </div>
       )}
         </section>
+      )}
+
+      {toolCalls.some((tc) => Boolean(tc.diff)) && (
+        <div className="activity-file-diffs">
+          {toolCalls.map((tc, idx) => {
+            if (!tc.diff) return null;
+            const path = tc.filePath || diffTargetPath(tc.diff) || tc.name;
+            return (
+              <section
+                key={`diff-${tc.id || idx}`}
+                className="activity-file-diff"
+                aria-label={tr(lang, `${path} の変更`, `Changes to ${path}`)}
+              >
+                <div className="activity-file-diff-head">
+                  <span className="activity-file-diff-path" title={path}>
+                    {path}
+                  </span>
+                  {tc.checkpointId &&
+                    (tc.reverted ? (
+                      <span className="activity-file-diff-action is-done">
+                        {tr(lang, "復元済み", "Reverted")}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="activity-file-diff-action"
+                        disabled={isStreaming || revertingId === tc.checkpointId}
+                        onClick={() => {
+                          const cid = tc.checkpointId;
+                          if (!cid) return;
+                          setRevertingId(cid);
+                          void revertFileCheckpoint(cid).finally(() =>
+                            setRevertingId(null),
+                          );
+                        }}
+                        title={tr(
+                          lang,
+                          "このファイル変更を直前の状態へ戻す",
+                          "Revert this file edit back to pre-write checkpoint",
+                        )}
+                      >
+                        {revertingId === tc.checkpointId
+                          ? tr(lang, "復元中...", "Reverting...")
+                          : tr(lang, "元に戻す", "Revert")}
+                      </button>
+                    ))}
+                </div>
+                <div className="activity-diff">
+                  {tc.diff
+                    .split("\n")
+                    .filter((line) => !line.startsWith("--- ") && !line.startsWith("+++ "))
+                    .map((line, li) => {
+                      const kind =
+                        line.startsWith("@@")
+                          ? "activity-diff-hunk"
+                          : line.startsWith("+")
+                            ? "activity-diff-add"
+                            : line.startsWith("-")
+                              ? "activity-diff-delete"
+                              : "activity-diff-context";
+                      return (
+                        <div key={li} className={kind}>
+                          {line || " "}
+                        </div>
+                      );
+                    })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
       )}
 
       <div className="assistant-message-content markdown-body break-words leading-7">

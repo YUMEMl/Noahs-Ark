@@ -289,7 +289,8 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(activeHtml).toContain("<table>");
     expect(activeHtml).toContain("git status");
     expect(activeHtml).toContain("Allow &amp; Run");
-    expect(activeHtml).toContain("var(--accent-fg)");
+    // Allow button colours come from the accent tokens via .command-approval-allow (index.css)
+    expect(activeHtml).toContain('class="command-approval-allow ');
     expect(activeHtml).toContain('class="assistant-activity-card"');
     expect(activeHtml).toContain("Activity");
     expect(activeHtml).toContain("Tool calls");

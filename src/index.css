@@ -889,52 +889,165 @@ select option {
   width: 100%;
 }
 
+.assistant-activity-state.is-complete {
+  color: var(--activity-success);
+}
+
+/* Tool calls: one line each (mark, name, argument summary); result opens on click */
 .assistant-tool-call-list {
-  border-color: var(--border-subtle) !important;
+  margin: 0.3rem 0 0.15rem 0.95rem;
+  padding: 0.1rem 0 0.1rem 0.85rem;
+  border-left: 1px solid var(--border-strong);
+  list-style: none;
 }
 
-.assistant-tool-call {
+.assistant-tool-call-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.16rem 0.3rem;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.assistant-tool-call-row:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.assistant-tool-call-row:disabled {
+  cursor: default;
+}
+
+.assistant-tool-call-row:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+
+.assistant-tool-call-mark {
+  flex: none;
+  width: 0.8rem;
+}
+
+.assistant-tool-call-mark.is-ok {
+  color: var(--activity-success);
+}
+
+.assistant-tool-call-mark.is-error {
+  color: var(--activity-error);
+}
+
+.assistant-tool-call-name {
+  flex: none;
+}
+
+.assistant-tool-call-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-tool-result {
+  max-height: 9rem;
+  margin: 0.25rem 0 0.4rem 1.6rem;
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
   border: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-surface) 80%, transparent) !important;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: pre-wrap;
 }
 
-.assistant-tool-call-title > span:last-child {
+/* File edits: a separate block under the activity card, path + Revert in the header */
+.activity-file-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: -0.25rem 0 1rem;
+}
+
+.activity-file-diff {
+  overflow: hidden;
+  border: 1px solid var(--code-border);
+  border-radius: 10px;
+  background: var(--code-bg);
+}
+
+.activity-file-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--code-border);
+  background: var(--code-header);
+  color: var(--text-muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 11.5px;
+}
+
+.activity-file-diff-path {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.activity-status {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  padding: 0.18rem 0.48rem;
-  line-height: 1.2;
+.activity-file-diff-action {
+  flex: none;
+  border-radius: 6px;
+  padding: 0.15rem 0.4rem;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  transition: color var(--dur-fast) var(--ease-snappy), background-color var(--dur-fast) var(--ease-snappy);
 }
 
-.activity-status-success {
-  background: var(--activity-success-soft);
+button.activity-file-diff-action:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+button.activity-file-diff-action:disabled {
+  opacity: 0.45;
+}
+
+button.activity-file-diff-action:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+
+.activity-file-diff-action.is-done {
   color: var(--activity-success);
 }
 
-.activity-status-error {
-  background: var(--activity-error-soft);
-  color: var(--activity-error);
+.activity-diff {
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.6rem 0;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12.5px;
+  line-height: 1.7;
 }
 
-.activity-revert {
-  border-color: var(--border-strong) !important;
-  color: var(--text-secondary) !important;
+.activity-diff > div {
+  padding: 0 0.85rem;
+  white-space: pre;
 }
 
-.activity-revert:hover:not(:disabled) {
-  background: var(--bg-surface-hover);
-  color: var(--text-primary) !important;
-}
-
-.activity-diff,
-.activity-tool-result {
-  border-color: var(--border-subtle);
+.activity-diff-context {
+  color: var(--text-primary);
 }
 
 .activity-diff-add {
@@ -973,10 +1086,6 @@ select option {
 @media (max-width: 640px) {
   .assistant-activity-card {
     padding: 0.5rem 0.55rem 0.6rem;
-  }
-
-  .assistant-tool-call {
-    padding: 0.55rem;
   }
 
   .assistant-message-metrics {
@@ -1952,4 +2061,86 @@ input[type="range"].insp-range {
 
 html.light .markdown-body th {
   background: rgba(15, 23, 42, 0.035);
+}
+
+/* Agent command approval (ChatView) */
+.command-approval-card {
+  padding: 0.85rem 1rem 0.9rem;
+  border: 1px solid;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  font-size: 13px;
+}
+
+.command-approval-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.command-approval-command {
+  max-height: 15rem;
+  margin: 0.7rem 0 0.8rem;
+  overflow: auto;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.command-approval-deny,
+.command-approval-allow {
+  display: inline-flex;
+  align-items: center;
+  height: 2.1rem;
+  padding: 0 1rem;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--dur-fast) var(--ease-snappy), opacity var(--dur-fast) var(--ease-snappy);
+}
+
+.command-approval-deny {
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+
+.command-approval-deny:hover {
+  background: var(--bg-surface-hover);
+}
+
+.command-approval-allow {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.command-approval-allow:hover {
+  opacity: 0.9;
+}
+
+/* Blue/Indigo on dark: a slightly deeper blue so white text keeps AA contrast (5.2:1) */
+html:not(.light)[data-accent="blue"] .command-approval-allow:not(.is-danger),
+html:not(.light)[data-accent="indigo"] .command-approval-allow:not(.is-danger) {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.command-approval-allow.is-danger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.command-approval-deny:focus-visible,
+.command-approval-allow:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }

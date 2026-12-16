@@ -1,7 +1,6 @@
 import {
   ArrowDown,
   AlertCircle,
-  Check,
   ChevronDown,
   ChevronUp,
   Cloud,
@@ -918,21 +917,20 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
             <div
               role="alertdialog"
               aria-live="assertive"
-              className="rounded-lg border px-3.5 py-2.5 text-xs"
+              className="command-approval-card"
               style={{
-                backgroundColor: "var(--bg-surface)",
                 borderColor:
                   pendingCommandApproval.risk === "high_risk"
                     ? "rgba(239, 68, 68, 0.45)"
                     : "rgba(245, 158, 11, 0.4)",
               }}
             >
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 font-medium">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="command-approval-title">
                   {pendingCommandApproval.risk === "high_risk" ? (
-                    <ShieldAlert className="h-3.5 w-3.5 text-red-400" />
+                    <ShieldAlert className="h-4 w-4 text-red-400" />
                   ) : (
-                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                    <Terminal className="h-4 w-4 text-amber-400" />
                   )}
                   <span style={{ color: "var(--text-primary)" }}>
                     {pendingCommandApproval.risk === "high_risk"
@@ -982,19 +980,12 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   </span>
                 )}
               </div>
-              <pre
-                className="mb-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-md border px-2.5 py-1.5 font-mono text-[11px]"
-                style={{
-                  backgroundColor: "var(--bg-base)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
-              >
+              <pre className="command-approval-command">
                 {approvalView.display}
               </pre>
               {approvalView.lineCount > 8 && (
                 <p
-                  className="mb-2 text-[10.5px]"
+                  className="mb-2.5 text-[11.5px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {tr(
@@ -1008,31 +999,15 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 <button
                   type="button"
                   onClick={() => void respondCommandApproval(false)}
-                  className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75"
-                  style={{
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
+                  className="command-approval-deny"
                 >
-                  <X className="h-3 w-3" />
                   {tr(lang, "拒否", "Deny")}
                 </button>
                 <button
                   type="button"
                   onClick={() => void respondCommandApproval(true)}
-                  className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
-                  style={{
-                    backgroundColor:
-                      pendingCommandApproval.risk === "high_risk"
-                        ? "#dc2626"
-                        : "var(--accent)",
-                    color:
-                      pendingCommandApproval.risk === "high_risk"
-                        ? "#ffffff"
-                        : "var(--accent-fg)",
-                  }}
+                  className={`command-approval-allow ${pendingCommandApproval.risk === "high_risk" ? "is-danger" : ""}`}
                 >
-                  <Check className="h-3 w-3" />
                   {tr(lang, "許可して実行", "Allow & Run")}
                 </button>
               </div>
