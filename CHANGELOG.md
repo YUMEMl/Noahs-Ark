@@ -10,6 +10,8 @@ All notable changes to Noah's Ark are documented here.
   - Enforced strict mode allowlisting, `.gguf`/UNC/flag-injection/control-character validation, pre-launch symlink/junction checks, and safe router-mode `-md` omission.
 - **One-Click Start in Runtime Tab (`RuntimeTab.tsx`)**:
   - Added a direct **Start Server / Stop** bar inside **Settings → Local Models → Runtime** once both `llama-server.exe` and a GGUF model are installed, completing first-run setup on a single screen.
+- **Activity Card Redesign, Changes Inspector Tab & Cleaner Model Picker (`MessageBubble.tsx`, `TaskProgressCard.tsx`, `RightDrawer.tsx`, `ModelProfileUsagePicker.tsx`, `index.css`)**:
+  - Refined the assistant activity card styling with theme-aware CSS variables across Dark / Midnight / Light themes, added a dedicated **Changes** tab in the right inspector drawer with inline diffs and 1-click checkpoint revert, and removed redundant model/profile icons and size badges from the composer picker.
 
 ### Fixed
 - **AMD / Intel GPU Runtime Auto-Selection (`modelRecommendations.ts`, `ModelHubPanel.tsx`, `RuntimeTab.tsx`)**:
