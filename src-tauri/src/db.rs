@@ -29,6 +29,7 @@ impl Database {
             fs::create_dir_all(parent).map_err(|e| format!("Failed to create db dir: {}", e))?;
         }
         let conn = Connection::open(path).map_err(|e| format!("SQLite open error: {}", e))?;
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
         let db = Self { conn };
         db.init_schema()?;
         Ok(db)
@@ -194,8 +195,185 @@ impl Database {
             .optional()
             .ok()
             .flatten();
-        raw.and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
+        let raw_str = raw?;
+        if let Ok(cfg) = serde_json::from_str::<AppConfig>(&raw_str) {
+            return Some(AppConfig::unprotected_from_storage(cfg));
+        }
+
+        // バージョン跨ぎで単一フィールドのスキーマ不整合が起きても、他の全設定を初期化せず復元する
+        let parsed = serde_json::from_str::<serde_json::Value>(&raw_str).ok()?;
+        let overlay = parsed.as_object()?;
+        let mut base = serde_json::to_value(AppConfig::default()).ok()?;
+        let base_obj = base.as_object_mut()?;
+        for (k, v) in overlay {
+            let mut probe = base_obj.clone();
+            probe.insert(k.clone(), v.clone());
+            if serde_json::from_value::<AppConfig>(serde_json::Value::Object(probe)).is_ok() {
+                base_obj.insert(k.clone(), v.clone());
+            } else {
+                eprintln!(
+                    "[noahs-ark] preserved all other settings while resetting incompatible config key '{}'",
+                    k
+                );
+            }
+        }
+        serde_json::from_value::<AppConfig>(base)
+            .ok()
             .map(AppConfig::unprotected_from_storage)
+    }
+
+    /// WAL ジャーナルをメイン DB ファイルへ完全にフラッシュする
+    pub fn checkpoint_wal(&self) -> Result<(), String> {
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| format!("SQLite WAL checkpoint error: {}", e))
+    }
+
+    /// 更新・再起動前に WAL をフラッシュし、SQLite DB と暗号化済み設定のバックアップを作成する（最新 3 世代保持）
+    pub fn checkpoint_and_backup(
+        &self,
+        db_path: &Path,
+        label: &str,
+    ) -> Result<std::path::PathBuf, String> {
+        self.checkpoint_wal()?;
+        let parent = db_path
+            .parent()
+            .ok_or_else(|| "Database path missing parent directory".to_string())?;
+        let backups_dir = parent.join("backups");
+        if crate::tools::is_symlink_or_junction(&backups_dir) {
+            return Err("[SECURITY_BLOCKED] Backups directory cannot be a symlink or junction.".to_string());
+        }
+        fs::create_dir_all(&backups_dir)
+            .map_err(|e| format!("Failed to create backups dir: {}", e))?;
+
+        let safe_label: String = label
+            .trim()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            .take(32)
+            .collect();
+        let safe_label = if safe_label.is_empty() {
+            "update".to_string()
+        } else {
+            safe_label
+        };
+        let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
+        let backup_db = backups_dir.join(format!("llm_desktop.pre-update-{}-{}.db", safe_label, ts));
+        let tmp_db = backups_dir.join(format!("llm_desktop.pre-update-{}-{}.db.tmp", safe_label, ts));
+
+        fs::copy(db_path, &tmp_db)
+            .map_err(|e| format!("Failed to copy SQLite backup: {}", e))?;
+        if fs::rename(&tmp_db, &backup_db).is_err() {
+            let _ = fs::remove_file(&backup_db);
+            fs::rename(&tmp_db, &backup_db)
+                .map_err(|e| format!("Failed to finalize SQLite backup: {}", e))?;
+        }
+
+        // DPAPI 暗号化済みのままの app_config 生 JSON も補助保存（平文 API キーは一切書かない）
+        if let Ok(Some(raw_cfg)) = self
+            .conn
+            .query_row(
+                "SELECT value_json FROM kv_config WHERE key = 'app_config'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+        {
+            let backup_cfg =
+                backups_dir.join(format!("app_config.pre-update-{}-{}.json", safe_label, ts));
+            let _ = fs::write(backup_cfg, raw_cfg);
+        }
+
+        Self::prune_old_backups(&backups_dir, "llm_desktop.pre-update-", ".db", 3);
+        Self::prune_old_backups(&backups_dir, "app_config.pre-update-", ".json", 3);
+
+        Ok(backup_db)
+    }
+
+    fn prune_old_backups(dir: &Path, prefix: &str, suffix: &str, keep: usize) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let mut matched: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let name = path.file_name()?.to_str()?;
+                if name.starts_with(prefix) && name.ends_with(suffix) && path.is_file() {
+                    let modified = entry
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                    Some((modified, path))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        matched.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+        for (_, stale) in matched.into_iter().skip(keep) {
+            let _ = fs::remove_file(stale);
+        }
+    }
+
+    /// 万一 DB ファイルが欠損・0 バイト化した状態で起動した場合、最新の更新前バックアップから自動復元する
+    pub fn try_restore_latest_backup(db_path: &Path) -> Option<std::path::PathBuf> {
+        let already_valid = fs::metadata(db_path)
+            .map(|m| m.is_file() && m.len() >= 100)
+            .unwrap_or(false);
+        if already_valid {
+            return None;
+        }
+        let backups_dir = db_path.parent()?.join("backups");
+        if !backups_dir.is_dir() || crate::tools::is_symlink_or_junction(&backups_dir) {
+            return None;
+        }
+        let entries = fs::read_dir(&backups_dir).ok()?;
+        let mut candidates: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let name = path.file_name()?.to_str()?;
+                if name.starts_with("llm_desktop.pre-update-")
+                    && name.ends_with(".db")
+                    && path.is_file()
+                    && !crate::tools::is_symlink_or_junction(&path)
+                {
+                    let modified = entry
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                    Some((modified, path))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
+        for (_, candidate) in candidates {
+            let Ok(mut f) = fs::File::open(&candidate) else {
+                continue;
+            };
+            let mut magic = [0u8; 16];
+            if std::io::Read::read_exact(&mut f, &mut magic).is_err()
+                || &magic != b"SQLite format 3\0"
+            {
+                continue;
+            }
+            let tmp = db_path.with_extension("db.restore.tmp");
+            if fs::copy(&candidate, &tmp).is_ok() {
+                if fs::rename(&tmp, db_path).is_ok()
+                    || (fs::remove_file(db_path).is_ok() && fs::rename(&tmp, db_path).is_ok())
+                {
+                    return Some(candidate);
+                }
+                let _ = fs::remove_file(&tmp);
+            }
+        }
+        None
     }
 
     pub fn save_config(&self, config: &AppConfig) -> Result<(), String> {
@@ -923,5 +1101,68 @@ mod tests {
         // 原本ファイルが 1 バイトも変更されていないことを確認
         let after_meta = fs::metadata(&src_db).unwrap();
         assert_eq!(orig_meta.len(), after_meta.len());
+    }
+
+    #[test]
+    fn resilient_load_config_and_pre_update_backup_preserve_settings_across_restarts() {
+        let dir = std::env::temp_dir().join(format!(
+            "noahs_ark_update_persist_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let db_path = dir.join("llm_desktop.db");
+        let db = Database::open(&db_path).expect("open db");
+
+        let mut cfg = AppConfig {
+            api_url: "http://127.0.0.1:4321".to_string(),
+            ..Default::default()
+        };
+        cfg.ui.language = "en".to_string();
+        cfg.ui.theme = "light".to_string();
+        cfg.server.port = 4321;
+        cfg.default_params.temperature = 0.42;
+        db.save_config(&cfg).expect("save config");
+
+        // 1. 更新前 WAL チェックポイント＆バックアップを作成
+        let backup = db
+            .checkpoint_and_backup(&db_path, "v3.2.3")
+            .expect("checkpoint and backup");
+        assert!(backup.is_file());
+
+        // 2. 将来/旧バージョン間で単一キー型が壊れても他の全設定が初期化されないことを検証
+        let broken_json = serde_json::json!({
+            "apiUrl": "http://127.0.0.1:4321",
+            "ui": { "language": "en", "theme": "light" },
+            "defaultParams": { "temperature": 0.42, "topP": 0.85 },
+            "permissionLevel": "completely_unknown_future_variant"
+        })
+        .to_string();
+        db.conn
+            .execute(
+                "INSERT INTO kv_config (key, value_json) VALUES ('app_config', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                params![broken_json],
+            )
+            .unwrap();
+        let recovered = db.load_config().expect("resilient config load");
+        assert_eq!(recovered.api_url, "http://127.0.0.1:4321");
+        assert_eq!(recovered.ui.language, "en");
+        assert_eq!(recovered.ui.theme, "light");
+        assert!((recovered.default_params.temperature - 0.42).abs() < 1e-6);
+
+        drop(db);
+
+        // 3. 万一 DB ファイルが消えてもバックアップから自動復元されることを検証
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(dir.join("llm_desktop.db-wal"));
+        let _ = fs::remove_file(dir.join("llm_desktop.db-shm"));
+        let restored = crate::state::AppState::with_sqlite(db_path.clone(), None);
+        assert_eq!(restored.config.api_url, "http://127.0.0.1:4321");
+        assert_eq!(restored.config.ui.language, "en");
+        assert_eq!(restored.config.ui.theme, "light");
+        assert_eq!(restored.config.server.port, 4321);
+        assert!((restored.config.default_params.temperature - 0.42).abs() < 1e-6);
+
+        drop(restored);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

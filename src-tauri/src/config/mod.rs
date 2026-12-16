@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 /// アプリ全体設定
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
     pub api_url: String,
     #[serde(default)]

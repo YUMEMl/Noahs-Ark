@@ -85,14 +85,37 @@ impl AppState {
     }
 
     /// SQLite DB を開き、旧 `state.json` があれば自動マイグレーションして初期化する
+    /// 更新直後の高速再起動でもロック競合や DB 欠損で設定が初期化されないようリトライとバックアップ復元を行う
     pub fn with_sqlite(db_path: PathBuf, legacy_json_path: Option<PathBuf>) -> Self {
-        let mut db = match Database::open(&db_path) {
-            Ok(d) => Some(d),
-            Err(err) => {
-                eprintln!("[llm-desktop] SQLite open failed, using memory: {}", err);
-                None
+        if let Some(restored_from) = Database::try_restore_latest_backup(&db_path) {
+            eprintln!(
+                "[noahs-ark] restored database from pre-update backup: {}",
+                restored_from.display()
+            );
+        }
+
+        let mut db = None;
+        let mut last_err = String::new();
+        for attempt in 0..5 {
+            match Database::open(&db_path) {
+                Ok(d) => {
+                    db = Some(d);
+                    break;
+                }
+                Err(err) => {
+                    last_err = err;
+                    if attempt < 4 {
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                }
             }
-        };
+        }
+        if db.is_none() {
+            eprintln!(
+                "[llm-desktop] SQLite open failed after retries, using memory: {}",
+                last_err
+            );
+        }
 
         if let (Some(ref mut database), Some(ref legacy)) = (&mut db, &legacy_json_path) {
             if let Err(err) = database.migrate_from_legacy_json(legacy) {
@@ -214,6 +237,22 @@ impl AppState {
             }
             let _ = db.save_current_session_id(&self.current_session_id);
         }
+    }
+
+    /// アプリ更新・再起動直前に設定と WAL を確実にフラッシュ＆バックアップし、SQLite ファイルロックを完全解放する
+    pub fn prepare_for_update_exit(&mut self, label: &str) -> Result<Option<PathBuf>, String> {
+        self.persist_config();
+        let backup_path = match (&self.db, &self.db_path) {
+            (Some(db), Some(path)) => Some(db.checkpoint_and_backup(path, label)?),
+            (Some(db), None) => {
+                db.checkpoint_wal()?;
+                None
+            }
+            _ => None,
+        };
+        // 再起動先プロセスが即座に DB を開けるようハンドルを閉じる
+        self.db = None;
+        Ok(backup_path)
     }
 }
 

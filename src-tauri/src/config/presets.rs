@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// 推論パラメータ（OpenAI 標準 + llama.cpp / LM Studio 相当の細密サンプリング・ペナルティ拡張）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct ModelParams {
     pub temperature: f64,
     pub top_p: f64,

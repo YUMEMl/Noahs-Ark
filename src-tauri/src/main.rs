@@ -17,6 +17,7 @@ pub mod state;
 pub mod storage;
 pub mod stream;
 pub mod tools;
+pub mod updater;
 #[cfg(test)]
 mod stress_tests;
 
@@ -114,6 +115,9 @@ fn spawn_global_hotkey_listener(app: AppHandle) {
 fn spawn_global_hotkey_listener(_app: AppHandle) {}
 
 fn main() {
+    if let Ok(cur_exe) = std::env::current_exe() {
+        updater::cleanup_stale_portable_backup(&cur_exe);
+    }
     let server_manager = ServerManager::new();
     let exit_handles = server_manager.exit_cleanup_handles();
     let shared_server: SharedServer = Arc::new(Mutex::new(server_manager));
@@ -313,6 +317,8 @@ fn main() {
             commands::cancel_hub_download,
             commands::check_llama_runtime_release,
             commands::install_llama_runtime,
+            commands::check_app_update,
+            commands::install_app_update,
             commands::update_mcp_servers,
             commands::mcp_list_tools,
             commands::mcp_call_tool,

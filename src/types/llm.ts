@@ -591,6 +591,47 @@ export interface AttachedFile {
   frames?: ImageAttachment[];
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  latestTag: string;
+  updateAvailable: boolean;
+  installMode: "nsis" | "portable" | string;
+  publishedAt: string;
+  releaseUrl: string;
+  releaseNotes: string;
+  assetName: string | null;
+  assetUrl: string | null;
+  assetSizeBytes: number;
+  assetSha256: string | null;
+}
+
+export interface AppUpdateProgressEvent {
+  phase:
+    | "checking"
+    | "downloading"
+    | "verifying"
+    | "backing_up"
+    | "installing"
+    | "restarting"
+    | "done"
+    | "error"
+    | string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  message: string;
+  error: string | null;
+}
+
+export interface AppUpdateInstallResult {
+  installedVersion: string;
+  installMode: string;
+  backupPath: string | null;
+  sha256: string;
+  restarting: boolean;
+}
+
 export const API_URL_PRESETS = [
   { label: "3-Tier 9B (1235)", url: "http://127.0.0.1:1235" },
   { label: "llama-server (8080)", url: "http://127.0.0.1:8080" },

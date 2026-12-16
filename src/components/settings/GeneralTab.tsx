@@ -1,20 +1,91 @@
-import { Check } from "lucide-react";
+import { Check, Download, RefreshCw, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
 import { APP_VERSION, resolveLanguage, tr } from "../../lib/i18n";
+import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
-import type { AccentMode, FontSizeMode } from "../../types/llm";
+import type {
+  AccentMode,
+  AppUpdateInfo,
+  AppUpdateProgressEvent,
+  FontSizeMode,
+} from "../../types/llm";
 import { ToggleSwitch } from "../ToggleSwitch";
 import {
   ACCENT_OPTIONS,
   GroupSheet,
   HAIRLINE_STYLE as hairline,
+  SECONDARY_BTN_CLS as secondaryBtnCls,
   THEME_OPTIONS,
   type SettingsTabProps,
 } from "./shared";
+
+function formatUpdateBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+function updatePhaseLabel(lang: "ja" | "en", phase: string): string {
+  switch (phase) {
+    case "checking":
+      return tr(lang, "最新リリースを確認中...", "Checking latest release...");
+    case "downloading":
+      return tr(lang, "更新ファイルをダウンロード中...", "Downloading update...");
+    case "verifying":
+      return tr(lang, "SHA-256 ハッシュを検証中...", "Verifying SHA-256 checksum...");
+    case "backing_up":
+      return tr(
+        lang,
+        "設定と会話データを安全にバックアップ中...",
+        "Backing up settings and database...",
+      );
+    case "installing":
+      return tr(lang, "更新ファイルを展開中...", "Preparing update...");
+    case "restarting":
+      return tr(lang, "再起動して更新を適用しています...", "Restarting to apply update...");
+    default:
+      return tr(lang, "更新処理中...", "Updating...");
+  }
+}
 
 export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
   const config = useChatStore((s) => s.config);
   const updateUiPreferences = useChatStore((s) => s.updateUiPreferences);
   const setOfflineMode = useChatStore((s) => s.setOfflineMode);
+
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateProgress, setUpdateProgress] =
+    useState<AppUpdateProgressEvent | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    tauriApi
+      .onAppUpdateProgress((ev) => {
+        if (!disposed) {
+          setUpdateProgress(ev);
+          if (ev.error) setUpdateError(ev.error);
+        }
+      })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const ui = config?.ui;
   if (!config || !ui) return null;
 
@@ -25,6 +96,31 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
   const patchUi = async (patch: Partial<typeof ui>) => {
     await updateUiPreferences({ ...ui, ...patch });
     onSavedPulse();
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    setUpdateProgress(null);
+    try {
+      const info = await tauriApi.checkAppUpdate();
+      setUpdateInfo(info);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    try {
+      await tauriApi.installAppUpdate();
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setInstallingUpdate(false);
+    }
   };
 
   return (
@@ -452,14 +548,162 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         </span>
         <span className="font-medium">Noah&apos;s Ark</span>
       </div>
-      <div
-        className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
-        style={hairline}
-      >
-        <span style={{ color: "var(--text-secondary)" }}>
-          {tr(lang, "バージョン", "Version")}
-        </span>
-        <span className="font-mono tabular-nums">v{APP_VERSION}</span>
+      <div className="px-4 py-3 text-xs" style={hairline}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span style={{ color: "var(--text-secondary)" }}>
+            {tr(lang, "バージョン", "Version")}
+          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono tabular-nums">
+              v{updateInfo?.currentVersion || APP_VERSION}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCheckUpdate()}
+              disabled={checkingUpdate || installingUpdate || config.offlineMode}
+              className={secondaryBtnCls}
+              style={{
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+              title={
+                config.offlineMode
+                  ? tr(
+                      lang,
+                      "完全オフラインロック有効中は更新確認できません",
+                      "Disable Offline Lock to check for updates",
+                    )
+                  : undefined
+              }
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${checkingUpdate ? "animate-spin" : ""}`}
+              />
+              {checkingUpdate
+                ? tr(lang, "確認中...", "Checking...")
+                : tr(lang, "更新を確認", "Check for updates")}
+            </button>
+          </div>
+        </div>
+
+        {updateInfo && !updateInfo.updateAvailable && !installingUpdate && (
+          <div
+            className="mt-2.5 flex items-center gap-1.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Check
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: "var(--accent)" }}
+            />
+            <span>
+              {tr(
+                lang,
+                `最新バージョンです（v${updateInfo.latestVersion}）`,
+                `You're up to date (v${updateInfo.latestVersion})`,
+              )}
+            </span>
+          </div>
+        )}
+
+        {updateInfo?.updateAvailable && (
+          <div
+            className="mt-2.5 space-y-2 rounded-xl border p-3"
+            style={{
+              backgroundColor: "var(--bg-muted)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs font-semibold">
+                  v{updateInfo.latestVersion}
+                </span>
+                <span
+                  className="text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(lang, "が利用可能です", "is available")}
+                  {updateInfo.assetSizeBytes > 0
+                    ? ` · ${formatUpdateBytes(updateInfo.assetSizeBytes)}`
+                    : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleInstallUpdate()}
+                disabled={
+                  installingUpdate ||
+                  !updateInfo.assetUrl ||
+                  !updateInfo.assetSha256
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-opacity disabled:opacity-45"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-fg)",
+                }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                {installingUpdate
+                  ? tr(lang, "更新中...", "Updating...")
+                  : tr(lang, "更新して再起動", "Update & Restart")}
+              </button>
+            </div>
+            <div
+              className="flex items-center gap-1.5 text-[10.5px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {tr(
+                  lang,
+                  "SHA-256 検証と設定・会話 DB の自動バックアップ後に再起動するため、設定は初期化されません。",
+                  "Verified with SHA-256 and automatic settings/database backup before restart so your settings are preserved.",
+                )}
+              </span>
+            </div>
+            {(!updateInfo.assetUrl || !updateInfo.assetSha256) && (
+              <p className="text-[10.5px] text-amber-500">
+                {tr(
+                  lang,
+                  "このリリースには自動検証用ファイルまたは SHA256SUMS.txt が見つかりませんでした。GitHub Releases から手動更新してください。",
+                  "Verified installer asset or SHA256SUMS.txt was not found for this release. Please update manually from GitHub Releases.",
+                )}
+              </p>
+            )}
+          </div>
+        )}
+
+        {installingUpdate && updateProgress && (
+          <div className="mt-2.5 space-y-1.5">
+            <div
+              className="flex items-center justify-between text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <span>{updatePhaseLabel(lang, updateProgress.phase)}</span>
+              {updateProgress.phase === "downloading" && (
+                <span className="font-mono tabular-nums">
+                  {Math.round(updateProgress.percent)}%
+                </span>
+              )}
+            </div>
+            <div
+              className="h-1.5 w-full overflow-hidden rounded-full"
+              style={{ backgroundColor: "var(--slider-track)" }}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-150"
+                style={{
+                  width: `${Math.min(100, Math.max(8, updateProgress.percent))}%`,
+                  backgroundColor: "var(--accent)",
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {updateError && (
+          <p className="mt-2 text-[11px] text-rose-500">{updateError}</p>
+        )}
       </div>
       <div
         className="flex items-center justify-between gap-4 px-4 py-3 text-xs"

@@ -1581,3 +1581,180 @@ pub async fn respond_command_approval(
     let mut guard = approvals.lock().await;
     Ok(guard.resolve(&request_id, approved))
 }
+
+#[tauri::command]
+pub async fn check_app_update(
+    state: tauri::State<'_, SharedState>,
+) -> Result<crate::updater::AppUpdateInfo, String> {
+    if state.lock().await.config.offline_mode {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中は更新確認を実行できません。"
+                .to_string(),
+        );
+    }
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Failed to locate current executable: {}", e))?;
+    let install_mode = crate::updater::detect_install_mode(&current_exe);
+    crate::updater::check_latest_app_release(
+        crate::updater::APP_LATEST_RELEASE_API,
+        crate::updater::CURRENT_APP_VERSION,
+        install_mode,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn install_app_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedState>,
+    server_mgr: tauri::State<'_, SharedServer>,
+    downloads: tauri::State<'_, crate::hub::SharedDownloads>,
+) -> Result<crate::updater::AppUpdateInstallResult, String> {
+    if state.lock().await.config.offline_mode {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中はアプリ更新を実行できません。"
+                .to_string(),
+        );
+    }
+
+    let emit_progress = |phase: &str, percent: f64, message: &str, error: Option<String>| {
+        let _ = app.emit(
+            crate::updater::APP_UPDATE_PROGRESS_EVENT_NAME,
+            crate::updater::AppUpdateProgressEvent {
+                phase: phase.to_string(),
+                downloaded_bytes: 0,
+                total_bytes: 0,
+                percent,
+                message: message.to_string(),
+                error,
+            },
+        );
+    };
+
+    let dl_id = crate::updater::APP_UPDATE_DOWNLOAD_ID.to_string();
+    {
+        let mut mgr = downloads.lock().await;
+        let _rx = mgr.register(&dl_id)?;
+    }
+
+    let run_result: Result<crate::updater::AppUpdateInstallResult, String> = async {
+        emit_progress("checking", 0.0, "GitHub Releases", None);
+
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Failed to locate current executable: {}", e))?;
+        let install_mode = crate::updater::detect_install_mode(&current_exe);
+
+        let info = crate::updater::check_latest_app_release(
+            crate::updater::APP_LATEST_RELEASE_API,
+            crate::updater::CURRENT_APP_VERSION,
+            install_mode,
+        )
+        .await?;
+
+        if !info.update_available {
+            return Err(format!(
+                "Already on the latest version (v{}).",
+                info.current_version
+            ));
+        }
+
+        let asset_name = info
+            .asset_name
+            .clone()
+            .ok_or_else(|| "No matching Windows x64 update asset found in this release.".to_string())?;
+        let asset_url = info
+            .asset_url
+            .clone()
+            .ok_or_else(|| "Update asset download URL is missing.".to_string())?;
+        let expected_sha256 = info.asset_sha256.clone().ok_or_else(|| {
+            "[SECURITY_BLOCKED] Release SHA256SUMS.txt / digest is missing; aborting unverified update."
+                .to_string()
+        })?;
+
+        let updates_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("Failed to resolve AppData directory: {}", e))?
+            .join("updates");
+
+        let app_for_dl = app.clone();
+        let (downloaded_path, verified_sha256) = crate::updater::download_and_verify_update_asset(
+            &asset_url,
+            &updates_dir,
+            &asset_name,
+            &expected_sha256,
+            info.asset_size_bytes,
+            move |ev| {
+                let _ = app_for_dl.emit(crate::updater::APP_UPDATE_PROGRESS_EVENT_NAME, ev);
+            },
+        )
+        .await?;
+
+        // Portable 版は先に新 EXE を同一フォルダへ安全展開・PE 検証まで完了させてから DB を閉じる
+        let staged_portable_exe = if install_mode == "portable" {
+            let exe_dir = current_exe
+                .parent()
+                .ok_or_else(|| "Current executable missing parent directory.".to_string())?;
+            let exe_name = current_exe
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| "Invalid current executable filename.".to_string())?;
+            let staged = exe_dir.join(format!("{}.update.new", exe_name));
+            emit_progress("installing", 100.0, "Extracting executable", None);
+            crate::updater::extract_portable_exe_from_zip(
+                &downloaded_path,
+                "llm-desktop.exe",
+                &staged,
+            )?;
+            Some(staged)
+        } else {
+            None
+        };
+
+        // 更新適用前に管理サーバーを停止し、SQLite WAL フラッシュ＋設定バックアップ＋ロック完全解放を実行
+        emit_progress("backing_up", 100.0, "Backing up settings & database", None);
+        {
+            let mut mgr = server_mgr.lock().await;
+            let _ = mgr.stop(Some(&app)).await;
+        }
+        let backup_path = {
+            let mut guard = state.lock().await;
+            guard.prepare_for_update_exit(&info.latest_tag)?
+        };
+
+        emit_progress("restarting", 100.0, &info.latest_tag, None);
+        if install_mode == "nsis" {
+            crate::updater::launch_nsis_updater(&downloaded_path)?;
+        } else if let Some(ref staged) = staged_portable_exe {
+            crate::updater::swap_portable_executable_atomically(&current_exe, staged)?;
+            crate::updater::relaunch_executable(&current_exe)?;
+        }
+
+        // UI へ正常応答を返した直後にプロセスをクリーン終了する
+        let app_exit = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            app_exit.exit(0);
+        });
+
+        Ok(crate::updater::AppUpdateInstallResult {
+            installed_version: info.latest_version,
+            install_mode: install_mode.to_string(),
+            backup_path: backup_path.map(|p| p.to_string_lossy().to_string()),
+            sha256: verified_sha256,
+            restarting: true,
+        })
+    }
+    .await;
+
+    {
+        let mut mgr = downloads.lock().await;
+        mgr.finish(&dl_id);
+    }
+
+    if let Err(ref err) = run_result {
+        emit_progress("error", 0.0, "Update failed", Some(err.clone()));
+    }
+
+    run_result
+}

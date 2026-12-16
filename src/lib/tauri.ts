@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppConfig,
+  AppUpdateInfo,
+  AppUpdateInstallResult,
+  AppUpdateProgressEvent,
   AutoRouterConfig,
   CommandApprovalRequest,
   CommandRisk,
@@ -47,6 +50,7 @@ export const COMPARE_STREAM_EVENT_NAME = "llm:compare-stream";
 export const SERVER_LOG_EVENT_NAME = "llm:server-log";
 export const SERVER_STATUS_EVENT_NAME = "llm:server-status";
 export const DOWNLOAD_PROGRESS_EVENT_NAME = "llm:download-progress";
+export const APP_UPDATE_PROGRESS_EVENT_NAME = "llm:app-update-progress";
 export const COMMAND_APPROVAL_EVENT_NAME = "llm:command-approval";
 export const QUICK_ASK_EVENT_NAME = "llm:quick-ask";
 
@@ -233,6 +237,8 @@ export const tauriApi = {
     invoke<RuntimeReleaseInfo>("check_llama_runtime_release", { backend }),
   installLlamaRuntime: (backend: RuntimeBackend) =>
     invoke<RuntimeInstallResult>("install_llama_runtime", { backend }),
+  checkAppUpdate: () => invoke<AppUpdateInfo>("check_app_update"),
+  installAppUpdate: () => invoke<AppUpdateInstallResult>("install_app_update"),
   updateMcpServers: (servers: McpServerConfig[]) =>
     invoke<AppConfig>("update_mcp_servers", { servers }),
   mcpListTools: (serverId: string) =>
@@ -283,6 +289,13 @@ export const tauriApi = {
     handler: (event: DownloadProgressEvent) => void,
   ): Promise<UnlistenFn> =>
     listen<DownloadProgressEvent>(DOWNLOAD_PROGRESS_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
+
+  onAppUpdateProgress: (
+    handler: (event: AppUpdateProgressEvent) => void,
+  ): Promise<UnlistenFn> =>
+    listen<AppUpdateProgressEvent>(APP_UPDATE_PROGRESS_EVENT_NAME, (ev) => {
       handler(ev.payload);
     }),
 
