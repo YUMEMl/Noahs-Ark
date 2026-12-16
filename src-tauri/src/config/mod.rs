@@ -6,7 +6,8 @@ mod server_cfg;
 mod tests;
 
 pub use endpoints::{
-    build_openai_endpoint, extract_url_origin, is_local_llm_endpoint, should_attach_bearer_auth,
+    build_openai_endpoint, extract_url_origin, is_local_llm_endpoint, offline_lock_mirror,
+    set_offline_lock_mirror, should_attach_bearer_auth,
     strip_trailing_v1, validate_and_normalize_api_url,
 };
 pub use models::{
@@ -300,16 +301,26 @@ impl AppConfig {
         out
     }
 
-    /// フロントエンドから渡された API キー入力（生入力・空文字・既存マスク・プロファイルマスク）を安全に解決する
-    pub fn resolve_api_key_input(&self, input: &str) -> String {
+    /// フロントエンドから渡された API キー入力（生入力・空文字・既存マスク・プロファイルマスク）を安全に解決する。
+    ///
+    /// マスク値は「そのキーが保存されていた接続先」と `target_url` のオリジンが同じときだけ実キーに戻す。
+    /// 違う接続先には空文字を返す（ページ側が URL を差し替えて保存済みキーを別のホストへ送らせるのを防ぐ）。
+    pub fn resolve_api_key_input(&self, input: &str, target_url: &str) -> String {
+        let target_origin = extract_url_origin(target_url);
+        let same_origin =
+            |stored_url: &str| !target_origin.is_empty() && extract_url_origin(stored_url) == target_origin;
         if crate::secret::is_redacted_sentinel(input) {
-            return self.api_key.clone();
+            return if same_origin(&self.api_url) {
+                self.api_key.clone()
+            } else {
+                String::new()
+            };
         }
         if let Some(pid) = crate::secret::parse_redacted_profile_id(input) {
             return self
                 .profiles
                 .iter()
-                .find(|p| p.id == pid)
+                .find(|p| p.id == pid && same_origin(&p.api_url))
                 .map(|p| p.api_key.clone())
                 .unwrap_or_default();
         }

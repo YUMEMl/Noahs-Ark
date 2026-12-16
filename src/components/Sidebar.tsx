@@ -128,10 +128,11 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     setIndexingWs(true);
     try {
       const report = await ragIndexPath(workspaceDir);
-      const turnedOn = Boolean(config && !config.rag.enabled);
-      if (config && turnedOn) {
-        await updateRagConfig({ ...config.rag, enabled: true });
-      }
+      // RAG をオンにする保存が失敗したら、「オンにしました」とは言わない
+      const turnedOn =
+        config && !config.rag.enabled
+          ? await updateRagConfig({ ...config.rag, enabled: true })
+          : false;
       showToast(
         turnedOn
           ? tr(
@@ -223,6 +224,8 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     return (
       <li
         key={session.id}
+        // 行は自前のメニューを出すので、テキスト選択中でもアプリ共通の右クリックメニューは出さない
+        data-own-context-menu=""
         onContextMenu={(e) => {
           if (isEditing) return;
           e.preventDefault();

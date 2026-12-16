@@ -96,3 +96,38 @@ export function externalLinkHref(href: string | null | undefined): string | null
   const trimmed = href.trim();
   return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : null;
 }
+
+/** 自前の右クリックメニューを持つ要素に付ける属性。その中ではこのメニューを出さない。 */
+export const OWN_CONTEXT_MENU_ATTR = "data-own-context-menu";
+
+const MENU_MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
+
+/**
+ * メニュー表示中のキー入力の扱い。
+ * - "close": 閉じて、キーは下の画面に渡さない（Esc、項目を選んでいない Enter）
+ * - "run": 選択中の項目を実行する
+ * - "move": 選択を上下に動かす
+ * - "closeAndPass": 閉じて、キーはそのまま入力欄などに渡す（文字入力を続けられる）
+ * - "ignore": 何もしない（修飾キーだけ）
+ */
+export type MenuKeyAction = "close" | "run" | "move" | "closeAndPass" | "ignore";
+
+export function menuKeyAction(key: string, hasActiveItem: boolean): MenuKeyAction {
+  if (key === "Escape") return "close";
+  if (key === "ArrowDown" || key === "ArrowUp") return "move";
+  // 項目を選んでいない Enter を入力欄に渡すと、メッセージが送信されてしまう
+  if (key === "Enter") return hasActiveItem ? "run" : "close";
+  if (MENU_MODIFIER_KEYS.has(key)) return "ignore";
+  return "closeAndPass";
+}
+
+/**
+ * クリップボードの読み取りを待った後でも、貼り付け先が元の入力欄のままかを確かめる。
+ * 待っている間に欄が消えたりフォーカスが移ったりしたら、別の欄には貼り付けない。
+ */
+export function canPasteInto(
+  original: { isConnected: boolean } | null,
+  focused: unknown,
+): boolean {
+  return original !== null && original.isConnected && focused === original;
+}

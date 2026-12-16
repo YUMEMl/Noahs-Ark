@@ -6,7 +6,7 @@ import {
   recommendRuntimeBackend,
 } from "../lib/modelRecommendations";
 import { tauriApi } from "../lib/tauri";
-import type { ChatStoreToast } from "../store/chatStore";
+import { useChatStore, type ChatStoreToast } from "../store/chatStore";
 import { SelectMenu } from "./ui/SelectMenu";
 import type {
   DownloadProgressEvent,
@@ -607,7 +607,9 @@ export function ModelHubPanel({
                     <button
                       type="button"
                       onClick={() =>
-                        void tauriApi.openExternalUrl(`https://huggingface.co/${repo.repoId}`)
+                        void useChatStore
+                          .getState()
+                          .openExternalLink(`https://huggingface.co/${repo.repoId}`)
                       }
                       className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-semibold hover:underline"
                       title={tr(lang, "Hugging Face で開く", "Open on Hugging Face")}

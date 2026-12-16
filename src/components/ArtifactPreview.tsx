@@ -1,6 +1,7 @@
 import { Code2, Download, Eye, RotateCw, X } from "lucide-react";
 import { useState } from "react";
 import { triggerTextDownload } from "../lib/exportMarkdown";
+import { sanitizeHtmlForPreview, svgPreviewDocument } from "../lib/artifactHtml";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 
@@ -21,20 +22,10 @@ export function ArtifactPreview() {
 
   const isSvg = artifact.language.toLowerCase() === "svg";
   const hasInlineScript = !isSvg && /<script[\s>]/i.test(artifact.code);
-  // プレビューからの通信（127.0.0.1 の推論サーバーを含む）、<base> の差し替え、meta refresh を CSP で止める
-  const STRICT_ARTIFACT_CSP =
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; base-uri \'none\'; form-action \'none\';"/>';
-  const sanitizeHtmlForPreview = (raw: string): string => {
-    const stripped = raw
-      .replace(/<meta[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "")
-      .replace(/<base\b[^>]*>/gi, "");
-    if (/<head[\s>]/i.test(stripped)) {
-      return stripped.replace(/<head([\s>])/i, `<head$1${STRICT_ARTIFACT_CSP}`);
-    }
-    return `<!doctype html><html><head><meta charset="utf-8"/>${STRICT_ARTIFACT_CSP}</head><body>${stripped}</body></html>`;
-  };
+  // プレビューからの通信（127.0.0.1 の推論サーバーを含む）、<base> の差し替え、meta refresh は
+  // 文書の先頭に置く CSP で止める（lib/artifactHtml.ts）
   const srcDoc = isSvg
-    ? `<!doctype html><html><head><meta charset="utf-8"/>${STRICT_ARTIFACT_CSP}<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:${isLight ? "#ffffff" : "#141416"};color:${isLight ? "#0d0d0d" : "#ececed"};font-family:system-ui,sans-serif;}svg{max-width:100%;max-height:95vh;}</style></head><body>${artifact.code}</body></html>`
+    ? svgPreviewDocument(artifact.code, isLight)
     : sanitizeHtmlForPreview(artifact.code);
 
   const handleDownload = () => {

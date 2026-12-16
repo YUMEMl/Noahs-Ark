@@ -4,9 +4,12 @@ import { resolveLanguage, tr } from "../lib/i18n";
 import type { LanguageMode } from "../types/llm";
 import { tauriApi } from "../lib/tauri";
 import {
+  canPasteInto,
   contextMenuGroups,
   externalLinkHref,
+  menuKeyAction,
   messageMarkdownAt,
+  OWN_CONTEXT_MENU_ATTR,
   type ContextMenuAction,
   type ContextMenuItem,
 } from "../lib/contextMenu";
@@ -101,8 +104,6 @@ function imageFileName(img: HTMLImageElement): string {
   return `${base}.png`;
 }
 
-const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
-
 const SHORTCUTS: Partial<Record<ContextMenuAction, string>> = {
   cut: "Ctrl+X",
   copy: "Ctrl+C",
@@ -134,6 +135,11 @@ export function NativeContextMenu() {
       e.preventDefault();
       const target = e.target instanceof Element ? e.target : null;
       if (target && menuRef.current?.contains(target)) return;
+      // 自前のメニューを出す要素（サイドバーのチャット行など）では、こちらは出さない
+      if (target?.closest(`[${OWN_CONTEXT_MENU_ATTR}]`)) {
+        close();
+        return;
+      }
 
       const field = findEditable(target);
       const readOnly =
@@ -205,6 +211,8 @@ export function NativeContextMenu() {
             break;
           case "paste": {
             const text = await navigator.clipboard.readText();
+            // The read is async: paste only if the original field is still there and focused.
+            if (!canPasteInto(field, document.activeElement)) break;
             // insertText keeps the field's undo history and fires React's onChange.
             if (text) document.execCommand("insertText", false, text);
             break;
@@ -217,7 +225,7 @@ export function NativeContextMenu() {
             }
             break;
           case "openLink":
-            if (linkHref) await tauriApi.openExternalUrl(linkHref);
+            if (linkHref) await useChatStore.getState().openExternalLink(linkHref);
             break;
           case "copyLink":
             if (linkHref) await navigator.clipboard.writeText(linkHref);
@@ -265,11 +273,13 @@ export function NativeContextMenu() {
     if (!menu) return;
     const enabledIndexes = flat.flatMap((item, i) => (item.enabled ? [i] : []));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      const action = menuKeyAction(e.key, active >= 0);
+      if (action === "ignore") return;
+      if (action === "close") {
         e.preventDefault();
         e.stopPropagation();
         close();
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      } else if (action === "move") {
         e.preventDefault();
         if (enabledIndexes.length === 0) return;
         const at = enabledIndexes.indexOf(active);
@@ -281,10 +291,11 @@ export function NativeContextMenu() {
               : enabledIndexes.length - 1
             : (at + step + enabledIndexes.length) % enabledIndexes.length;
         setActive(enabledIndexes[next]);
-      } else if (e.key === "Enter" && active >= 0) {
+      } else if (action === "run") {
         e.preventDefault();
+        e.stopPropagation();
         void run(flat[active].action);
-      } else if (!MODIFIER_KEYS.has(e.key)) {
+      } else {
         close();
       }
     };
@@ -295,13 +306,15 @@ export function NativeContextMenu() {
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    // Close on the user's own scrolling only: a "scroll" listener would also fire for the chat's
+    // auto-scroll while a reply streams, closing the menu the moment it opens.
+    window.addEventListener("wheel", close, { capture: true, passive: true });
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("wheel", close, true);
     };
   }, [menu, flat, active, run, close]);
 

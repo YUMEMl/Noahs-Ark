@@ -6,6 +6,14 @@ use chrono::Utc;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+/// 取り込む会話の時刻を検証する。RFC3339 として読めて、今より先でなければ整えて返す。それ以外は今の時刻。
+fn sane_import_timestamp(raw: &str, now: chrono::DateTime<Utc>) -> String {
+    match chrono::DateTime::parse_from_rfc3339(raw.trim()) {
+        Ok(t) if t.with_timezone(&Utc) <= now + chrono::Duration::minutes(1) => t.to_rfc3339(),
+        _ => now.to_rfc3339(),
+    }
+}
+
 impl AppState {
     pub fn create_session(&mut self) -> Session {
         self.create_session_internal(false)
@@ -57,9 +65,9 @@ impl AppState {
         } else {
             imported.title = imported.title.trim().chars().take(80).collect();
         }
-        if imported.created_at.trim().is_empty() {
-            imported.created_at = Utc::now().to_rfc3339();
-        }
+        // 読めない時刻・未来の時刻は今の時刻に置き換える（未来の時刻だと一覧の先頭に居座る）
+        let now = Utc::now();
+        imported.created_at = sane_import_timestamp(&imported.created_at, now);
         if imported.params.validate().is_err() {
             imported.params = ModelParams::default();
         }
@@ -76,6 +84,12 @@ impl AppState {
             if msg.content.len() > MAX_IMPORT_MESSAGE_CHARS {
                 msg.content = msg.content.chars().take(MAX_IMPORT_MESSAGE_CHARS).collect();
             }
+            if let Some(ref mut reasoning) = msg.reasoning {
+                if reasoning.len() > MAX_IMPORT_MESSAGE_CHARS {
+                    *reasoning = reasoning.chars().take(MAX_IMPORT_MESSAGE_CHARS).collect();
+                }
+            }
+            msg.created_at = sane_import_timestamp(&msg.created_at, now);
         }
 
         // 同一 JSON の再インポートや重複 ID を含む不正 JSON でも SQLite PRIMARY KEY 衝突を起こさないよう全ノードへ必ず一意な UUID を採番

@@ -7,6 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { confirmClickAction } from "../../lib/confirm";
 
 interface ConfirmButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children"> {
@@ -48,6 +49,7 @@ export function ConfirmButton({
 }: ConfirmButtonProps) {
   const [armed, setArmed] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const armedAtRef = useRef<number | null>(null);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -60,20 +62,26 @@ export function ConfirmButton({
 
   const disarm = () => {
     clearTimer();
+    armedAtRef.current = null;
     setArmed(false);
   };
 
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
     if (stopPropagation) e.stopPropagation();
-    if (!armed) {
+    const action = confirmClickAction(armed ? armedAtRef.current : null, performance.now());
+    if (action === "arm") {
+      armedAtRef.current = performance.now();
       setArmed(true);
       clearTimer();
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
+        armedAtRef.current = null;
         setArmed(false);
       }, timeoutMs);
       return;
     }
+    // ダブルクリックの 2 回目は実行にしない
+    if (action === "ignore") return;
     disarm();
     onConfirm();
   };

@@ -278,8 +278,8 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           >
             {tr(
               lang,
-              "クラウド API・Web 検索・モデルのダウンロードを遮断し、このPCの中だけで動かします",
-              "Blocks cloud APIs, web search, and model downloads so everything stays on this PC",
+              "クラウド API・Web 検索・モデルのダウンロード・MCP サーバー・ブラウザで開くリンクを止めます。この PC と同じネットワーク（LAN）内のサーバーには接続できます",
+              "Blocks cloud APIs, web search, model downloads, MCP servers and links that open in the browser. Servers on this PC and your local network (LAN) still work",
             )}
           </p>
         </div>
@@ -691,9 +691,9 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         <button
           type="button"
           onClick={() =>
-            void tauriApi
-              .openExternalUrl("https://github.com/YUMEMl/Noahs-Ark")
-              .catch(() => {})
+            void useChatStore
+              .getState()
+              .openExternalLink("https://github.com/YUMEMl/Noahs-Ark")
           }
           className="font-mono text-[11px] underline decoration-current/40 underline-offset-2 transition hover:opacity-80"
           style={{ color: "var(--text-secondary)" }}

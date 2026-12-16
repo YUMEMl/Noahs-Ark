@@ -124,6 +124,15 @@ function ResizeHandle({
   const frameRef = useRef<number | null>(null);
   const pendingXRef = useRef(0);
 
+  // ドラッグ中にハンドルごと消えた場合（ショートカットでパネルを閉じたなど）の後始末
+  useEffect(
+    () => () => {
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      document.documentElement.classList.remove("is-panel-resizing");
+    },
+    [],
+  );
+
   const finishDrag = (target: HTMLDivElement, pointerId: number) => {
     if (!target.hasPointerCapture(pointerId)) return;
     target.releasePointerCapture(pointerId);
@@ -849,8 +858,8 @@ export default function App() {
                   style={{ backgroundColor: "var(--nav-active-bg)" }}
                   title={tr(
                     lang,
-                    "オフラインロック中：localhost 以外への通信を止めています",
-                    "Offline Lock on: all non-localhost traffic is blocked",
+                    "オフラインロック中：この PC と同じネットワーク（LAN）の外への通信を止めています",
+                    "Offline Lock on: nothing is sent beyond this PC and your local network (LAN)",
                   )}
                 >
                   {tr(lang, "オフラインロック", "Offline lock")}

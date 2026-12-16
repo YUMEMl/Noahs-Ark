@@ -113,8 +113,25 @@ export function triggerTextDownload(
   URL.revokeObjectURL(url);
 }
 
+/** 取り込める JSON ファイルの大きさの上限。これを超えるファイルは読み込まない。 */
+export const MAX_IMPORT_FILE_BYTES = 64 * 1024 * 1024;
+/** 取り込むメッセージ数の上限（Rust 側の MAX_IMPORT_NODES と同じ）。超えた分は取り込まない。 */
+export const MAX_IMPORT_NODES = 5_000;
+
+/** 取り込む時刻を検証する。日時として読めて、今より先でなければそのまま返す。それ以外は今の時刻。 */
+export function saneImportTimestamp(value: unknown, now: number = Date.now()): string {
+  if (typeof value === "string" && value.length <= 40) {
+    const t = Date.parse(value);
+    if (Number.isFinite(t) && t <= now + 60_000) return value;
+  }
+  return new Date(now).toISOString();
+}
+
 /** JSON 文字列から Session インポートデータを検証・パースする */
 export function parseImportedSessionJson(raw: string): Session {
+  if (raw.length > MAX_IMPORT_FILE_BYTES) {
+    throw new Error("Session JSON is larger than 64 MB");
+  }
   const parsed: unknown = JSON.parse(raw);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("Invalid session JSON object");
@@ -292,6 +309,7 @@ export function parseImportedSessionJson(raw: string): Session {
 
   const mapNodes = (arr: unknown[]): ChatMessage[] =>
     arr
+      .slice(0, MAX_IMPORT_NODES)
       .filter((m): m is Record<string, unknown> =>
         Boolean(m && typeof m === "object" && !Array.isArray(m)),
       )
@@ -309,10 +327,7 @@ export function parseImportedSessionJson(raw: string): Session {
         toolCalls: parseToolCalls(m.toolCalls),
         taskProgress: parseTaskProgress(m.taskProgress),
         routeDecision: parseRouteDecision(m.routeDecision),
-        createdAt:
-          typeof m.createdAt === "string"
-            ? m.createdAt
-            : new Date().toISOString(),
+        createdAt: saneImportTimestamp(m.createdAt),
         siblingIndex: 0,
         siblingCount: 1,
         siblingIds: [],
@@ -401,9 +416,6 @@ export function parseImportedSessionJson(raw: string): Session {
     isStreaming: false,
     pinned: Boolean(obj.pinned),
     temporary: false,
-    createdAt:
-      typeof obj.createdAt === "string"
-        ? obj.createdAt
-        : new Date().toISOString(),
+    createdAt: saneImportTimestamp(obj.createdAt),
   };
 }

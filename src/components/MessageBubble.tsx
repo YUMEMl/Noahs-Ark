@@ -1326,9 +1326,7 @@ function MessageBubbleInner({
                     onClick={(e) => {
                       // Tauri WebView ウィンドウ自体の遷移を防ぎ、Rust 側の厳格検証 (`http`/`https` 限定) 経由で OS 既定ブラウザを開く
                       e.preventDefault();
-                      void tauriApi.openExternalUrl(safeHref).catch(() => {
-                        void navigator.clipboard?.writeText(safeHref).catch(() => {});
-                      });
+                      void useChatStore.getState().openExternalLink(safeHref);
                     }}
                     title={tr(
                       lang,

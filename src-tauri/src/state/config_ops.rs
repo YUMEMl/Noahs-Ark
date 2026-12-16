@@ -164,6 +164,7 @@ impl AppState {
 
     pub fn set_offline_mode(&mut self, enabled: bool) {
         self.config.offline_mode = enabled;
+        crate::config::set_offline_lock_mirror(enabled);
         if enabled {
             self.config.web_search_enabled = false;
         }

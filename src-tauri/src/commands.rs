@@ -57,7 +57,9 @@ pub async fn set_api_key(
     api_key: String,
 ) -> Result<AppConfig, String> {
     let mut guard = state.lock().await;
-    let resolved = guard.config.resolve_api_key_input(&api_key);
+    // 今の接続先に対してだけマスク値を実キーに戻す
+    let target_url = guard.config.api_url.clone();
+    let resolved = guard.config.resolve_api_key_input(&api_key, &target_url);
     guard.config.api_key = resolved;
     guard.persist_config();
     Ok(guard.config.redacted_for_ipc())
@@ -355,7 +357,7 @@ pub async fn update_profiles(
     let mut guard = state.lock().await;
     // マスクセンチネル（既存アクティブキー / 既存プロファイルキー）を安全に実キーへ解決してから保存
     for p in &mut profiles {
-        p.api_key = guard.config.resolve_api_key_input(&p.api_key);
+        p.api_key = guard.config.resolve_api_key_input(&p.api_key, &p.api_url);
     }
     guard.set_profiles(profiles);
     Ok(guard.config.redacted_for_ipc())
@@ -1500,8 +1502,43 @@ fn open_url_in_os_browser(validated_url: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to open browser: {}", e))
 }
 
+/// Offline Lock 中に止める操作の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfflineBlocked {
+    ExternalBrowser,
+    Mcp,
+}
+
+/// Offline Lock がオンなら、その操作を `[OFFLINE_MODE]` エラーで止める。
+pub fn ensure_allowed_offline(offline_mode: bool, what: OfflineBlocked) -> Result<(), String> {
+    if !offline_mode {
+        return Ok(());
+    }
+    Err(match what {
+        OfflineBlocked::ExternalBrowser => crate::i18n::pick(
+            "[OFFLINE_MODE] オフラインロック中はリンクをブラウザで開けません。",
+            "[OFFLINE_MODE] Links can't be opened in the browser while Offline Lock is on.",
+        ),
+        OfflineBlocked::Mcp => crate::i18n::pick(
+            "[OFFLINE_MODE] オフラインロック中は MCP サーバーを使えません。",
+            "[OFFLINE_MODE] MCP servers can't be used while Offline Lock is on.",
+        ),
+    }
+    .to_string())
+}
+
+/// WebView2 の新規ウィンドウ要求（中クリックなど）から呼ぶ。状態ロックを取れないので写しを見る。
+pub fn open_url_in_os_browser_unless_offline(validated_url: &str) -> Result<(), String> {
+    ensure_allowed_offline(crate::config::offline_lock_mirror(), OfflineBlocked::ExternalBrowser)?;
+    open_url_in_os_browser(validated_url)
+}
+
 #[tauri::command]
-pub async fn open_external_url(url: String) -> Result<(), String> {
+pub async fn open_external_url(
+    state: tauri::State<'_, SharedState>,
+    url: String,
+) -> Result<(), String> {
+    ensure_allowed_offline(state.lock().await.config.offline_mode, OfflineBlocked::ExternalBrowser)?;
     let validated = validate_external_browser_url(&url)?;
     tokio::task::spawn_blocking(move || open_url_in_os_browser(&validated))
         .await
@@ -1509,7 +1546,59 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
 }
 
 const MAX_SAVED_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+/// The JSON fallback carries one JSON number per byte, so it costs far more memory than the
+/// image itself; keep it for small images only.
+const MAX_SAVED_IMAGE_BYTES_JSON: usize = 8 * 1024 * 1024;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// Reads the PNG the page sent: a raw body over the custom-protocol IPC, or a JSON number
+/// array when Tauri falls back to postMessage (which cannot carry binary). Sizes are checked
+/// before anything is copied.
+pub fn decode_png_body(body: &tauri::ipc::InvokeBody) -> Result<Vec<u8>, String> {
+    let bytes: Vec<u8> = match body {
+        tauri::ipc::InvokeBody::Raw(bytes) => {
+            if bytes.len() > MAX_SAVED_IMAGE_BYTES {
+                return Err("Image is larger than 64 MiB".to_string());
+            }
+            if !bytes.starts_with(PNG_SIGNATURE) {
+                return Err("Only PNG images can be saved".to_string());
+            }
+            bytes.clone()
+        }
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(items)) => {
+            if items.len() > MAX_SAVED_IMAGE_BYTES_JSON {
+                return Err("Image is too large to save".to_string());
+            }
+            items
+                .iter()
+                .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+                .collect::<Option<Vec<u8>>>()
+                .ok_or_else(|| "Image data is not a byte array".to_string())?
+        }
+        _ => return Err("Expected PNG bytes".to_string()),
+    };
+    if !bytes.starts_with(PNG_SIGNATURE) {
+        return Err("Only PNG images can be saved".to_string());
+    }
+    Ok(bytes)
+}
+
+/// Writes to a temporary file next to the destination, then renames it over the destination,
+/// so a failed write (disk full, …) never leaves a truncated file where a good one was.
+pub fn write_file_atomically(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"))?;
+    let mut tmp_name = std::ffi::OsString::from(".");
+    tmp_name.push(file_name);
+    tmp_name.push(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
+    let tmp_path = path.with_file_name(tmp_name);
+    let result = std::fs::write(&tmp_path, data).and_then(|_| std::fs::rename(&tmp_path, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    result
+}
 
 /// Turn the page's suggested name (percent-encoded in a header) into a safe Windows
 /// file name ending in `.png`. Only a suggestion: the user picks the folder and can rename.
@@ -1560,26 +1649,7 @@ pub async fn save_image_file(
 
     // Raw body over the custom-protocol IPC; a JSON number array when Tauri falls back
     // to postMessage (which cannot carry binary).
-    let bytes: Vec<u8> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
-        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(items)) => {
-            if items.len() > MAX_SAVED_IMAGE_BYTES {
-                return Err("Image is larger than 64 MiB".to_string());
-            }
-            items
-                .iter()
-                .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
-                .collect::<Option<Vec<u8>>>()
-                .ok_or_else(|| "Image data is not a byte array".to_string())?
-        }
-        _ => return Err("Expected PNG bytes".to_string()),
-    };
-    if bytes.len() > MAX_SAVED_IMAGE_BYTES {
-        return Err("Image is larger than 64 MiB".to_string());
-    }
-    if !bytes.starts_with(PNG_SIGNATURE) {
-        return Err("Only PNG images can be saved".to_string());
-    }
+    let bytes = decode_png_body(request.body())?;
     let name = sanitize_image_file_name(
         request
             .headers()
@@ -1603,7 +1673,7 @@ pub async fn save_image_file(
         return Ok(false);
     };
     let path = path.into_path().map_err(|e| format!("Invalid save path: {}", e))?;
-    tokio::task::spawn_blocking(move || std::fs::write(&path, data))
+    tokio::task::spawn_blocking(move || write_file_atomically(&path, &data))
         .await
         .map_err(|e| format!("Save task error: {}", e))?
         .map_err(|e| format!("Could not save the image: {}", e))?;
@@ -1856,6 +1926,7 @@ pub async fn mcp_list_tools(
 ) -> Result<Vec<crate::mcp::McpToolInfo>, String> {
     let (srv, permission) = {
         let guard = state.lock().await;
+        ensure_allowed_offline(guard.config.offline_mode, OfflineBlocked::Mcp)?;
         let found = guard
             .config
             .mcp_servers
@@ -1877,6 +1948,7 @@ pub async fn mcp_call_tool(
 ) -> Result<String, String> {
     let (srv, permission) = {
         let guard = state.lock().await;
+        ensure_allowed_offline(guard.config.offline_mode, OfflineBlocked::Mcp)?;
         let found = guard
             .config
             .mcp_servers
@@ -2133,7 +2205,57 @@ pub async fn install_app_update(
 
 #[cfg(test)]
 mod save_image_tests {
-    use super::sanitize_image_file_name;
+    use super::{
+        decode_png_body, ensure_allowed_offline, sanitize_image_file_name, write_file_atomically,
+        OfflineBlocked, MAX_SAVED_IMAGE_BYTES, MAX_SAVED_IMAGE_BYTES_JSON, PNG_SIGNATURE,
+    };
+    use tauri::ipc::InvokeBody;
+
+    #[test]
+    fn png_body_must_be_a_png_within_the_size_limit() {
+        let png = [PNG_SIGNATURE, b"rest"].concat();
+        assert_eq!(decode_png_body(&InvokeBody::Raw(png.clone())).unwrap(), png);
+        assert!(decode_png_body(&InvokeBody::Raw(b"GIF89a".to_vec())).is_err());
+        assert!(decode_png_body(&InvokeBody::Raw(Vec::new())).is_err());
+        let mut too_big = png.clone();
+        too_big.resize(MAX_SAVED_IMAGE_BYTES + 1, 0);
+        assert!(decode_png_body(&InvokeBody::Raw(too_big)).is_err());
+
+        // JSON fallback: a number array of bytes only, with a smaller limit
+        let as_json = |bytes: &[u8]| InvokeBody::Json(serde_json::json!(bytes));
+        assert_eq!(decode_png_body(&as_json(&png)).unwrap(), png);
+        assert!(decode_png_body(&as_json(b"GIF89a")).is_err());
+        assert!(decode_png_body(&InvokeBody::Json(serde_json::json!([137, 80, 256]))).is_err());
+        assert!(decode_png_body(&InvokeBody::Json(serde_json::json!([137, "P"]))).is_err());
+        assert!(decode_png_body(&InvokeBody::Json(serde_json::json!({"data": [137]}))).is_err());
+        let huge = serde_json::Value::Array(vec![serde_json::json!(0); MAX_SAVED_IMAGE_BYTES_JSON + 1]);
+        assert!(decode_png_body(&InvokeBody::Json(huge)).is_err());
+    }
+
+    #[test]
+    fn atomic_write_replaces_the_file_and_leaves_no_temp_file() {
+        let dir = std::env::temp_dir().join(format!("noahs_ark_save_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("image.png");
+        std::fs::write(&target, b"old").unwrap();
+        write_file_atomically(&target, b"new").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+        // A failed write keeps the existing file untouched
+        let missing = dir.join("no-such-folder").join("image.png");
+        assert!(write_file_atomically(&missing, b"x").is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offline_lock_blocks_the_browser_and_mcp() {
+        for what in [OfflineBlocked::ExternalBrowser, OfflineBlocked::Mcp] {
+            assert!(ensure_allowed_offline(false, what).is_ok());
+            assert!(ensure_allowed_offline(true, what).unwrap_err().starts_with("[OFFLINE_MODE]"));
+        }
+    }
 
     #[test]
     fn keeps_the_attachment_name_with_a_png_extension() {

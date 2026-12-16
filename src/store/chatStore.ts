@@ -124,6 +124,8 @@ interface ChatStore {
   /** 操作の失敗をエラートーストで知らせる。生成エラー（lastError）とは別の経路。 */
   showError: (summaryJa: string, summaryEn: string, err?: unknown) => void;
   dismissToast: () => void;
+  /** リンクを既定のブラウザで開く。開けなかったら（Offline Lock 中など）理由をトーストで出す */
+  openExternalLink: (url: string) => Promise<boolean>;
 
   init: () => Promise<() => void>;
   setCompareMode: (enabled: boolean) => void;
@@ -345,6 +347,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }, duration);
     }
   },
+  openExternalLink: async (url) => {
+    try {
+      await tauriApi.openExternalUrl(url);
+      return true;
+    } catch (err) {
+      get().showError("リンクを開けませんでした", "Couldn't open the link", err);
+      return false;
+    }
+  },
+
   showError: (summaryJa, summaryEn, err) => {
     const lang = resolveLanguage(get().config?.ui.language);
     const summary = tr(lang, summaryJa, summaryEn);

@@ -313,18 +313,18 @@ pub struct SessionSummary {
     pub updated_at: String,
 }
 
-/// 会話ツリーの中で一番新しいメッセージの時刻。読めない時刻は無視し、なければ作成時刻を返す。
+/// 会話の最終更新時刻。一番新しいメッセージの時刻と会話の作成時刻のうち、新しい方を返す
+/// （分岐して作った会話は古いメッセージを引き継ぐが、作成時刻で「今日」に並ぶ）。
+/// 読めない時刻は無視し、読めた時刻は RFC3339 に整えて返す。どれも読めなければ作成時刻の文字列を返す。
 fn last_activity_at(s: &Session) -> String {
     s.nodes
         .iter()
         .chain(s.messages.iter())
-        .filter_map(|m| {
-            chrono::DateTime::parse_from_rfc3339(&m.created_at)
-                .ok()
-                .map(|t| (t, &m.created_at))
-        })
-        .max_by_key(|(t, _)| *t)
-        .map(|(_, raw)| raw.clone())
+        .map(|m| m.created_at.as_str())
+        .chain(std::iter::once(s.created_at.as_str()))
+        .filter_map(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+        .max()
+        .map(|t| t.to_rfc3339())
         .unwrap_or_else(|| s.created_at.clone())
 }
 

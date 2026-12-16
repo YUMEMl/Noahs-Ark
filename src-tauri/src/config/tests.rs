@@ -249,3 +249,41 @@ fn api_url_and_server_host_reject_injection_and_control_chars() {
     .validate()
     .is_err());
 }
+
+#[test]
+fn masked_keys_are_restored_only_for_the_origin_they_were_saved_with() {
+    let mut cfg = AppConfig {
+        api_url: "https://api.openai.com/v1".to_string(),
+        api_key: "sk-active".to_string(),
+        ..Default::default()
+    };
+    cfg.profiles = vec![EndpointProfile {
+        id: "p1".to_string(),
+        name: "OpenRouter".to_string(),
+        api_url: "https://openrouter.ai/api/v1".to_string(),
+        api_key: "sk-profile".to_string(),
+        default_model: String::new(),
+    }];
+    let profile = crate::secret::redacted_profile_sentinel("p1");
+    let active = crate::secret::REDACTED_API_KEY_SENTINEL;
+
+    // 保存されていた接続先と同じオリジン（パス違いは可）なら実キーに戻る
+    assert_eq!(cfg.resolve_api_key_input(&profile, "https://openrouter.ai/api/v2"), "sk-profile");
+    assert_eq!(cfg.resolve_api_key_input(active, "https://api.openai.com/v1"), "sk-active");
+
+    // 別のホスト・似せたホスト・別スキーム・空の宛先には渡さない
+    for other in [
+        "https://attacker.example/v1",
+        "https://openrouter.ai.attacker.example/v1",
+        "http://openrouter.ai/api/v1",
+        "https://openrouter.ai:8443/api/v1",
+        "",
+    ] {
+        assert_eq!(cfg.resolve_api_key_input(&profile, other), "", "{other}");
+    }
+    assert_eq!(cfg.resolve_api_key_input(active, "https://attacker.example/v1"), "");
+    // 存在しないプロファイルのマスク値は空、生の入力はそのまま
+    let unknown = crate::secret::redacted_profile_sentinel("nope");
+    assert_eq!(cfg.resolve_api_key_input(&unknown, "https://openrouter.ai/api/v1"), "");
+    assert_eq!(cfg.resolve_api_key_input("  sk-new  ", "https://attacker.example/v1"), "sk-new");
+}

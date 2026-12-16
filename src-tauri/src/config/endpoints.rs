@@ -127,3 +127,19 @@ pub fn should_attach_bearer_auth(api_url: &str, api_key: &str) -> bool {
     let lower = api_url.trim().to_ascii_lowercase();
     lower.starts_with("https://") || is_local_llm_endpoint(api_url)
 }
+
+static OFFLINE_LOCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Offline Lock の写し。設定の読み込み時と切り替え時に更新する。
+/// 状態ロックを取れない場所（WebView2 のイベントハンドラ）から読むためのもの。
+/// テストは並列に動くので、共有の値は書き換えない（常にオフ）。
+pub fn set_offline_lock_mirror(enabled: bool) {
+    if cfg!(test) {
+        return;
+    }
+    OFFLINE_LOCK.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn offline_lock_mirror() -> bool {
+    OFFLINE_LOCK.load(std::sync::atomic::Ordering::Relaxed)
+}

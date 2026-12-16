@@ -5,7 +5,7 @@ import { formatBytes } from "../../lib/attachments";
 import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
 import { ConfirmButton } from "../ui/ConfirmButton";
-import { parseImportedSessionJson } from "../../lib/exportMarkdown";
+import { MAX_IMPORT_FILE_BYTES, parseImportedSessionJson } from "../../lib/exportMarkdown";
 import type { DbStats } from "../../types/llm";
 import {
   GroupSheet,
@@ -53,6 +53,18 @@ export function SessionsTab() {
 
   const handleImportJsonFile = async (file: File) => {
     try {
+      // 大きすぎるファイルは読み込む前に断る（読み込むだけで画面が固まるため）
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        showToast(
+          tr(
+            lang,
+            `ファイルが大きすぎます（${formatBytes(file.size)}）。取り込めるのは ${formatBytes(MAX_IMPORT_FILE_BYTES)} までです`,
+            `This file is too large (${formatBytes(file.size)}). The limit is ${formatBytes(MAX_IMPORT_FILE_BYTES)}`,
+          ),
+          "error",
+        );
+        return;
+      }
       const raw = await file.text();
       // 形・型・件数の上限を検証してから取り込む（壊れた JSON や巨大なファイルをそのまま渡さない）
       const parsed = parseImportedSessionJson(raw);

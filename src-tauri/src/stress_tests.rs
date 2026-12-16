@@ -1016,10 +1016,11 @@ fn prerelease_item1_api_key_masking_and_profile_roundtrip_sqlite() {
         assert_eq!(ipc.profiles[1].api_key, redacted_profile_sentinel("prof-b"));
 
         // 2) SettingsModal から API キー以外（モデル・温度）を変更してマスク値のまま保存しても実キーが破壊されないこと
-        state.config.api_key = state.config.resolve_api_key_input(&ipc.api_key);
+        let active_url = state.config.api_url.clone();
+        state.config.api_key = state.config.resolve_api_key_input(&ipc.api_key, &active_url);
         let mut roundtrip_profiles = ipc.profiles.clone();
         for p in &mut roundtrip_profiles {
-            p.api_key = state.config.resolve_api_key_input(&p.api_key);
+            p.api_key = state.config.resolve_api_key_input(&p.api_key, &p.api_url);
         }
         state.set_profiles(roundtrip_profiles);
         state.set_model("gpt-4o-mini".to_string());
@@ -1035,7 +1036,10 @@ fn prerelease_item1_api_key_masking_and_profile_roundtrip_sqlite() {
         let ipc_before_switch = state.config.redacted_for_ipc();
         let switched_key = state
             .config
-            .resolve_api_key_input(&ipc_before_switch.profiles[1].api_key);
+            .resolve_api_key_input(
+                &ipc_before_switch.profiles[1].api_key,
+                &ipc_before_switch.profiles[1].api_url,
+            );
         assert_eq!(switched_key, "sk-openrouter-333");
         state.config.api_key = switched_key;
         state.config.api_url = ipc_before_switch.profiles[1].api_url.clone();
@@ -1052,13 +1056,14 @@ fn prerelease_item1_api_key_masking_and_profile_roundtrip_sqlite() {
             default_model: "qwen/qwen3".to_string(),
         });
         for p in &mut next_profiles {
-            p.api_key = state.config.resolve_api_key_input(&p.api_key);
+            p.api_key = state.config.resolve_api_key_input(&p.api_key, &p.api_url);
         }
         state.set_profiles(next_profiles);
         assert_eq!(state.config.profiles[2].api_key, "sk-openrouter-333");
 
         // 5) 空文字で明示削除できること（プロファイル側のキーは維持）
-        state.config.api_key = state.config.resolve_api_key_input("");
+        let active_url = state.config.api_url.clone();
+        state.config.api_key = state.config.resolve_api_key_input("", &active_url);
         state.persist_config();
         assert_eq!(state.config.api_key, "");
         assert_eq!(state.config.profiles[0].api_key, "sk-openai-222");

@@ -635,24 +635,35 @@ pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
 }
 
 /// 126M 意図分類ルーター用 `llama-server` の CLI 引数を組み立てる
-/// 起動時の引数と、今の設定から作る引数を比べる。このアプリが主力を起動していなければ常に false
-/// （外部で動いているサーバーは、このアプリからは再起動できないため）。
+/// 起動したコマンドの記録：実行ファイルのパスを先頭に置き、引数を続ける。
+/// 引数だけでなく実行ファイルを差し替えたときも、再起動が必要だと分かるようにする。
+pub fn launch_command(cfg: &ServerLaunchConfig, args: Vec<String>) -> Vec<String> {
+    let mut command = Vec::with_capacity(args.len() + 1);
+    command.push(cfg.binary_path.trim().to_string());
+    command.extend(args);
+    command
+}
+
+/// 起動時のコマンド（`launch_command`）と、今の設定から作るコマンドを比べる。
+/// このアプリが起動したプロセスだけを見る（外部で動いているサーバーは、このアプリからは再起動できない）。
 pub fn launch_args_outdated(
     main_launched: Option<&[String]>,
     router_launched: Option<&[String]>,
     router_external: bool,
     cfg: &ServerLaunchConfig,
 ) -> bool {
-    let Some(main) = main_launched else {
-        return false;
-    };
-    if main != build_main_server_args(cfg).as_slice() {
-        return true;
+    if let Some(main) = main_launched {
+        if main != launch_command(cfg, build_main_server_args(cfg)).as_slice() {
+            return true;
+        }
     }
     match router_launched {
-        Some(router) => !cfg.launch_router || router != build_router_server_args(cfg).as_slice(),
-        // ルーターをオンにしたが、まだ起動していない
-        None => cfg.launch_router && !router_external,
+        Some(router) => {
+            !cfg.launch_router
+                || router != launch_command(cfg, build_router_server_args(cfg)).as_slice()
+        }
+        // ルーターをオンにしたが、まだ起動していない（主力もこのアプリが起動していなければ判定しない）
+        None => main_launched.is_some() && cfg.launch_router && !router_external,
     }
 }
 
@@ -1244,7 +1255,7 @@ impl ServerManager {
                         *guard = Some(child);
                     }
                     mgr.router_pid = pid;
-                    mgr.router_launch_args = Some(r_args);
+                    mgr.router_launch_args = Some(launch_command(cfg, r_args));
                     mgr.router_url = Some(rurl.clone());
                     spawned_router_url = Some(rurl.clone());
                     let mode_label = if cfg.router_cpu_only {
@@ -1327,7 +1338,7 @@ impl ServerManager {
                     *guard = Some(child);
                 }
                 mgr.main_pid = pid;
-                mgr.main_launch_args = Some(m_args);
+                mgr.main_launch_args = Some(launch_command(cfg, m_args));
                 mgr.main_url = Some(main_url.clone());
                 spawned_main_url = Some(main_url.clone());
                 let mut logs = mgr.logs.lock().await;
@@ -1751,7 +1762,7 @@ mod tests {
             ctx_size: 32768,
             ..Default::default()
         };
-        let launched = build_main_server_args(&cfg);
+        let launched = launch_command(&cfg, build_main_server_args(&cfg));
 
         // 起動時と同じ設定なら再起動は不要。主力を起動していなければ判定しない
         assert!(!launch_args_outdated(Some(&launched), None, false, &cfg));
@@ -1776,9 +1787,20 @@ mod tests {
         assert!(!launch_args_outdated(Some(&launched), None, true, &with_router));
 
         // 起動中のルーターをオフにしたら再起動が必要
-        let router_args = build_router_server_args(&with_router);
+        let router_args = launch_command(&with_router, build_router_server_args(&with_router));
         assert!(!launch_args_outdated(Some(&launched), Some(&router_args), false, &with_router));
         assert!(launch_args_outdated(Some(&launched), Some(&router_args), false, &cfg));
+
+        // 実行ファイルを差し替えたら、引数が同じでも再起動が必要
+        let mut other_binary = cfg.clone();
+        other_binary.binary_path = "C:/llama-new/llama-server.exe".to_string();
+        assert!(launch_args_outdated(Some(&launched), None, false, &other_binary));
+
+        // 主力は外部で動いていて、ルーターだけこのアプリが起動した場合もルーターの変更を検出する
+        assert!(!launch_args_outdated(None, Some(&router_args), false, &with_router));
+        let mut moved_router = with_router.clone();
+        moved_router.router_port = 1241;
+        assert!(launch_args_outdated(None, Some(&router_args), false, &moved_router));
     }
 
     #[test]

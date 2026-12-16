@@ -421,7 +421,8 @@ export function InputBar({ centered = false }: InputBarProps) {
       ),
       run: async () => {
         const next = !routerCfg.enabled;
-        await setRouterConfig({ ...routerCfg, enabled: next });
+        // 保存に失敗したら（エラーは別に表示される）、成功の文は出さない
+        if (!(await setRouterConfig({ ...routerCfg, enabled: next }))) return;
         setSlashFeedback(
           next
             ? tr(lang, "Auto-Router を ON にしました", "Auto-Router enabled")
@@ -452,7 +453,7 @@ export function InputBar({ centered = false }: InputBarProps) {
           "Apply system prompt preset",
         ),
         run: async () => {
-          await setSystemPrompt(p.content);
+          if (!(await setSystemPrompt(p.content))) return;
           setSlashFeedback(
             tr(
               lang,

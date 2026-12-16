@@ -151,6 +151,7 @@ impl AppState {
                 }
             };
             crate::i18n::set_ui_language(&config.ui.language);
+            crate::config::set_offline_lock_mirror(config.offline_mode);
 
             let mut sessions = HashMap::new();
             for s in loaded_sessions {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{PermissionLevel, RagConfig, ToolCallRecord};
+use crate::config::{PermissionLevel, RagConfig, SessionSummary, ToolCallRecord};
 use uuid::Uuid;
 use std::fs;
 
@@ -289,7 +289,17 @@ fn fork_session_clones_history_up_to_target_message_with_fresh_uuids() {
         vec![],
     );
 
+    // 古い会話から分けても、新しい会話は作成時刻で「今」として並ぶ
+    for node in &mut state.sessions.get_mut(&sid).unwrap().nodes {
+        node.created_at = "2020-01-01T00:00:00+00:00".to_string();
+    }
     let forked = state.fork_session_from_message(&sid, &a1_id).unwrap();
+    let summary = SessionSummary::from(&forked);
+    assert!(!summary.updated_at.starts_with("2020-"), "{}", summary.updated_at);
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(&summary.updated_at).unwrap(),
+        chrono::DateTime::parse_from_rfc3339(&forked.created_at).unwrap()
+    );
     assert_ne!(forked.id, sid);
     assert!(forked.title.contains("(Fork)"));
     assert_eq!(forked.messages.len(), 2);
@@ -915,4 +925,27 @@ fn session_summary_updated_at_tracks_latest_message() {
     }
     // 読めない時刻は無視し、一番新しいメッセージの時刻を元の表記のまま返す
     assert_eq!(summary(&state).updated_at, "2026-12-01T09:30:00+09:00");
+}
+
+#[test]
+fn import_replaces_future_or_unreadable_timestamps_and_caps_reasoning() {
+    let mut state = AppState::with_in_memory_db();
+    let sid = state.current_session_id.clone();
+    state.begin_user_turn(&sid, "質問".to_string(), vec![]).unwrap();
+    let mut exported = state.get_session(&sid).unwrap();
+    exported.created_at = "9999-12-31T23:59:59Z".to_string();
+    exported.nodes[0].created_at = "not a date".to_string();
+    exported.nodes[0].reasoning = Some("x".repeat(600 * 1024));
+
+    let before = chrono::Utc::now();
+    let imported = state.import_session(exported);
+    let limit = before + chrono::Duration::minutes(2);
+    for raw in [&imported.created_at, &imported.messages[0].created_at] {
+        let parsed = chrono::DateTime::parse_from_rfc3339(raw).unwrap();
+        assert!(parsed <= limit, "{raw}");
+    }
+    // 一覧の並びに使う時刻も未来にならない
+    let summary = SessionSummary::from(&imported);
+    assert!(chrono::DateTime::parse_from_rfc3339(&summary.updated_at).unwrap() <= limit);
+    assert_eq!(imported.messages[0].reasoning.as_ref().unwrap().len(), 512 * 1024);
 }
