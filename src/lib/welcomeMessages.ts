@@ -77,21 +77,13 @@ export function getWelcomePromptPool(hour?: number): WelcomePromptEntry[] {
   return [...WELCOME_PROMPTS, timeAwarePrompt(h)];
 }
 
-const sessionPromptCache = new Map<string, number>();
+// 会話ごとに選んだ見出しを覚えておき、再描画で文が変わらないようにする
+const pickedBySession = new Map<string, number>();
 let lastPickedIndex: number | null = null;
 
-function hashSessionId(sessionId: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < sessionId.length; i += 1) {
-    hash ^= sessionId.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
 /**
- * Picks a stable welcome heading for a given empty chat session, rotating cleanly
- * on every new chat and every app launch without flickering during re-renders.
+ * 空のチャットのようこそ見出しを選ぶ。新しい会話ごとにランダムに選び、
+ * 直前の会話と同じ文にはしない。同じ会話の中では同じ文を返す。
  */
 export function pickWelcomeMessage(
   sessionId: string,
@@ -101,28 +93,14 @@ export function pickWelcomeMessage(
   const pool = getWelcomePromptPool(options?.hour);
   const key = sessionId.trim() || "__default__";
 
-  let idx = sessionPromptCache.get(key);
-  if (idx === undefined || idx < 0 || idx >= pool.length) {
-    const useRandom =
-      options?.randomFn !== undefined || typeof window !== "undefined";
-    if (useRandom) {
-      const rand = options?.randomFn ?? Math.random;
-      let candidate = Math.floor(Math.max(0, Math.min(0.999999, rand())) * pool.length);
-      if (lastPickedIndex !== null && pool.length > 1 && candidate === lastPickedIndex) {
-        candidate = (candidate + 1) % pool.length;
-      }
-      idx = candidate;
-    } else {
-      idx = hashSessionId(key) % pool.length;
-    }
-
-    if (sessionPromptCache.size >= 128) {
-      const oldestKey = sessionPromptCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        sessionPromptCache.delete(oldestKey);
-      }
-    }
-    sessionPromptCache.set(key, idx);
+  let idx = pickedBySession.get(key);
+  if (idx === undefined || idx >= pool.length) {
+    const rand = options?.randomFn ?? Math.random;
+    idx = Math.floor(Math.min(0.999999, Math.max(0, rand())) * pool.length);
+    if (idx === lastPickedIndex && pool.length > 1) idx = (idx + 1) % pool.length;
+    // 長時間使っても溜まり続けないよう、ある程度で忘れる（表示中の会話は選び直されるだけ）
+    if (pickedBySession.size >= 128) pickedBySession.clear();
+    pickedBySession.set(key, idx);
     lastPickedIndex = idx;
   }
 
@@ -131,6 +109,6 @@ export function pickWelcomeMessage(
 }
 
 export function resetWelcomeMessageCacheForTests(): void {
-  sessionPromptCache.clear();
+  pickedBySession.clear();
   lastPickedIndex = null;
 }

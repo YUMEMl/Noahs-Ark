@@ -3,7 +3,6 @@ import { useId, useState, type ReactNode } from "react";
 import type {
   AccentMode,
   ModelParams,
-  PermissionLevel,
   ServerLaunchConfig,
   ThemeMode,
   VramProtectionLevel,
@@ -62,43 +61,6 @@ export const ACCENT_OPTIONS: {
   { id: "monochrome", label: "モノクロ", labelEn: "Monochrome", color: "#d4d4d8" },
   { id: "emerald", label: "エメラルド", labelEn: "Emerald", color: "#10b981" },
   { id: "amber", label: "アンバー", labelEn: "Amber", color: "#f59e0b" },
-];
-
-export const PERMISSION_ROWS: {
-  level: PermissionLevel;
-  title: string;
-  titleEn: string;
-  desc: string;
-  descEn: string;
-}[] = [
-  {
-    level: "off",
-    title: "オフ",
-    titleEn: "Off",
-    desc: "コマンドを実行しません",
-    descEn: "Never execute shell commands",
-  },
-  {
-    level: "ask",
-    title: "毎回確認",
-    titleEn: "Ask Every Time",
-    desc: "実行前に承認を求めます",
-    descEn: "Require explicit approval before every execution",
-  },
-  {
-    level: "auto_review",
-    title: "自動レビュー",
-    titleEn: "Auto-Review",
-    desc: "読み取り専用のコマンドは自動で実行し、それ以外は実行前に確認します",
-    descEn: "Runs read-only commands automatically and asks before anything else",
-  },
-  {
-    level: "allow_all",
-    title: "すべて許可",
-    titleEn: "Allow All",
-    desc: "エージェントにすべてのコマンド実行を許可します",
-    descEn: "Allow agent to execute all commands without prompting",
-  },
 ];
 
 export const VRAM_PRESETS: {
@@ -221,7 +183,7 @@ export function parseOptFloat(raw: string): number | null {
 }
 
 export interface SettingsTabProps {
-  onSavedPulse: (label?: string) => void;
+  onSavedPulse: () => void;
 }
 
 export function GroupSheet({

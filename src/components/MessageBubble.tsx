@@ -1021,7 +1021,7 @@ function MessageBubbleInner({
           <button
             type="button"
             onClick={() => setToolsOpen((v) => !v)}
-            className="assistant-activity-toggle -ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition-colors duration-100"
+            className="assistant-activity-toggle inline-flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition-colors duration-100"
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={toolsOpen}
           >
@@ -1153,7 +1153,7 @@ function MessageBubbleInner({
           <button
             type="button"
             onClick={() => setThinkOpen((v) => !v)}
-            className="assistant-activity-toggle -ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium transition-colors duration-100"
+            className="assistant-activity-toggle inline-flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium transition-colors duration-100"
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={thinkOpen}
           >

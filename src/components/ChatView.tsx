@@ -295,10 +295,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
     return (
       <div className="chat-empty-state flex flex-1 flex-col items-center justify-center pb-20">
         <div className="mb-8 flex w-full max-w-[768px] flex-col items-center px-4 text-center">
-          <h1
-            className="select-none text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
-            style={{ color: "var(--text-primary)" }}
-          >
+          <h1 style={{ color: "var(--text-primary)" }}>
             {pickWelcomeMessage(currentSession.id, lang)}
           </h1>
         </div>

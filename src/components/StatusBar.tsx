@@ -1,4 +1,3 @@
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   Ban,
   Cpu,
@@ -64,7 +63,6 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
 
   const refreshModels = useChatStore((s) => s.refreshModels);
-  const setWorkspaceDir = useChatStore((s) => s.setWorkspaceDir);
   const openRightDrawerTab = useChatStore((s) => s.openRightDrawerTab);
   const compactSession = useChatStore((s) => s.compactSession);
   const compacting = useChatStore((s) => s.compacting);
@@ -109,16 +107,7 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
       params.grammar?.trim(),
   );
 
-  const handlePickWorkspace = async () => {
-    try {
-      const selected = await openDialog({ directory: true, multiple: false });
-      if (typeof selected === "string" && selected) {
-        await setWorkspaceDir(selected);
-      }
-    } catch {
-      // ダイアログキャンセル時は無視
-    }
-  };
+  const handlePickWorkspace = useChatStore((s) => s.chooseWorkspaceDir);
 
   const itemCls =
     "flex h-full items-center gap-1.5 px-2.5 text-[11.5px] transition hover:bg-black/5 dark:hover:bg-white/[0.06]";

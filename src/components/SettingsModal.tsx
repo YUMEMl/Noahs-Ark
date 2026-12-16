@@ -2,7 +2,6 @@ import { APP_VERSION, resolveLanguage } from "../lib/i18n";
 import {
   SETTINGS_NAV_ENTRIES,
   SETTINGS_NAV_GROUPS as NAV_GROUPS,
-  type SettingsNavEntry,
   type SettingsTab,
 } from "../lib/settingsNav";
 import { useChatStore } from "../store/chatStore";
@@ -16,12 +15,11 @@ import { ParamsTab } from "./settings/ParamsTab";
 import { RuntimeTab } from "./settings/RuntimeTab";
 import { SessionsTab } from "./settings/SessionsTab";
 
-export { SETTINGS_NAV_ENTRIES, type SettingsNavEntry, type SettingsTab };
 
 interface SettingsModalProps {
   tab: SettingsTab;
   onNavigate: (tab: SettingsTab) => void;
-  onSavedPulse: (label?: string) => void;
+  onSavedPulse: () => void;
 }
 
 /**

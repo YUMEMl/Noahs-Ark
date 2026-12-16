@@ -52,9 +52,6 @@
   --text-primary: #ececec;
   --text-secondary: #b4b4b4;
   --text-muted: #8a8a8a;
-  --hero-accent-1: #e4e4e7;
-  --hero-accent-2: #a1a1aa;
-  --hero-accent-3: #f4f4f5;
 
   /* 主ボタンの色（白黒の高コントラスト） */
   --accent: #ffffff;
@@ -105,9 +102,6 @@ html.midnight {
   --text-primary: #f1f3f6;
   --text-secondary: #9ca3af;
   --text-muted: #6f7785;
-  --hero-accent-1: #a5b4fc;
-  --hero-accent-2: #c4b5fd;
-  --hero-accent-3: #99f6e4;
   --nav-active-bg: rgba(255, 255, 255, 0.08);
   --nav-active-text: #ffffff;
   --slider-track: rgba(255, 255, 255, 0.14);
@@ -154,9 +148,6 @@ html.light {
   --warning: #b45309;
   --warning-soft: rgba(180, 83, 9, 0.09);
   --warning-border: rgba(180, 83, 9, 0.25);
-  --hero-accent-1: #18181b;
-  --hero-accent-2: #52525b;
-  --hero-accent-3: #27272a;
   --accent: #0d0d0d;
   --accent-hover: #262626;
   --accent-fg: #ffffff;
@@ -549,25 +540,6 @@ html.light .ui-composer-shell:focus-within {
     0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
-.ui-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-}
-
-.ui-input {
-  background-color: var(--bg-input);
-  border: 1px solid var(--border-strong);
-  color: var(--text-primary);
-  border-radius: var(--radius-md);
-  outline: none;
-  transition: border-color var(--dur-fast) var(--ease-snappy);
-}
-
-.ui-input:focus {
-  border-color: var(--accent-border);
-}
-
 /* Native select dropdowns (fallback only) */
 select {
   color-scheme: inherit;
@@ -937,20 +909,9 @@ html.is-panel-resizing .panel-resize-handle::after {
   color: var(--text-primary);
 }
 
-.assistant-activity-toggle:focus-visible,
-.activity-revert:focus-visible {
+.assistant-activity-toggle:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
-}
-
-.assistant-activity-card > .mb-2,
-.assistant-activity-card > .mb-3 {
-  margin: 0;
-}
-
-.assistant-activity-card .assistant-activity-toggle.-ml-2 {
-  margin-left: 0;
-  width: 100%;
 }
 
 /* 考えただけの回答：枠なしで 1 行 */
@@ -1133,13 +1094,6 @@ button.activity-file-diff-action:focus-visible {
   color: var(--activity-diff-hunk-fg);
 }
 
-.assistant-thinking-content {
-  border-color: var(--border-strong) !important;
-}
-
-.assistant-task-steps {
-  border-color: var(--border-subtle) !important;
-}
 
 /* 計測値は枠なしの小さな補足。回答にマウスを乗せたとき（またはフォーカス時）だけ見せる */
 .assistant-message-metrics {
@@ -1223,29 +1177,6 @@ button.activity-file-diff-action:focus-visible {
 
 .inspector-content > section > header h2 {
   letter-spacing: -0.01em;
-}
-
-.inspector-change-card {
-  transition:
-    border-color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease;
-}
-
-.inspector-change-card:hover {
-  border-color: var(--border-strong) !important;
-}
-
-.inspector-change-card button:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
-}
-
-.inspector-empty-state {
-  background-image: linear-gradient(
-    145deg,
-    var(--bg-surface),
-    color-mix(in srgb, var(--bg-surface) 80%, var(--bg-muted))
-  );
 }
 
 .inspector-change-diff {
@@ -1848,8 +1779,14 @@ input[type="range"].insp-range {
   border-bottom-right-radius: var(--radius-lg);
 }
 
+.model-hub-download {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
 .model-hub-download:hover {
-  background: var(--accent-border) !important;
+  background: var(--accent-border);
 }
 
 .runtime-gpu-summary {
@@ -1949,12 +1886,19 @@ input[type="range"].insp-range {
   color: var(--text-primary);
 }
 
+/* 背景・枠の色は CSS だけで持つ（インライン指定だと :hover が効かず !important が必要になる） */
 .ui-select-trigger {
   box-shadow: none;
+  background-color: var(--bg-input);
+  border-color: var(--border-strong);
+}
+
+.ui-select-trigger[aria-expanded="true"] {
+  border-color: var(--accent-border);
 }
 
 .ui-select-trigger:hover:not(:disabled) {
-  background-color: var(--bg-surface-hover) !important;
+  background-color: var(--bg-surface-hover);
 }
 
 .user-message-bubble {

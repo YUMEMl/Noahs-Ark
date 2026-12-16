@@ -68,7 +68,7 @@ import { resolveLanguage, tr } from "./lib/i18n";
 import { matchesCtrlShortcut } from "./lib/shortcuts";
 import { tauriApi } from "./lib/tauri";
 import { useChatStore } from "./store/chatStore";
-import { DEFAULT_SHORTCUTS } from "./types/llm";
+import { DEFAULT_SHORTCUTS, type LanguageMode } from "./types/llm";
 
 const SIDEBAR_WIDTH_KEY = "noahs-ark.sidebar-width";
 const INSPECTOR_WIDTH_KEY = "noahs-ark.inspector-width";
@@ -185,6 +185,49 @@ function ResizeHandle({
       }}
       onDoubleClick={onReset}
     />
+  );
+}
+
+/** タイトルバー右端の最小化・最大化・閉じる（通常・設定・初回の 3 つのヘッダーで共通） */
+function WindowControls({
+  lang,
+  buttonClassName,
+  onAction,
+}: {
+  lang: LanguageMode;
+  buttonClassName: string;
+  onAction: (action: "min" | "max" | "close") => void;
+}) {
+  return (
+    <>
+              <button
+                type="button"
+                onClick={() => onAction("min")}
+                className={buttonClassName}
+                title={tr(lang, "最小化", "Minimize")}
+                aria-label={tr(lang, "最小化", "Minimize")}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onAction("max")}
+                className={buttonClassName}
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
+              >
+                <Square className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onAction("close")}
+                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
+                title={tr(lang, "閉じる", "Close")}
+                aria-label={tr(lang, "閉じる", "Close")}
+              >
+                <X className="h-4 w-4" />
+              </button>
+    </>
   );
 }
 
@@ -655,33 +698,11 @@ export default function App() {
               </span>
             </div>
             <div className="flex h-full shrink-0 items-center">
-              <button
-                type="button"
-                onClick={() => handleWindowAction("min")}
-                className={winCtrlCls}
-                title={tr(lang, "最小化", "Minimize")}
-                aria-label={tr(lang, "最小化", "Minimize")}
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction("max")}
-                className={winCtrlCls}
-                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
-                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
-              >
-                <Square className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction("close")}
-                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
-                title={tr(lang, "閉じる", "Close")}
-                aria-label={tr(lang, "閉じる", "Close")}
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <WindowControls
+                lang={lang}
+                buttonClassName={winCtrlCls}
+                onAction={handleWindowAction}
+              />
             </div>
           </>
         ) : settingsOpen ? (
@@ -733,33 +754,11 @@ export default function App() {
             </div>
 
             <div className="flex h-full shrink-0 items-center">
-              <button
-                type="button"
-                onClick={() => handleWindowAction("min")}
-                className={winCtrlCls}
-                title={tr(lang, "最小化", "Minimize")}
-                aria-label={tr(lang, "最小化", "Minimize")}
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction("max")}
-                className={winCtrlCls}
-                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
-                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
-              >
-                <Square className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction("close")}
-                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
-                title={tr(lang, "閉じる", "Close")}
-                aria-label={tr(lang, "閉じる", "Close")}
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <WindowControls
+                lang={lang}
+                buttonClassName={winCtrlCls}
+                onAction={handleWindowAction}
+              />
             </div>
           </>
         ) : (
@@ -991,33 +990,11 @@ export default function App() {
                 style={{ backgroundColor: "var(--border-subtle)" }}
               />
 
-              <button
-                type="button"
-                onClick={() => handleWindowAction("min")}
-                className={winCtrlCls}
-                title={tr(lang, "最小化", "Minimize")}
-                aria-label={tr(lang, "最小化", "Minimize")}
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction("max")}
-                className={winCtrlCls}
-                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
-                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
-              >
-                <Square className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWindowAction("close")}
-                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
-                title={tr(lang, "閉じる", "Close")}
-                aria-label={tr(lang, "閉じる", "Close")}
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <WindowControls
+                lang={lang}
+                buttonClassName={winCtrlCls}
+                onAction={handleWindowAction}
+              />
             </div>
           </>
         )}

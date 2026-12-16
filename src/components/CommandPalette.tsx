@@ -1,4 +1,3 @@
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   BookOpen,
   Columns2,
@@ -58,7 +57,7 @@ export function CommandPalette({
   const updateRagConfig = useChatStore((s) => s.updateRagConfig);
   const setRouterConfig = useChatStore((s) => s.setRouterConfig);
   const setCompareMode = useChatStore((s) => s.setCompareMode);
-  const setWorkspaceDir = useChatStore((s) => s.setWorkspaceDir);
+  const chooseWorkspaceDir = useChatStore((s) => s.chooseWorkspaceDir);
   const openRightDrawerTab = useChatStore((s) => s.openRightDrawerTab);
   const autoDiscoverAndConnect = useChatStore((s) => s.autoDiscoverAndConnect);
   const compactSession = useChatStore((s) => s.compactSession);
@@ -181,13 +180,7 @@ export function CommandPalette({
         ? tr(lang, "変更", "Change")
         : tr(lang, "未設定", "Not set"),
       icon: <FolderOpen className="h-4 w-4 text-zinc-400" />,
-      run: () => {
-        void openDialog({ directory: true, multiple: false })
-          .then((dir) => {
-            if (typeof dir === "string" && dir) void setWorkspaceDir(dir);
-          })
-          .catch(() => {});
-      },
+      run: () => void chooseWorkspaceDir(),
     },
     {
       id: "act-rag",

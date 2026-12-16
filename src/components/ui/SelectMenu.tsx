@@ -125,8 +125,6 @@ export function SelectMenu({
         title={title}
         className={`ui-select-trigger flex w-full items-center justify-between gap-2 rounded-lg border text-left transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45 ${heightCls}`}
         style={{
-          backgroundColor: "var(--bg-input)",
-          borderColor: open ? "var(--accent-border)" : "var(--border-strong)",
           color: selectedOption ? "var(--text-primary)" : "var(--text-muted)",
         }}
       >

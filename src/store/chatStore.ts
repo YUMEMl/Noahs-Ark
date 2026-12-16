@@ -1,3 +1,4 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
@@ -40,6 +41,7 @@ import type {
   UiPreferences,
   VramProtectionLevel,
 } from "../types/llm";
+import { DEFAULT_AUTO_ROUTER_CONFIG } from "../types/llm";
 
 export type ConnectionStatus = "idle" | "connected" | "error";
 export type RightDrawerTab = "params" | "rag" | "memory" | "server" | "changes";
@@ -177,6 +179,8 @@ interface ChatStore {
   ) => Promise<boolean>;
   setVramProtection: (level: VramProtectionLevel) => Promise<boolean>;
   setWorkspaceDir: (dir: string) => Promise<boolean>;
+  /** フォルダ選択ダイアログを開き、選ばれたら作業フォルダにする（キャンセル時は false） */
+  chooseWorkspaceDir: () => Promise<boolean>;
   setAgentMode: (enabled: boolean) => Promise<boolean>;
   setWebSearchEnabled: (enabled: boolean) => Promise<boolean>;
   setOfflineMode: (enabled: boolean) => Promise<boolean>;
@@ -1036,6 +1040,18 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }
   },
 
+  chooseWorkspaceDir: async () => {
+    let selected: string | string[] | null = null;
+    try {
+      selected = await openDialog({ directory: true, multiple: false });
+    } catch {
+      // Tauri 以外（テストなど）ではダイアログを開けない
+      return false;
+    }
+    if (typeof selected !== "string" || !selected) return false;
+    return get().setWorkspaceDir(selected);
+  },
+
   setWorkspaceDir: async (dir: string) => {
     try {
       const config = await tauriApi.setWorkspaceDir(dir);
@@ -1290,15 +1306,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       await get().setModel(mergedPreset.modelAlias.trim());
     }
     if (preset.launchRouter) {
-      const currentRouter = get().config?.router;
+      // 細かな値は今の設定を引き継ぎ、未設定なら既定値を使う（既定値は types/llm.ts の 1 か所だけ）
+      const currentRouter = get().config?.router ?? DEFAULT_AUTO_ROUTER_CONFIG;
       await get().setRouterConfig({
+        ...currentRouter,
         enabled: true,
         apiUrl: `http://${preset.host || "127.0.0.1"}:${preset.routerPort ?? 1236}`,
-        model: preset.routerAlias || "noahs-ark-router-126m",
-        timeoutMs: currentRouter?.timeoutMs ?? 1500,
-        codeDryMultiplier: currentRouter?.codeDryMultiplier ?? 0.8,
-        autoEnableRag: currentRouter?.autoEnableRag ?? true,
-        autoEnableAgent: currentRouter?.autoEnableAgent ?? true,
+        model: preset.routerAlias || DEFAULT_AUTO_ROUTER_CONFIG.model,
       });
     }
     try {

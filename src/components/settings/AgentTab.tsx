@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
+import { getPermissionOptions } from "../../lib/permissions";
 import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
 import {
@@ -16,7 +17,6 @@ import {
   HAIRLINE_STYLE as hairline,
   INPUT_CLS as inputCls,
   INPUT_STYLE as inputStyle,
-  PERMISSION_ROWS,
   SECONDARY_BTN_CLS as secondaryBtnCls,
   type SettingsTabProps,
 } from "./shared";
@@ -270,7 +270,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
         role="radiogroup"
         aria-label={tr(lang, "コマンド実行権限", "Command permissions")}
       >
-      {PERMISSION_ROWS.map((row) => {
+      {getPermissionOptions(lang).map((row) => {
         const selected =
           (config.permissionLevel ?? "off") === row.level;
         return (
@@ -288,7 +288,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             onBlur={() => {
               if (row.level === "allow_all") setConfirmAllowAll(false);
             }}
-            title={lang === "en" ? row.titleEn : row.title}
+            title={row.title}
             description={
               row.level === "allow_all" && confirmAllowAll ? (
                 <span className="font-medium" style={{ color: "var(--status-error)" }}>
@@ -300,7 +300,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
                 </span>
               ) : (
                 <span style={{ color: "var(--text-secondary)" }}>
-                  {lang === "en" ? row.descEn : row.desc}
+                  {row.detail}
                 </span>
               )
             }

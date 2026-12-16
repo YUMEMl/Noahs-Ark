@@ -20,10 +20,8 @@ import { QuickAskModal } from "../src/components/QuickAskModal";
 import { RightDrawer } from "../src/components/RightDrawer";
 import { SettingsModal } from "../src/components/SettingsModal";
 import { Sidebar } from "../src/components/Sidebar";
-import {
-  localizeTaskProgressLabel,
-  TaskProgressCard,
-} from "../src/components/TaskProgressCard";
+import { TaskProgressCard } from "../src/components/TaskProgressCard";
+import { localizeTaskProgressLabel } from "../src/lib/presetLocalization";
 import { ToggleSwitch } from "../src/components/ToggleSwitch";
 import { SelectMenu } from "../src/components/ui/SelectMenu";
 import { APP_VERSION } from "../src/lib/i18n";

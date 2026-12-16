@@ -1,7 +1,6 @@
 import type { AttachedFile, ImageAttachment, LanguageMode } from "../types/llm";
 
 export const MAX_ATTACHMENTS_PER_MESSAGE = 15;
-export const MAX_IMAGES_PER_MESSAGE = 15;
 export const MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 export const MAX_TOTAL_ATTACHMENTS_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB (巨大画像は canvas で自動圧縮して安全送信)

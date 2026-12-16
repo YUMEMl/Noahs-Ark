@@ -1,4 +1,3 @@
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
   BookOpen,
@@ -122,16 +121,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     ? workspaceDir.split(/[/\\]/).filter(Boolean).pop() ?? workspaceDir
     : "";
 
-  const handlePickWorkspace = async () => {
-    try {
-      const selected = await openDialog({ directory: true, multiple: false });
-      if (typeof selected === "string" && selected) {
-        await setWorkspaceDir(selected);
-      }
-    } catch {
-      // ダイアログキャンセル・非 Tauri 環境は無視
-    }
-  };
+  const handlePickWorkspace = useChatStore((s) => s.chooseWorkspaceDir);
 
   const handleIndexWorkspaceRag = async () => {
     if (!workspaceDir || indexingWs) return;

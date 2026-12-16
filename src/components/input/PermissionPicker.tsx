@@ -1,52 +1,8 @@
 import { Ban, Check, Hand, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { tr } from "../../lib/i18n";
+import { getPermissionOptions } from "../../lib/permissions";
 import type { LanguageMode, PermissionLevel } from "../../types/llm";
-
-export function getPermissionOptions(lang: LanguageMode): {
-  level: PermissionLevel;
-  title: string;
-  desc: string;
-}[] {
-  return [
-    {
-      level: "off",
-      title: tr(lang, "オフ", "Off"),
-      desc: tr(
-        lang,
-        "シェルコマンドを許可しない",
-        "Disallow shell commands",
-      ),
-    },
-    {
-      level: "ask",
-      title: tr(lang, "毎回確認", "Ask every time"),
-      desc: tr(
-        lang,
-        "コマンドを実行するたびに確認",
-        "Confirm before executing every command",
-      ),
-    },
-    {
-      level: "auto_review",
-      title: tr(lang, "自動レビュー", "Auto-Review"),
-      desc: tr(
-        lang,
-        "読み取りは自動、変更は確認",
-        "Auto-run safe reads, ask before changes",
-      ),
-    },
-    {
-      level: "allow_all",
-      title: tr(lang, "すべて許可", "Allow all"),
-      desc: tr(
-        lang,
-        "エージェントにすべてのコマンドの実行を許可",
-        "Allow agent to run all commands without prompting",
-      ),
-    },
-  ];
-}
 
 function PermissionIcon({
   level,

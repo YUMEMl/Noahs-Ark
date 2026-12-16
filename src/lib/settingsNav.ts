@@ -24,7 +24,6 @@ export type SettingsTab =
 export interface SettingsNavEntry {
   id: SettingsTab;
   group: "アプリ" | "アシスタント" | "モデル";
-  groupEn: "App" | "Assistant" | "Models";
   label: string;
   labelEn: string;
   icon: typeof Settings;
@@ -35,7 +34,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "general",
     group: "アプリ",
-    groupEn: "App",
     label: "一般",
     labelEn: "General",
     icon: Settings,
@@ -43,7 +41,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "keybindings",
     group: "アプリ",
-    groupEn: "App",
     label: "ショートカット",
     labelEn: "Shortcuts",
     icon: Keyboard,
@@ -51,7 +48,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "sessions",
     group: "アプリ",
-    groupEn: "App",
     label: "チャットとデータ",
     labelEn: "Chats & data",
     icon: Archive,
@@ -59,7 +55,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "params",
     group: "アシスタント",
-    groupEn: "Assistant",
     label: "応答の設定",
     labelEn: "Responses",
     icon: Sliders,
@@ -67,7 +62,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "agent",
     group: "アシスタント",
-    groupEn: "Assistant",
     label: "エージェント",
     labelEn: "Agent",
     icon: Bot,
@@ -75,7 +69,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "memory",
     group: "アシスタント",
-    groupEn: "Assistant",
     label: "メモリ",
     labelEn: "Memory",
     icon: Brain,
@@ -83,7 +76,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "runtime",
     group: "モデル",
-    groupEn: "Models",
     label: "モデル",
     labelEn: "Models",
     icon: Boxes,
@@ -91,7 +83,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "server",
     group: "モデル",
-    groupEn: "Models",
     label: "ローカルサーバー",
     labelEn: "Local server",
     icon: Server,
@@ -99,7 +90,6 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "connection",
     group: "モデル",
-    groupEn: "Models",
     label: "接続・API",
     labelEn: "Connection & API",
     icon: Plug,
@@ -108,7 +98,7 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
 
 export const SETTINGS_NAV_GROUPS: {
   ja: SettingsNavEntry["group"];
-  en: SettingsNavEntry["groupEn"];
+  en: "App" | "Assistant" | "Models";
 }[] = [
   { ja: "アプリ", en: "App" },
   { ja: "アシスタント", en: "Assistant" },

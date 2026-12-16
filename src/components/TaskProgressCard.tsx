@@ -13,7 +13,6 @@ import { localizeTaskProgressLabel } from "../lib/presetLocalization";
 import { useChatStore } from "../store/chatStore";
 import type { PlanStepStatus, TaskProgress } from "../types/llm";
 
-export { localizeTaskProgressLabel };
 
 interface TaskProgressCardProps {
   progress: TaskProgress;
@@ -139,7 +138,7 @@ export function TaskProgressCard({
           <div className="accordion-inner">
             <ul
               className="assistant-task-steps ml-1.5 mt-1.5 space-y-1 border-l pl-3.5 py-1"
-              style={{ borderColor: "var(--border-strong)" }}
+              style={{ borderColor: "var(--border-subtle)" }}
             >
               {progress.steps.map((step, idx) => (
                 <li

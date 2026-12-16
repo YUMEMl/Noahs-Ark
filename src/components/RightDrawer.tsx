@@ -96,13 +96,6 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
   const [ragErr, setRagErr] = useState<string | null>(null);
 
   // Server state
-  const [binPath, setBinPath] = useState("");
-  const [modelPath, setModelPath] = useState("");
-  const [port, setPort] = useState(1235);
-  const [ctxSize, setCtxSize] = useState(32768);
-  const [gpuLayers, setGpuLayers] = useState(99);
-  const [kvType, setKvType] = useState("q8_0");
-  const [flashAttn, setFlashAttn] = useState(true);
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
   const [sysPromptOpen, setSysPromptOpen] = useState(false);
@@ -119,19 +112,18 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
     void refreshGpuTelemetry();
   }, [refreshGpuTelemetry]);
 
-  useEffect(() => {
-    if (!config?.server) return;
-    setBinPath(config.server.binaryPath);
-    setModelPath(config.server.modelPath);
-    setPort(config.server.port);
-    setCtxSize(config.server.ctxSize);
-    setGpuLayers(config.server.gpuLayers);
-    setKvType(config.server.kvCacheType);
-    setFlashAttn(config.server.flashAttn);
-  }, [config?.server]);
-
   const params = currentSession?.params ?? config?.defaultParams;
   if (!config || !params) return null;
+  // サーバー設定はここでは変更しないので、state に複写せず設定の値をそのまま使う
+  const {
+    binaryPath: binPath,
+    modelPath,
+    port,
+    ctxSize,
+    gpuLayers,
+    kvCacheType: kvType,
+    flashAttn,
+  } = config.server;
 
   const hairline = { borderColor: "var(--border-subtle)" };
   const inputStyle = {

@@ -41,6 +41,45 @@ interface ModelHubPanelProps {
   onToast: ChatStoreToast;
 }
 
+/** ダウンロード・導入の進捗バー（おすすめモデル・HF 検索・ランタイムで共通） */
+function DownloadProgressBar({
+  progress,
+  statusLabel,
+}: {
+  progress: { percent: number; phase: string; downloadedBytes: number; totalBytes: number };
+  /** フェーズ名（検証中・完了など）。null のときは割合を出す */
+  statusLabel: string | null;
+}) {
+  const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
+  return (
+    <div className="space-y-1">
+      <div
+        className="h-1.5 w-full overflow-hidden rounded-full"
+        style={{ backgroundColor: "var(--slider-track)" }}
+      >
+        <div
+          className="h-full rounded-full transition-all duration-150"
+          style={{
+            width: `${Math.min(100, Math.round(progress.percent))}%`,
+            backgroundColor: progress.phase === "error" ? "var(--danger)" : "var(--accent)",
+          }}
+        />
+      </div>
+      <div
+        className="flex items-center justify-between text-[10.5px] tabular-nums"
+        style={{ color: "var(--text-muted)" }}
+      >
+        <span>{statusLabel ?? `${progress.percent.toFixed(1)}%`}</span>
+        {progress.totalBytes > 0 && (
+          <span>
+            {mb(progress.downloadedBytes)} / {mb(progress.totalBytes)} MB
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** VRAM 診断の判定名。おすすめ一覧と診断カードで同じ言い方にする */
 function fitStatusLabel(status: string, lang: "ja" | "en"): string {
   if (status === "fits_comfortably") return tr(lang, "余裕で動作", "Fits comfortably");
@@ -318,14 +357,9 @@ export function ModelHubPanel({
       {/* おすすめのモデル（区切り線のリスト。補足は 1 行の灰色の文字、バッジは「このPC向け」だけ） */}
       <div
         className="model-hub-panel rounded-2xl border"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
       >
         <div
           className="model-hub-panel-heading border-b px-4 py-3 text-xs font-medium"
-          style={{ borderColor: "var(--border-subtle)" }}
         >
           {tr(lang, "おすすめのモデル", "Recommended models")}
           <span
@@ -436,11 +470,6 @@ export function ModelHubPanel({
                         type="button"
                         onClick={() => void handleDownload(item)}
                         className="model-hub-download inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors"
-                        style={{
-                          backgroundColor: "var(--accent-soft)",
-                          borderColor: "var(--accent-border)",
-                          color: "var(--text-primary)",
-                        }}
                       >
                         <Download className="h-3 w-3" />
                         {tr(lang, "導入", "Download")}
@@ -450,41 +479,18 @@ export function ModelHubPanel({
                 </div>
 
                 {prog && prog.phase !== "cancelled" && (
-                  <div className="space-y-1">
-                    <div
-                      className="h-1.5 w-full overflow-hidden rounded-full"
-                      style={{ backgroundColor: "var(--slider-track)" }}
-                    >
-                      <div
-                        className="h-full rounded-full transition-all duration-150"
-                        style={{
-                          width: `${Math.min(100, Math.round(prog.percent))}%`,
-                          backgroundColor:
-                            prog.phase === "error" ? "var(--danger)" : "var(--accent)",
-                        }}
-                      />
-                    </div>
-                    <div
-                      className="flex items-center justify-between font-mono text-[10.5px]"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      <span>
-                        {prog.phase === "verifying"
-                          ? tr(lang, "SHA-256 検証中…", "Verifying SHA-256…")
-                          : prog.phase === "done"
-                            ? tr(lang, "完了", "Done")
-                            : prog.phase === "error"
-                              ? tr(lang, "失敗しました", "Failed")
-                              : `${prog.percent.toFixed(1)}%`}
-                      </span>
-                      {prog.totalBytes > 0 && (
-                        <span>
-                          {(prog.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
-                          {(prog.totalBytes / (1024 * 1024)).toFixed(1)} MB
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  <DownloadProgressBar
+                    progress={prog}
+                    statusLabel={
+                      prog.phase === "verifying"
+                        ? tr(lang, "SHA-256 検証中…", "Verifying SHA-256…")
+                        : prog.phase === "done"
+                          ? tr(lang, "完了", "Done")
+                          : prog.phase === "error"
+                            ? tr(lang, "失敗しました", "Failed")
+                            : null
+                    }
+                  />
                 )}
               </div>
             );
@@ -495,14 +501,9 @@ export function ModelHubPanel({
       {/* Hugging Face の GGUF 検索 */}
       <div
         className="model-hub-panel rounded-2xl border"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
       >
         <div
           className="model-hub-panel-heading flex items-center justify-between border-b px-4 py-3 text-xs font-medium"
-          style={{ borderColor: "var(--border-subtle)" }}
         >
           <span className="flex items-center gap-1.5">
             <Search className="h-3.5 w-3.5" />
@@ -743,41 +744,18 @@ export function ModelHubPanel({
                           )}
 
                           {prog && prog.phase !== "cancelled" && (
-                            <div className="space-y-1">
-                              <div
-                                className="h-1.5 w-full overflow-hidden rounded-full"
-                                style={{ backgroundColor: "var(--slider-track)" }}
-                              >
-                                <div
-                                  className="h-full rounded-full transition-all duration-150"
-                                  style={{
-                                    width: `${Math.min(100, Math.round(prog.percent))}%`,
-                                    backgroundColor:
-                                      prog.phase === "error" ? "var(--danger)" : "var(--accent)",
-                                  }}
-                                />
-                              </div>
-                              <div
-                                className="flex items-center justify-between font-mono text-[10.5px]"
-                                style={{ color: "var(--text-muted)" }}
-                              >
-                                <span>
-                                  {prog.phase === "verifying"
-                                    ? tr(lang, "SHA-256 計算中…", "Computing SHA-256…")
-                                    : prog.phase === "done"
-                                      ? tr(lang, "完了", "Done")
-                                      : prog.phase === "error"
-                                        ? tr(lang, "失敗しました", "Failed")
-                                        : `${prog.percent.toFixed(1)}%`}
-                                </span>
-                                {prog.totalBytes > 0 && (
-                                  <span>
-                                    {(prog.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
-                                    {(prog.totalBytes / (1024 * 1024)).toFixed(1)} MB
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                            <DownloadProgressBar
+                              progress={prog}
+                              statusLabel={
+                                prog.phase === "verifying"
+                                  ? tr(lang, "SHA-256 計算中…", "Computing SHA-256…")
+                                  : prog.phase === "done"
+                                    ? tr(lang, "完了", "Done")
+                                    : prog.phase === "error"
+                                      ? tr(lang, "失敗しました", "Failed")
+                                      : null
+                              }
+                            />
                           )}
                         </div>
                       );
@@ -815,14 +793,9 @@ export function ModelHubPanel({
       {/* VRAM に収まるかの事前診断（重み + KV キャッシュ） */}
       <div
         className="model-hub-panel rounded-2xl border"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
       >
         <div
           className="model-hub-panel-heading flex items-center justify-between border-b px-4 py-3 text-xs font-medium"
-          style={{ borderColor: "var(--border-subtle)" }}
         >
           <span className="flex items-center gap-1.5">
             <Cpu className="h-3.5 w-3.5" />
@@ -951,14 +924,9 @@ export function ModelHubPanel({
       {/* llama.cpp ランタイム（llama-server）の導入 */}
       <div
         className="model-hub-panel rounded-2xl border"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
       >
         <div
           className="model-hub-panel-heading flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs font-medium"
-          style={{ borderColor: "var(--border-subtle)" }}
         >
           <span className="flex items-center gap-1.5">
             <Package className="h-3.5 w-3.5" />
@@ -1099,45 +1067,22 @@ export function ModelHubPanel({
           )}
 
           {runtimeProg && runtimeProg.phase !== "cancelled" && (
-            <div className="space-y-1">
-              <div
-                className="h-1.5 w-full overflow-hidden rounded-full"
-                style={{ backgroundColor: "var(--slider-track)" }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-150"
-                  style={{
-                    width: `${Math.min(100, Math.round(runtimeProg.percent))}%`,
-                    backgroundColor:
-                      runtimeProg.phase === "error" ? "var(--danger)" : "var(--accent)",
-                  }}
-                />
-              </div>
-              <div
-                className="flex items-center justify-between font-mono text-[10.5px]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                <span>
-                  {runtimeProg.phase === "fetching"
-                    ? tr(lang, "公式リリース情報を取得中…", "Fetching official release…")
-                    : runtimeProg.phase === "verifying"
-                      ? tr(lang, "SHA-256 検証中…", "Verifying SHA-256…")
-                      : runtimeProg.phase === "extracting"
-                        ? tr(lang, "展開中…", "Extracting…")
-                        : runtimeProg.phase === "done"
-                          ? tr(lang, "導入完了", "Installed")
-                          : runtimeProg.phase === "error"
-                            ? tr(lang, "失敗しました", "Failed")
-                            : `${runtimeProg.percent.toFixed(1)}%`}
-                </span>
-                {runtimeProg.totalBytes > 0 && (
-                  <span>
-                    {(runtimeProg.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
-                    {(runtimeProg.totalBytes / (1024 * 1024)).toFixed(1)} MB
-                  </span>
-                )}
-              </div>
-            </div>
+            <DownloadProgressBar
+              progress={runtimeProg}
+              statusLabel={
+                runtimeProg.phase === "fetching"
+                  ? tr(lang, "公式リリース情報を取得中…", "Fetching official release…")
+                  : runtimeProg.phase === "verifying"
+                    ? tr(lang, "SHA-256 検証中…", "Verifying SHA-256…")
+                    : runtimeProg.phase === "extracting"
+                      ? tr(lang, "展開中…", "Extracting…")
+                      : runtimeProg.phase === "done"
+                        ? tr(lang, "導入完了", "Installed")
+                        : runtimeProg.phase === "error"
+                          ? tr(lang, "失敗しました", "Failed")
+                          : null
+              }
+            />
           )}
 
           {runtimeErr && <p className="text-[11px] text-[var(--danger)]">{runtimeErr}</p>}
