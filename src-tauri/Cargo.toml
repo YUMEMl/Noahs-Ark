@@ -30,5 +30,11 @@ png = "0.18"
 flate2 = "1"
 quick-xml = "0.42"
 
+# Windows: tune the WebView2 settings Tauri does not expose (browser shortcuts,
+# default context menu, autofill, popups, clipboard read). Same versions wry uses.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -23,6 +23,7 @@ import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { ToastBanner } from "./components/Toast";
 import { ImageLightbox } from "./components/ImageLightbox";
+import { NativeContextMenu } from "./components/NativeContextMenu";
 import { LanguageSetupScreen } from "./components/LanguageSetupScreen";
 import { SETTINGS_NAV_ENTRIES, type SettingsTab } from "./lib/settingsNav";
 
@@ -1179,6 +1180,7 @@ export default function App() {
       )}
       <ToastBanner />
       <ImageLightbox />
+      <NativeContextMenu />
     </div>
   );
 }

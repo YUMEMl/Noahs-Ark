@@ -2045,6 +2045,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tokio",
  "uuid",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

@@ -1405,7 +1405,7 @@ pub fn validate_external_browser_url(raw: &str) -> Result<String, String> {
 }
 
 #[cfg(windows)]
-fn open_url_in_os_browser(validated_url: &str) -> Result<(), String> {
+pub(crate) fn open_url_in_os_browser(validated_url: &str) -> Result<(), String> {
     use core::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
 

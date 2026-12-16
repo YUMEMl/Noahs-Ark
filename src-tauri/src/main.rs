@@ -8,6 +8,7 @@ pub mod gguf;
 pub mod hub;
 pub mod mcp;
 pub mod metrics;
+pub mod native_webview;
 pub mod rag;
 pub mod router;
 pub mod runtime_hub;
@@ -201,6 +202,7 @@ fn main() {
             spawn_global_hotkey_listener(app.handle().clone());
 
             if let Some(window) = app.get_webview_window("main") {
+                native_webview::apply(&window);
                 let win_clone = window.clone();
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
