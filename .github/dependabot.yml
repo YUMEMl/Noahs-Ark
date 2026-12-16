@@ -9,6 +9,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: cargo
     directory: /src-tauri
@@ -36,3 +37,14 @@ updates:
     groups:
       js-minor-and-patch:
         update-types: [minor, patch]
+    # 設定や書き方そのものが変わる版上げは、自動の PR では扱わない。
+    # 上げるときは別の作業として、移行手順を読んでから行う。
+    ignore:
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+      - dependency-name: vite
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
