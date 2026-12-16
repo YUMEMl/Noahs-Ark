@@ -87,7 +87,7 @@
           <div class="aw-titlebar">
             <span class="aw-tb-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg></span>
             <span class="aw-title">Noah's Ark</span>
-            <span class="aw-pill"><span class="aw-dot"></span>38ms</span>
+            <span class="aw-latency"><span class="aw-dot"></span>0ms</span>
             <span class="aw-spacer"></span>
             <span class="aw-tb-icon aw-hide-xs"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg></span>
             <span class="aw-tb-icon aw-hide-xs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg></span>
@@ -100,7 +100,7 @@
           <div class="aw-body">
             <aside class="aw-side">
               <div class="aw-new">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5H3.5a1 1 0 00-1 1v9a1 1 0 001 1h9a1 1 0 001-1V8"/><path d="M12.2 1.9a1.3 1.3 0 011.9 1.9L8.6 9.3 6 10l.7-2.6z"/></svg>
                 <span class="i18n-en">New Chat</span>
                 <span class="i18n-ja">新規チャット</span>
                 <kbd>Ctrl+N</kbd>
@@ -111,15 +111,16 @@
                 <span class="i18n-ja">チャットを検索</span>
               </div>
               <div class="aw-two">
-                <span><span class="i18n-en">Temp</span><span class="i18n-ja">一時チャット</span></span>
-                <span><span class="i18n-en">Compare</span><span class="i18n-ja">並列比較</span></span>
+                <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l12 12"/><path d="M6.7 3.6A6.6 6.6 0 018 3.5c4.5 0 6.5 4.5 6.5 4.5a10.4 10.4 0 01-1.6 2.3M4.4 4.8C2.5 6 1.5 8 1.5 8s2 4.5 6.5 4.5a6.6 6.6 0 003.2-.8"/><path d="M6.6 6.6a2 2 0 002.8 2.8"/></svg><span class="i18n-en">Temp</span><span class="i18n-ja">一時チャット</span></span>
+                <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M8 2.5v11"/></svg><span class="i18n-en">Compare</span><span class="i18n-ja">並列比較</span></span>
               </div>
               <div class="aw-side-row">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4.5v8h13v-7H7.5L6 4H2z"/></svg>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5v8h13v-7H7.5L6 4H2z"/><path d="M8 7.2v3.6M6.2 9h3.6"/></svg>
                 <span class="i18n-en">Open Workspace</span>
                 <span class="i18n-ja">ワークスペースを開く</span>
               </div>
               <div class="aw-group"><span class="i18n-en">Today</span><span class="i18n-ja">今日</span></div>
+              <div class="aw-session is-active"><span class="i18n-en">New Chat</span><span class="i18n-ja">新規チャット</span></div>
               <div class="aw-session"><span class="i18n-en">Summarize the release checklist</span><span class="i18n-ja">リリース手順の要約</span></div>
               <div class="aw-session"><span class="i18n-en">Review the ring buffer in Rust</span><span class="i18n-ja">Rust のリングバッファをレビュー</span></div>
               <div class="aw-group"><span class="i18n-en">Yesterday</span><span class="i18n-ja">昨日</span></div>
@@ -136,8 +137,8 @@
             <div class="aw-main">
               <div class="aw-welcome">
                 <h3>
-                  <span class="i18n-en">What can I help you with?</span>
-                  <span class="i18n-ja">何をお手伝いしましょうか？</span>
+                  <span class="i18n-en">Start with whatever comes to mind.</span>
+                  <span class="i18n-ja">思いついたことからそのまま書いてみてください。</span>
                 </h3>
                 <div class="aw-composer">
                   <div class="aw-placeholder">
@@ -145,28 +146,17 @@
                     <span class="i18n-ja">何でも質問してください...</span>
                   </div>
                   <div class="aw-toolbar">
-                    <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
-                    <span class="aw-picker"><b>Noah's Ark 9B v4</b><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
-                    <span class="aw-picker aw-hide-sm"><span class="i18n-en">Ask Every Time</span><span class="i18n-ja">毎回確認</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
-                    <span class="aw-spacer"></span>
-                    <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v1.5"/></svg></span>
-                    <span class="aw-send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
+                    <span class="aw-plus"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"/></svg></span><span class="aw-picker"><b>noahs-ark-9b</b><span class="aw-picker-sub"><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></span><span class="aw-perm"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 7.5V4a1 1 0 012 0v5a5 5 0 01-5 5h-.6a5 5 0 01-3.6-1.5L1.9 10.3a1 1 0 011.4-1.4L5 10.5V3.5a1 1 0 012 0V7"/><path d="M7 7V2.5a1 1 0 012 0V7M9 7V3a1 1 0 012 0v4"/></svg></span><span class="aw-mode"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M1.5 9h1.5M13 9h1.5M6 8.5v1M10 8.5v1"/></svg>Agent</span><span class="aw-mode aw-hide-xs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.7 1.8 2.5 3.8 2.5 6S9.7 12.2 8 14M8 2C6.3 3.8 5.5 5.8 5.5 8s.8 4.2 2.5 6"/></svg>Web</span><span class="aw-spacer"></span><span class="aw-mic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v1.5"/></svg></span><span class="aw-send is-idle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
                   </div>
                 </div>
                 <div class="aw-prompt-chips aw-hide-xs">
-                  <span><span class="i18n-en">Summarize a PDF</span><span class="i18n-ja">PDF を要約</span></span>
-                  <span><span class="i18n-en">Review my code</span><span class="i18n-ja">コードをレビュー</span></span>
-                  <span><span class="i18n-en">Translate to English</span><span class="i18n-ja">英語に翻訳</span></span>
+                  <span><span class="i18n-en">General Assistant</span><span class="i18n-ja">汎用アシスタント</span></span>
+                  <span><span class="i18n-en">Strict Code Review</span><span class="i18n-ja">厳格コードレビュー</span></span>
+                  <span class="aw-hide-sm"><span class="i18n-en">Concise &amp; Direct</span><span class="i18n-ja">簡潔・結論ファースト</span></span>
+                  <span class="aw-hide-sm"><span class="i18n-en">Strict JSON Output</span><span class="i18n-ja">厳格 JSON 出力</span></span>
                 </div>
               </div>
             </div>
-          </div>
-          <div class="aw-status">
-            <span><span class="aw-dot"></span><span class="i18n-en">Connected 38ms</span><span class="i18n-ja">接続中 38ms</span></span>
-            <span class="aw-hide-sm"><span class="i18n-en">Perm: Ask</span><span class="i18n-ja">権限: 毎回確認</span></span>
-            <span class="aw-push"><span class="aw-dot aw-dot-accent"></span>Noah's Ark 9B v4</span>
-            <span class="aw-hide-xs">CTX 0/32k</span>
-            <span class="aw-hide-md"><span class="i18n-en">Enter to send</span><span class="i18n-ja">Enter 送信</span></span>
           </div>
         </div>
       </figure>
@@ -236,11 +226,7 @@
                         <span class="aw-thumb"></span>
                       </div>
                       <div class="aw-toolbar">
-                        <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
-                        <span class="aw-picker"><b>Noah's Ark 9B v4</b><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
-                        <span class="aw-chip aw-hide-xs">RAG</span>
-                        <span class="aw-spacer"></span>
-                        <span class="aw-send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
+                        <span class="aw-plus"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"/></svg></span><span class="aw-picker"><b>noahs-ark-9b</b><span class="aw-picker-sub"><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></span><span class="aw-perm"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 7.5V4a1 1 0 012 0v5a5 5 0 01-5 5h-.6a5 5 0 01-3.6-1.5L1.9 10.3a1 1 0 011.4-1.4L5 10.5V3.5a1 1 0 012 0V7"/><path d="M7 7V2.5a1 1 0 012 0V7M9 7V3a1 1 0 012 0v4"/></svg></span><span class="aw-mode aw-hide-xs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.5C6.8 3.5 5 3 2 3v9.5c3 0 4.8.5 6 1.5 1.2-1 3-1.5 6-1.5V3c-3 0-4.8.5-6 1.5zM8 4.5V14"/></svg>RAG</span><span class="aw-spacer"></span><span class="aw-mic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v1.5"/></svg></span><span class="aw-send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
                       </div>
                     </div>
                   </div>
@@ -261,12 +247,12 @@
               <span class="i18n-ja">モデルのファイルは大きいものです。Noah's Ark は Hugging Face 上の GGUF の先頭 256 KB だけを読み、Attention 層と状態層の大きさから、NVIDIA・AMD・Intel の GPU で必要になる VRAM を見積もります。</span>
             </p>
             <p>
-              <span class="i18n-en">Once a model is running, the Inspector on the right holds the server settings: context length from 8K up to 256K, KV cache quantization, speculative decoding, and freeing VRAM automatically when you step away.</span>
-              <span class="i18n-ja">モデルを動かしたあとは、右側のインスペクターでサーバーの設定を変えられます。8K から 256K までのコンテキスト長、KV キャッシュの量子化、投機デコード、離席中に VRAM を自動で解放する設定もここにあります。</span>
+              <span class="i18n-en">Once a model is running, the Server tab of the Inspector on the right starts and stops <code>llama-server</code>, switches the model file, and sets the port, the context length (32K, 128K or 256K in one click) and Flash attention. The server log is one click away.</span>
+              <span class="i18n-ja">モデルを動かしたあとは、右側のインスペクターの「サーバー」タブで <code>llama-server</code> の起動と停止、モデルファイルの切り替え、ポート、コンテキスト長（32K / 128K / 256K はワンクリック）、Flash attention の設定ができます。サーバーのログもここからすぐに開けます。</span>
             </p>
           </div>
-          <figure class="window window-wide" role="img" aria-label="The Inspector panel on the Server tab, showing the model file, port, context length, KV cache quantization and GPU memory in use.">
-            <div class="aw aw-sm" aria-hidden="true">
+          <figure class="window window-wide" role="img" aria-label="The Inspector panel on the Server tab: llama-server running on port 1235, the server program and model file, port, context length presets, Flash attention and the log.">
+            <div class="aw aw-auto" aria-hidden="true">
               <div class="aw-body">
                 <div class="aw-main aw-hide-sm">
                   <div class="aw-scroll">
@@ -290,29 +276,37 @@
                   <div class="aw-drawer-head">
                     <span class="i18n-en">Inspector</span>
                     <span class="i18n-ja">インスペクター</span>
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
                   </div>
-                  <div class="aw-tabs">
-                    <span><span class="i18n-en">Sampling</span><span class="i18n-ja">推論</span></span>
-                    <span>RAG</span>
-                    <span><span class="i18n-en">Memory</span><span class="i18n-ja">メモリ</span></span>
-                    <span class="is-on"><span class="i18n-en">Server</span><span class="i18n-ja">サーバー</span></span>
-                    <span><span class="i18n-en">Changes</span><span class="i18n-ja">変更</span></span>
+                  <div class="aw-seg">
+                    <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2.5v11M8 2.5v11M13 2.5v11"/><path d="M1.5 10h3M6.5 5h3M11.5 9h3"/></svg><span class="aw-seg-label"><span class="i18n-en">Sampling</span><span class="i18n-ja">推論</span></span></span>
+                    <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.5C6.8 3.5 5 3 2 3v9.5c3 0 4.8.5 6 1.5 1.2-1 3-1.5 6-1.5V3c-3 0-4.8.5-6 1.5zM8 4.5V14"/></svg><span class="aw-seg-label">RAG</span></span>
+                    <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 2v12M5.5 5.5c1 .5 1.5 1.3 1.5 2.5M10.5 10.5c-1-.5-1.5-1.3-1.5-2.5"/></svg><span class="aw-seg-label"><span class="i18n-en">Memory</span><span class="i18n-ja">メモリ</span></span></span>
+                    <span class="is-on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></svg><span class="aw-seg-label"><span class="i18n-en">Server</span><span class="i18n-ja">サーバー</span></span></span>
+                    <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.5H4a1 1 0 00-1 1v11a1 1 0 001 1h8a1 1 0 001-1V5z"/><path d="M9.5 1.5V5H13M7 8.5L5.5 10 7 11.5M9 8.5l1.5 1.5L9 11.5"/></svg><span class="aw-seg-label"><span class="i18n-en">Changes</span><span class="i18n-ja">変更</span></span></span>
                   </div>
-                  <div class="aw-rows">
-                    <div class="aw-row"><span><span class="i18n-en">Server program</span><span class="i18n-ja">サーバープログラム</span></span><span>llama-server.exe</span></div>
-                    <div class="aw-row"><span><span class="i18n-en">Model file</span><span class="i18n-ja">モデルファイル</span></span><span>Noahs-Ark-9B-Q6_K.gguf</span></div>
-                    <div class="aw-row"><span><span class="i18n-en">Port</span><span class="i18n-ja">ポート</span></span><span>1235</span></div>
-                    <div class="aw-row"><span><span class="i18n-en">Context length</span><span class="i18n-ja">コンテキスト長</span></span><span>131072</span></div>
-                    <div class="aw-row"><span><span class="i18n-en">KV cache quantization</span><span class="i18n-ja">KVキャッシュ量子化</span></span><span>q8_0</span></div>
+                  <div class="aw-insp-summary">
+                    <div class="aw-insp-title">
+                      <b>llama-server</b>
+                      <span class="aw-btn aw-btn-sm"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8" rx="1"/></svg><span class="i18n-en">Stop</span><span class="i18n-ja">停止</span></span>
+                    </div>
+                    <div class="aw-insp-meta"><span class="aw-dot"></span><span class="i18n-en">Running on port 1235</span><span class="i18n-ja">ポート 1235 で稼働中</span></div>
                   </div>
-                  <div class="aw-meter">
-                    <div class="aw-meter-label"><span>VRAM</span><span>9.5 / 12.0 GB</span></div>
-                    <div class="aw-meter-track"><div class="aw-meter-fill"></div></div>
+                  <div class="aw-insp-stack">
+                    <div class="aw-insp-label"><span><span class="i18n-en">Server program</span><span class="i18n-ja">サーバープログラム</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4v8.5h11l2-5.5H4.2L2.5 12.5M1.5 4h4.2l1.5 1.5h5.3V7"/></svg></div>
+                    <div class="aw-insp-field">C:\llama.cpp\bin\llama-server.exe</div>
                   </div>
-                  <div class="aw-drawer-actions">
-                    <span class="aw-btn"><span class="i18n-en">Stop</span><span class="i18n-ja">停止</span></span>
-                    <span class="aw-btn"><span class="i18n-en">Logs</span><span class="i18n-ja">ログ</span></span>
+                  <div class="aw-insp-stack">
+                    <div class="aw-insp-label"><span><span class="i18n-en">Model file</span><span class="i18n-ja">モデルファイル</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5v3h-3M2.5 12.5v-3h3"/><path d="M12.9 6.5A5 5 0 003.6 5M3.1 9.5a5 5 0 009.3 1.5"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4v8.5h11l2-5.5H4.2L2.5 12.5M1.5 4h4.2l1.5 1.5h5.3V7"/></svg></div>
+                    <div class="aw-insp-field">C:\models\Noahs-Ark-9B-v4-Q6_K.gguf</div>
                   </div>
+                  <div class="aw-insp-row"><span><span class="i18n-en">Port</span><span class="i18n-ja">ポート</span></span><b>1235</b></div>
+                  <div class="aw-insp-stack">
+                    <div class="aw-insp-row aw-insp-row-flat"><span><span class="i18n-en">Context length</span><span class="i18n-ja">コンテキスト長</span></span><b>32768</b></div>
+                    <div class="aw-insp-presets"><b>32K</b><span>128K</span><span>256K</span></div>
+                  </div>
+                  <div class="aw-insp-row"><span>Flash attention</span><span class="aw-toggle"></span></div>
+                  <div class="aw-insp-row"><span><span class="i18n-en">Logs</span><span class="i18n-ja">ログ</span></span><span class="aw-insp-more"><span class="i18n-en">24 lines</span><span class="i18n-ja">24 行</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></span></div>
                 </aside>
               </div>
             </div>
@@ -349,6 +343,7 @@
                       <div class="aw-assistant">
                         <div class="aw-activity">
                           <div class="aw-activity-head">
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8h2.5l2-5 4 10 2-5h2.5"/></svg>
                             <span class="i18n-en">Activity</span>
                             <span class="i18n-ja">アクティビティ</span>
                             <span class="aw-state"><span class="i18n-en">Complete</span><span class="i18n-ja">完了</span></span>

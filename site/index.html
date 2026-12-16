@@ -91,7 +91,7 @@
       </div>
     </section>
 
-    <figure class="window window-hero" role="img" aria-label="Noah's Ark chat window: a sidebar of conversations, a reply that explains 256K context on a 12 GB GPU, the message composer, and the status bar.">
+    <figure class="window window-hero" role="img" aria-label="Noah's Ark chat window: a sidebar of conversations, a reply that explains 256K context on a 12 GB GPU, and the message composer.">
       <div class="aw" aria-hidden="true">
         <div class="aw-titlebar">
           <span class="aw-tb-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg></span>
@@ -99,7 +99,7 @@
             <span class="i18n-en">256K context on a 12 GB GPU</span>
             <span class="i18n-ja">12 GB の GPU で 256K を動かす</span>
           </span>
-          <span class="aw-pill"><span class="aw-dot"></span>42ms</span>
+          <span class="aw-latency"><span class="aw-dot"></span>0ms</span>
           <span class="aw-spacer"></span>
           <span class="aw-tb-icon aw-hide-xs"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg></span>
           <span class="aw-tb-icon aw-hide-xs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg></span>
@@ -113,7 +113,7 @@
         <div class="aw-body">
           <aside class="aw-side">
             <div class="aw-new">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5H3.5a1 1 0 00-1 1v9a1 1 0 001 1h9a1 1 0 001-1V8"/><path d="M12.2 1.9a1.3 1.3 0 011.9 1.9L8.6 9.3 6 10l.7-2.6z"/></svg>
               <span class="i18n-en">New Chat</span>
               <span class="i18n-ja">新規チャット</span>
               <kbd>Ctrl+N</kbd>
@@ -124,11 +124,11 @@
               <span class="i18n-ja">チャットを検索</span>
             </div>
             <div class="aw-two">
-              <span><span class="i18n-en">Temp</span><span class="i18n-ja">一時チャット</span></span>
-              <span><span class="i18n-en">Compare</span><span class="i18n-ja">並列比較</span></span>
+              <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l12 12"/><path d="M6.7 3.6A6.6 6.6 0 018 3.5c4.5 0 6.5 4.5 6.5 4.5a10.4 10.4 0 01-1.6 2.3M4.4 4.8C2.5 6 1.5 8 1.5 8s2 4.5 6.5 4.5a6.6 6.6 0 003.2-.8"/><path d="M6.6 6.6a2 2 0 002.8 2.8"/></svg><span class="i18n-en">Temp</span><span class="i18n-ja">一時チャット</span></span>
+              <span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M8 2.5v11"/></svg><span class="i18n-en">Compare</span><span class="i18n-ja">並列比較</span></span>
             </div>
             <div class="aw-side-row">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4.5v8h13v-7H7.5L6 4H2z"/></svg>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5v8h13v-7H7.5L6 4H2z"/><path d="M8 7.2v3.6M6.2 9h3.6"/></svg>
               <span class="i18n-en">Open Workspace</span>
               <span class="i18n-ja">ワークスペースを開く</span>
             </div>
@@ -162,6 +162,7 @@
                 <div class="aw-assistant">
                   <div class="aw-activity">
                     <div class="aw-activity-head">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8h2.5l2-5 4 10 2-5h2.5"/></svg>
                       <span class="i18n-en">Activity</span>
                       <span class="i18n-ja">アクティビティ</span>
                       <span class="aw-state"><span class="i18n-en">Complete</span><span class="i18n-ja">完了</span></span>
@@ -195,25 +196,11 @@
                   <span class="i18n-ja">何でも質問してください...</span>
                 </div>
                 <div class="aw-toolbar">
-                  <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
-                  <span class="aw-picker"><b>Noah's Ark 9B v4</b><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
-                  <span class="aw-picker aw-hide-sm"><span class="i18n-en">Auto-Review</span><span class="i18n-ja">自動レビュー</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg></span>
-                  <span class="aw-spacer"></span>
-                  <span class="aw-round"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v1.5"/></svg></span>
-                  <span class="aw-send"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
+                  <span class="aw-plus"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"/></svg></span><span class="aw-picker"><b>noahs-ark-9b</b><span class="aw-picker-sub"><span class="i18n-en">Local</span><span class="i18n-ja">ローカル</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></span><span class="aw-perm"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5l5 2v4c0 3.2-2.2 5.6-5 7-2.8-1.4-5-3.8-5-7v-4z"/><path d="M5.8 8l1.6 1.6 2.9-3"/></svg></span><span class="aw-mode"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M1.5 9h1.5M13 9h1.5M6 8.5v1M10 8.5v1"/></svg>Agent</span><span class="aw-mode aw-hide-xs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.7 1.8 2.5 3.8 2.5 6S9.7 12.2 8 14M8 2C6.3 3.8 5.5 5.8 5.5 8s.8 4.2 2.5 6"/></svg>Web</span><span class="aw-spacer"></span><span class="aw-mic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 8a5 5 0 0010 0M8 13v1.5"/></svg></span><span class="aw-send is-idle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-
-        <div class="aw-status">
-          <span><span class="aw-dot"></span><span class="i18n-en">Connected 42ms</span><span class="i18n-ja">接続中 42ms</span></span>
-          <span class="aw-hide-sm"><span class="i18n-en">Perm: AutoReview</span><span class="i18n-ja">権限: 自動レビュー</span></span>
-          <span class="aw-push"><span class="aw-dot aw-dot-accent"></span>Noah's Ark 9B v4</span>
-          <span class="aw-hide-md">T:0.70 P:0.95</span>
-          <span class="aw-hide-xs">CTX 1.2k/256k</span>
-          <span class="aw-hide-md"><span class="i18n-en">Enter to send</span><span class="i18n-ja">Enter 送信</span></span>
         </div>
       </div>
     </figure>
