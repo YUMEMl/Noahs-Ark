@@ -18,7 +18,7 @@ Download `Noahs Ark_*_x64-setup.exe` from [GitHub Releases](https://github.com/Y
 
 ### Portable
 
-Download `Noahs-Ark-v*-windows-x64-portable.zip` from [GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases/latest), extract it, and run `llm-desktop.exe` (~18.5 MB standalone binary).
+Download `Noahs-Ark-v*-windows-x64-portable.zip` from [GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases/latest), extract it, and run `Noahs.exe` (~19 MB standalone binary).
 
 ### Companion Suite
 

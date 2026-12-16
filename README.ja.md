@@ -18,7 +18,7 @@
 
 ### ポータブル版
 
-[GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases/latest) から `Noahs-Ark-v*-windows-x64-portable.zip` をダウンロードして展開し、`llm-desktop.exe`（単体約 18.5 MB）を起動します。
+[GitHub Releases](https://github.com/YUMEMl/Noahs-Ark/releases/latest) から `Noahs-Ark-v*-windows-x64-portable.zip` をダウンロードして展開し、`Noahs.exe`（単体約 19 MB）を起動します。
 
 ### コンパニオン一式
 

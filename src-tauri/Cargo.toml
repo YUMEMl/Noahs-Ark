@@ -5,6 +5,10 @@ description = "Noah's Ark — Native Local LLM Desktop GUI with 3-Tier Auto-Rout
 license = "MIT"
 edition = "2021"
 
+[[bin]]
+name = "Noahs"
+path = "src/main.rs"
+
 [features]
 # 本番単体バイナリビルド時に dist/ を実行ファイルへ埋め込む（tauri build で自動有効化）
 custom-protocol = ["tauri/custom-protocol"]

@@ -1,9 +1,12 @@
-﻿$target = Join-Path $PSScriptRoot "llm-desktop.exe"
-if (-not (Test-Path $target)) {
-  $target = Join-Path $PSScriptRoot "src-tauri\target\release\llm-desktop.exe"
-}
-if (-not (Test-Path $target)) {
-  Write-Error "Release exe not found: $target"
+﻿$candidates = @(
+  (Join-Path $PSScriptRoot "Noahs.exe"),
+  (Join-Path $PSScriptRoot "src-tauri\target\release\Noahs.exe"),
+  (Join-Path $PSScriptRoot "llm-desktop.exe"),
+  (Join-Path $PSScriptRoot "src-tauri\target\release\llm-desktop.exe")
+)
+$target = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $target) {
+  Write-Error "Release exe (Noahs.exe) not found."
   exit 1
 }
 $desktop = [Environment]::GetFolderPath("Desktop")

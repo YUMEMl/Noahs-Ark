@@ -3,7 +3,7 @@
     Noah's Ark 3-Tier 完全自作ローカル LLM 起動スクリプト（RTX 4070 Ti 12GB / RTX 2080 Ti 11GB 最適化版）
     Tier 1: 主力 9B (Noah's Ark 9B) on http://127.0.0.1:1235 (既定 32,768 ctx / -np 1 / Q8_0 KV)
     Tier 2: 自作 126M ルーター (Noah's Ark Router 126M) on http://127.0.0.1:1236 (2,048 ctx / -np 1)
-    Tier 3: llm-desktop.exe (Tauri 2 GUI)
+    Tier 3: Noahs.exe (Tauri 2 GUI)
 
 .DESCRIPTION
     RTX 4070 Ti (12 GB) / RTX 2080 Ti (11 GB) 実測黄金配分:
@@ -28,7 +28,7 @@
     記録済み PID ファイル (.3tier-pids.json) およびポート 1235 / 1236 リスナー照合により、本スクリプト管理下の llama-server.exe のみを安全停止する（他用途の llama-server は一切停止しない）。
 
 .PARAMETER NoGui
-    2 台の llama-server のみ起動し、llm-desktop.exe は起動しない。
+    2 台の llama-server のみ起動し、Noahs.exe は起動しない。
 #>
 [CmdletBinding()]
 param(
@@ -350,21 +350,24 @@ Write-Host ("  126M Router  : {0}  (model: noahs-ark-router-126m, mode={1})" -f 
 Write-Host "  Stop servers : .\start-3tier.ps1 -Stop" -ForegroundColor DarkGray
 Write-Host ""
 
-# 4. Launch llm-desktop.exe (portable root first, then source build output)
+# 4. Launch Noahs.exe (portable root first, then source build output, with legacy llm-desktop.exe fallback)
 if (-not $NoGui) {
-    $exePath = Join-Path $PSScriptRoot "llm-desktop.exe"
-    if (-not (Test-Path -LiteralPath $exePath)) {
-        $exePath = Join-Path $PSScriptRoot "src-tauri\target\release\llm-desktop.exe"
-    }
-    if (Test-Path -LiteralPath $exePath) {
-        $runningGui = Get-Process -Name "llm-desktop" -ErrorAction SilentlyContinue
+    $candidates = @(
+        (Join-Path $PSScriptRoot "Noahs.exe"),
+        (Join-Path $PSScriptRoot "src-tauri\target\release\Noahs.exe"),
+        (Join-Path $PSScriptRoot "llm-desktop.exe"),
+        (Join-Path $PSScriptRoot "src-tauri\target\release\llm-desktop.exe")
+    )
+    $exePath = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($exePath) {
+        $runningGui = Get-Process -Name @("Noahs", "llm-desktop") -ErrorAction SilentlyContinue
         if ($runningGui) {
-            Write-Host "[GUI] llm-desktop.exe is already running." -ForegroundColor DarkCyan
+            Write-Host "[GUI] Noahs.exe is already running." -ForegroundColor DarkCyan
         } else {
             Write-Host "[GUI] Launching $exePath ..." -ForegroundColor Green
             Start-Process -FilePath $exePath | Out-Null
         }
     } else {
-        Write-Host "[GUI] Release binary not found at $exePath. Build with: bun run tauri:build" -ForegroundColor Yellow
+        Write-Host "[GUI] Release binary (Noahs.exe) not found. Build with: bun run tauri:build" -ForegroundColor Yellow
     }
 }

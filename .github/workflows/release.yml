@@ -70,7 +70,7 @@ jobs:
         run: |
           $rawDir = "unsigned-binaries"
           New-Item -ItemType Directory -Force -Path $rawDir | Out-Null
-          Copy-Item "src-tauri/target/release/llm-desktop.exe" -Destination $rawDir
+          Copy-Item "src-tauri/target/release/Noahs.exe" -Destination $rawDir
           $nsisFiles = Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
           foreach ($f in $nsisFiles) {
             Copy-Item $f.FullName -Destination (Join-Path $rawDir $f.Name)
@@ -124,7 +124,7 @@ jobs:
           # 2. Build portable ZIP (single exe + docs + launcher scripts)
           $portStage = Join-Path $outDir "portable-stage"
           New-Item -ItemType Directory -Force -Path $portStage | Out-Null
-          Copy-Item (Join-Path $binSource "llm-desktop.exe") -Destination $portStage
+          Copy-Item (Join-Path $binSource "Noahs.exe") -Destination $portStage
           Copy-Item "README.md", "README.ja.md", "LICENSE", "SECURITY.md", "CODE_SIGNING_POLICY.md", "start-3tier.ps1", "create-desktop-shortcut.ps1" -Destination $portStage
           $zipPath = Join-Path $outDir "Noahs-Ark-$tag-windows-x64-portable.zip"
           Compress-Archive -Path "$portStage\*" -DestinationPath $zipPath -Force

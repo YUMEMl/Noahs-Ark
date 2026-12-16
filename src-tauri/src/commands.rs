@@ -1703,7 +1703,7 @@ pub async fn install_app_update(
             emit_progress("installing", 100.0, "Extracting executable", None);
             crate::updater::extract_portable_exe_from_zip(
                 &downloaded_path,
-                "llm-desktop.exe",
+                &["Noahs.exe", "llm-desktop.exe"],
                 &staged,
             )?;
             Some(staged)

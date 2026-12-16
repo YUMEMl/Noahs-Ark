@@ -625,10 +625,10 @@ fn read_u32_le(slice: &[u8], off: usize) -> Result<u32, String> {
     Ok(u32::from_le_bytes(bytes))
 }
 
-/// Portable ZIP から厳格検証しつつ `llm-desktop.exe` 単体のみを安全に展開する
+/// Portable ZIP から厳格検証しつつメイン実行バイナリ（`Noahs.exe` 優先、旧 `llm-desktop.exe` 互換）単体のみを安全に展開する
 pub fn extract_portable_exe_from_zip(
     zip_path: &Path,
-    target_exe_name: &str,
+    allowed_exe_names: &[&str],
     dest_exe_path: &Path,
 ) -> Result<(), String> {
     let mut file = File::open(zip_path).map_err(|e| format!("Failed to open update ZIP: {}", e))?;
@@ -670,7 +670,7 @@ pub fn extract_portable_exe_from_zip(
         .map_err(|e| format!("ZIP central directory read error: {}", e))?;
 
     let mut cursor = 0usize;
-    let mut target_meta: Option<(u16, u64, u64, u64)> = None;
+    let mut target_meta: Option<(usize, u16, u64, u64, u64)> = None;
 
     for _ in 0..entry_count {
         if cursor + 46 > cd.len() || cd[cursor..cursor + 4] != [0x50, 0x4b, 0x01, 0x02] {
@@ -709,20 +709,29 @@ pub fn extract_portable_exe_from_zip(
         }
 
         let base = raw_name.rsplit('/').next().unwrap_or_default();
-        if base.eq_ignore_ascii_case(target_exe_name) {
+        if let Some(matched_idx) = allowed_exe_names
+            .iter()
+            .position(|candidate| base.eq_ignore_ascii_case(candidate))
+        {
             if uncomp_size == 0 || uncomp_size > MAX_PORTABLE_EXE_BYTES {
                 return Err("[SECURITY_BLOCKED] Portable executable size out of allowed bounds.".to_string());
             }
-            target_meta = Some((method, comp_size, uncomp_size, local_offset));
+            // allowed_exe_names の先頭（Noahs.exe）をより優先する
+            let should_replace = target_meta
+                .map(|(prev_idx, _, _, _, _)| matched_idx < prev_idx)
+                .unwrap_or(true);
+            if should_replace {
+                target_meta = Some((matched_idx, method, comp_size, uncomp_size, local_offset));
+            }
         }
 
         cursor = name_end + extra_len + comment_len;
     }
 
-    let Some((method, comp_size, uncomp_size, local_offset)) = target_meta else {
+    let Some((_, method, comp_size, uncomp_size, local_offset)) = target_meta else {
         return Err(format!(
-            "Portable ZIP does not contain '{}'.",
-            target_exe_name
+            "Portable ZIP does not contain expected executable ({}).",
+            allowed_exe_names.join(" / ")
         ));
     };
 
@@ -937,22 +946,41 @@ mod tests {
         let good_zip = build_stored_zip(&[
             ("README.md", b"# Noahs Ark"),
             ("start-3tier.ps1", b"Write-Host ok"),
-            ("llm-desktop.exe", fake_exe),
+            ("Noahs.exe", fake_exe),
         ]);
         let good_zip_path = dir.join("good.zip");
         std::fs::write(&good_zip_path, &good_zip).unwrap();
 
         let out_exe = dir.join("extracted.exe");
-        extract_portable_exe_from_zip(&good_zip_path, "llm-desktop.exe", &out_exe)
-            .expect("valid portable zip extraction");
+        extract_portable_exe_from_zip(
+            &good_zip_path,
+            &["Noahs.exe", "llm-desktop.exe"],
+            &out_exe,
+        )
+        .expect("valid portable zip extraction");
         assert_eq!(std::fs::read(&out_exe).unwrap(), fake_exe);
 
+        // 旧名 llm-desktop.exe のみの ZIP からも後方互換展開できる
+        let legacy_zip = build_stored_zip(&[("llm-desktop.exe", fake_exe)]);
+        let legacy_zip_path = dir.join("legacy.zip");
+        std::fs::write(&legacy_zip_path, &legacy_zip).unwrap();
+        extract_portable_exe_from_zip(
+            &legacy_zip_path,
+            &["Noahs.exe", "llm-desktop.exe"],
+            &out_exe,
+        )
+        .expect("legacy portable zip extraction");
+
         // Zip Slip rejection
-        let evil_zip = build_stored_zip(&[("../evil.exe", fake_exe), ("llm-desktop.exe", fake_exe)]);
+        let evil_zip = build_stored_zip(&[("../evil.exe", fake_exe), ("Noahs.exe", fake_exe)]);
         let evil_zip_path = dir.join("evil.zip");
         std::fs::write(&evil_zip_path, &evil_zip).unwrap();
-        let err = extract_portable_exe_from_zip(&evil_zip_path, "llm-desktop.exe", &out_exe)
-            .unwrap_err();
+        let err = extract_portable_exe_from_zip(
+            &evil_zip_path,
+            &["Noahs.exe", "llm-desktop.exe"],
+            &out_exe,
+        )
+        .unwrap_err();
         assert!(err.contains("SECURITY_BLOCKED"));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1079,8 +1107,8 @@ mod tests {
             std::env::temp_dir().join(format!("noahs_ark_upd_swap_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        let cur = dir.join("llm-desktop.exe");
-        let staged = dir.join("llm-desktop.exe.update.new");
+        let cur = dir.join("Noahs.exe");
+        let staged = dir.join("Noahs.exe.update.new");
         let mut f = File::create(&cur).unwrap();
         f.write_all(b"MZOLD_BINARY").unwrap();
         let mut f2 = File::create(&staged).unwrap();
@@ -1089,12 +1117,12 @@ mod tests {
         swap_portable_executable_atomically(&cur, &staged).expect("atomic swap succeeds");
         assert_eq!(std::fs::read(&cur).unwrap(), b"MZNEW_BINARY");
         assert_eq!(
-            std::fs::read(dir.join("llm-desktop.exe.old")).unwrap(),
+            std::fs::read(dir.join("Noahs.exe.old")).unwrap(),
             b"MZOLD_BINARY"
         );
 
         cleanup_stale_portable_backup(&cur);
-        assert!(!dir.join("llm-desktop.exe.old").exists());
+        assert!(!dir.join("Noahs.exe.old").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
