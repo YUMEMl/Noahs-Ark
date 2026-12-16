@@ -39,6 +39,7 @@ import {
 import { formatSessionAsMarkdown } from "../lib/exportMarkdown";
 import { formatCompactCtx } from "../lib/settingsUtils";
 import { resolveLanguage, tr } from "../lib/i18n";
+import { localizePromptPreset } from "../lib/presetLocalization";
 import { tauriApi } from "../lib/tauri";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import { useChatStore } from "../store/chatStore";
@@ -344,25 +345,28 @@ export function InputBar({ centered = false }: InputBarProps) {
         setTimeout(() => setSlashFeedback(null), 2000);
       },
     },
-    ...(config?.promptPresets ?? []).map((p) => ({
-      cmd: `/preset:${p.name}`,
-      desc: tr(
-        lang,
-        "System Prompt プリセットを適用",
-        "Apply System Prompt preset",
-      ),
-      run: async () => {
-        await setSystemPrompt(p.content);
-        setSlashFeedback(
-          tr(
-            lang,
-            `プリセット「${p.name}」を適用しました`,
-            `Applied preset "${p.name}"`,
-          ),
-        );
-        setTimeout(() => setSlashFeedback(null), 2000);
-      },
-    })),
+    ...(config?.promptPresets ?? []).map((rawPreset) => {
+      const p = localizePromptPreset(rawPreset, lang);
+      return {
+        cmd: `/preset:${p.name}`,
+        desc: tr(
+          lang,
+          "System Prompt プリセットを適用",
+          "Apply System Prompt preset",
+        ),
+        run: async () => {
+          await setSystemPrompt(p.content);
+          setSlashFeedback(
+            tr(
+              lang,
+              `プリセット「${p.name}」を適用しました`,
+              `Applied preset "${p.name}"`,
+            ),
+          );
+          setTimeout(() => setSlashFeedback(null), 2000);
+        },
+      };
+    }),
     ...models.slice(0, 6).map((m) => ({
       cmd: `/model:${m}`,
       desc: tr(lang, "モデルを切り替え", "Switch active model"),

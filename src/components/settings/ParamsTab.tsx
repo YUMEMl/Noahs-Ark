@@ -9,6 +9,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
+import {
+  isPromptPresetActive,
+  localizeParamPreset,
+  localizePromptPreset,
+} from "../../lib/presetLocalization";
 import { useChatStore } from "../../store/chatStore";
 import type { ModelParams, ParamPreset, ReasoningEffort } from "../../types/llm";
 import { SelectMenu } from "../ui/SelectMenu";
@@ -193,7 +198,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     >
       <div className="space-y-3 p-3.5">
         <div className="param-presets-grid grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {allParamPresets.map((pp) => {
+          {allParamPresets.map((rawPp) => {
+            const pp = localizeParamPreset(rawPp, lang);
             const isBuiltIn = pp.id.startsWith("preset-");
             const isActive =
               Math.abs(
@@ -809,9 +815,9 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         </div>
       </div>
       <div className="prompt-preset-list">
-      {config.promptPresets.map((preset) => {
-        const active =
-          config.systemPrompt.trim() === preset.content.trim();
+      {config.promptPresets.map((rawPreset) => {
+        const preset = localizePromptPreset(rawPreset, lang);
+        const active = isPromptPresetActive(config.systemPrompt, rawPreset);
         return (
           <div
             key={preset.id}

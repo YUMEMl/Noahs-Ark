@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
+import { localizeParamPreset } from "../lib/presetLocalization";
 import { useChatStore } from "../store/chatStore";
 import {
   GBNF_PRESETS,
@@ -506,11 +507,14 @@ export function RightDrawer() {
                     "Select a preset to apply...",
                   )}
                   className="w-full"
-                  options={(config.paramPresets ?? []).map((pp) => ({
-                    value: pp.id,
-                    label: pp.name,
-                    description: pp.description,
-                  }))}
+                  options={(config.paramPresets ?? []).map((rawPreset) => {
+                    const pp = localizeParamPreset(rawPreset, lang);
+                    return {
+                      value: pp.id,
+                      label: pp.name,
+                      description: pp.description,
+                    };
+                  })}
                   ariaLabel="Parameter preset"
                 />
               </div>
