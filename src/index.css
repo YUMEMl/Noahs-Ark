@@ -948,6 +948,109 @@ select option {
   scrollbar-color: var(--border-strong) transparent;
 }
 
+.inspector-server-status,
+.inspector-server-settings {
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+}
+
+.server-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--bg-muted);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.server-status-badge::before {
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 999px;
+  background: var(--text-muted);
+  content: "";
+}
+
+.server-status-badge[data-state="running"] {
+  background: var(--activity-success-soft);
+  color: var(--activity-success);
+}
+
+.server-status-badge[data-state="running"]::before {
+  background: var(--activity-success);
+}
+
+.server-status-badge[data-state="starting"] {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.server-status-badge[data-state="starting"]::before {
+  background: var(--text-secondary);
+  animation: server-status-pulse 1.2s ease-in-out infinite;
+}
+
+.server-router-status {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.6rem;
+  color: var(--text-secondary);
+}
+
+.server-connect-action {
+  border-color: var(--activity-success-soft);
+  background: var(--activity-success-soft);
+  color: var(--activity-success);
+}
+
+.server-connect-action:hover {
+  border-color: var(--activity-success);
+  background: var(--activity-success-soft);
+}
+
+.server-secondary-action {
+  border-color: var(--border-subtle);
+  color: var(--text-secondary) !important;
+}
+
+.server-secondary-action:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary) !important;
+}
+
+.inspector-server-label {
+  color: var(--text-secondary);
+}
+
+.inspector-server-toggle-row {
+  background: var(--bg-muted);
+}
+
+.server-start-action:hover:not(:disabled) {
+  background: var(--accent-hover) !important;
+}
+
+.server-stop-action {
+  border-color: var(--activity-error-soft);
+  background: var(--activity-error-soft);
+  color: var(--activity-error);
+}
+
+.server-stop-action:hover:not(:disabled) {
+  border-color: var(--activity-error);
+  background: var(--activity-error-soft);
+}
+
+.server-logs-panel {
+  border-color: var(--code-border);
+  background: var(--code-bg);
+  color: var(--text-secondary);
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+@keyframes server-status-pulse {
+  50% { opacity: 0.35; }
+}
+
 @media (max-width: 420px) {
   .inspector-tabs-wrap {
     padding-right: 0.5rem;

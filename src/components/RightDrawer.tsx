@@ -1216,27 +1216,17 @@ export function RightDrawer() {
         {activeTab === "server" && (
           <>
             <div
-              className="rounded-lg border p-2.5"
+              className="inspector-server-status rounded-2xl border p-3.5"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
               }}
             >
               <div className="flex items-center justify-between">
-                <span className="font-medium">llama-server</span>
+                <span className="text-[12px] font-semibold tracking-tight">llama-server</span>
                 <span
-                  className={`font-mono text-[11px] ${
-                    serverStatus.phase === "starting"
-                      ? "text-amber-400"
-                      : serverStatus.running
-                        ? "text-emerald-400"
-                        : ""
-                  }`}
-                  style={
-                    serverStatus.running || serverStatus.phase === "starting"
-                      ? undefined
-                      : { color: "var(--text-muted)" }
-                  }
+                  className="server-status-badge rounded-full px-2.5 py-1 text-[10px] font-medium"
+                  data-state={serverStatus.phase === "starting" ? "starting" : serverStatus.running ? "running" : "stopped"}
                 >
                   {serverStatus.phase === "starting"
                     ? tr(lang, "起動中...", "Starting...")
@@ -1249,11 +1239,10 @@ export function RightDrawer() {
               </div>
               {serverStatus.routerRunning && (
                 <div
-                  className="mt-1 flex items-center justify-between font-mono text-[10.5px]"
-                  style={{ color: "var(--text-secondary)" }}
+                  className="server-router-status mt-2 flex items-center justify-between text-[10.5px]"
                 >
                   <span>{tr(lang, "126M ルーター", "126M Router")}</span>
-                  <span className="text-emerald-400">
+                  <span className="server-status-badge rounded-full px-2 py-0.5 text-[10px]" data-state="running">
                     {serverStatus.routerExternal
                       ? tr(lang, "外部稼働中", "External")
                       : `PID ${serverStatus.routerPid ?? "?"}`}
@@ -1264,7 +1253,7 @@ export function RightDrawer() {
                 <button
                   type="button"
                   onClick={() => void applyThreeTierPresetAndStart()}
-                  className="mt-2 w-full rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
+                  className="server-secondary-action mt-3 w-full rounded-full border px-3 py-2 text-[11px] font-medium transition-colors duration-100"
                   style={{
                     borderColor: "var(--border-subtle)",
                     color: "var(--text-primary)",
@@ -1281,7 +1270,7 @@ export function RightDrawer() {
                 <button
                   type="button"
                   onClick={() => void setApiUrl(serverStatus.url!)}
-                  className="mt-2 w-full rounded-md border border-emerald-500/30 bg-emerald-500/10 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/20"
+                  className="server-connect-action mt-3 w-full rounded-full border px-3 py-2 text-[11px] font-medium transition-colors duration-100"
                 >
                   {tr(
                     lang,
@@ -1292,10 +1281,13 @@ export function RightDrawer() {
               )}
             </div>
 
-            <div className="space-y-2.5">
+            <div className="inspector-server-settings space-y-3.5 rounded-2xl border p-3.5">
+              <div className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>
+                {tr(lang, "設定", "Configuration")}
+              </div>
               <div>
                 <label
-                  className="mb-1 block text-[11px]"
+                  className="inspector-server-label mb-1.5 block text-[10.5px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {tr(lang, "バイナリ", "Binary")}
@@ -1323,7 +1315,7 @@ export function RightDrawer() {
               </div>
 
               <div>
-                <div className="mb-1 flex items-center justify-between text-[11px]">
+                <div className="mb-1.5 flex items-center justify-between text-[10.5px]">
                   <span style={{ color: "var(--text-secondary)" }}>GGUF</span>
                   <button
                     type="button"
@@ -1381,7 +1373,7 @@ export function RightDrawer() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label
-                    className="mb-1 block text-[11px]"
+                    className="inspector-server-label mb-1.5 block text-[10.5px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     Port
@@ -1397,7 +1389,7 @@ export function RightDrawer() {
                 </div>
                 <div>
                   <label
-                    className="mb-1 block text-[11px]"
+                    className="inspector-server-label mb-1.5 block text-[10.5px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     Context (-c)
@@ -1449,7 +1441,7 @@ export function RightDrawer() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between py-1">
+              <div className="inspector-server-toggle-row flex items-center justify-between rounded-xl px-3 py-2.5">
                 <span style={{ color: "var(--text-secondary)" }}>
                   Flash Attention
                 </span>
@@ -1468,7 +1460,7 @@ export function RightDrawer() {
                   type="button"
                   onClick={() => void handleStopServer()}
                   disabled={serverBusy}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-rose-500/35 py-1.5 font-medium text-rose-400 hover:bg-rose-500/10 disabled:opacity-40"
+                  className="server-stop-action flex w-full items-center justify-center gap-1.5 rounded-full border py-2.5 font-medium transition-colors disabled:opacity-40"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   {tr(lang, "停止", "Stop")}
@@ -1478,7 +1470,7 @@ export function RightDrawer() {
                   type="button"
                   onClick={() => void handleStartServer()}
                   disabled={serverBusy}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 font-medium disabled:opacity-40"
+                  className="server-start-action flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 font-medium transition-colors disabled:opacity-40"
                   style={{
                     backgroundColor: "var(--accent)",
                     color: "var(--accent-fg)",
@@ -1496,14 +1488,14 @@ export function RightDrawer() {
 
             <div>
               <p
-                className="mb-1 text-[11px]"
+                className="mb-2 text-[11px] font-medium"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {tr(lang, "ログ", "Logs")} ({serverStatus.logs.length})
               </p>
-              <div className="h-40 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0b0b0d] p-2 font-mono text-[10px] leading-relaxed text-zinc-300">
+              <div className="server-logs-panel h-40 overflow-y-auto rounded-xl border p-3 font-mono text-[10px] leading-relaxed">
                 {serverStatus.logs.length === 0 ? (
-                  <span className="text-zinc-600">
+                  <span style={{ color: "var(--text-muted)" }}>
                     {tr(lang, "ログなし", "No logs")}
                   </span>
                 ) : (
