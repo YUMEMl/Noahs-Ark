@@ -86,7 +86,7 @@ Official MIT-licensed models tuned for Noah's Ark are available on Hugging Face 
 - [Noah's Ark 9B v4 (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF) — Hybrid Gated DeltaNet + Full Attention 9B model with native 256K context (`Q8_0`, `Q6_K`, `Q5_K_M`, `Q4_K_M`, `IQ4_XS`) and optional Vision `mmproj`.
 - [Noah's Ark Router 126M (GGUF)](https://huggingface.co/y0mes/Noahs-Ark-Router-126M) — Full-scratch 126M 4-class intent router (`chat` / `code` / `rag` / `agent`, 96.7% held-out accuracy, `0 MiB` VRAM on CPU).
 
-| Quantization | GPU VRAM | Verified Context (RTX 2080 Ti 11 GB) | KV Cache | Speed |
+| Quantization | GPU VRAM | Verified Context (RTX 4070 Ti 12 GB) | KV Cache | Speed |
 | :--- | :--- | :--- | :---: | :---: |
 | `Q8_0` | 12–24 GB | `8K` (9,981 MiB peak) · Reference quality | `q8_0` | ~48–49 tok/s |
 | `Q6_K` | 11–12 GB+ | `128K` (9,767 MiB peak, 110K NIAH PASS) | `q8_0` | ~55–64 tok/s |
