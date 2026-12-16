@@ -47,6 +47,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   const forkSessionFromMessage = useChatStore((s) => s.forkSessionFromMessage);
   const switchBranch = useChatStore((s) => s.switchBranch);
   const setSystemPrompt = useChatStore((s) => s.setSystemPrompt);
+  const showToast = useChatStore((s) => s.showToast);
   const setApiUrl = useChatStore((s) => s.setApiUrl);
   const setModel = useChatStore((s) => s.setModel);
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -563,7 +564,12 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         <InputBar centered />
 
         {presets.length > 0 && (
-          <div className="mt-5 flex w-full max-w-[768px] flex-wrap items-center justify-center gap-2 px-4">
+          <div className="mt-5 flex w-full max-w-[768px] flex-col items-center gap-2 px-4">
+          {/* システムプロンプトはアプリ全体で 1 つ。チップを押すと全会話に効くので、そう書いておく */}
+          <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+            {tr(lang, "応答スタイル（すべての会話に適用）", "Response style (applies to all chats)")}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
             {presets.map((rawPreset) => {
               const preset = localizePromptPreset(rawPreset, lang);
               const active = isPromptPresetActive(config?.systemPrompt, rawPreset);
@@ -571,7 +577,28 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => void setSystemPrompt(preset.content)}
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (active) return;
+                    const previous = config?.systemPrompt ?? "";
+                    void setSystemPrompt(preset.content).then((ok) => {
+                      if (!ok) return;
+                      showToast(
+                        tr(
+                          lang,
+                          `応答スタイルを「${preset.name}」にしました。すべての会話に適用されます`,
+                          `Response style set to "${preset.name}" for all chats`,
+                        ),
+                        "success",
+                        {
+                          action: {
+                            label: tr(lang, "元に戻す", "Undo"),
+                            run: () => void setSystemPrompt(previous),
+                          },
+                        },
+                      );
+                    });
+                  }}
                   className="prompt-chip px-3.5 py-1.5 text-[12px] transition-colors duration-100"
                   style={
                     active
@@ -588,6 +615,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 </button>
               );
             })}
+          </div>
           </div>
         )}
       </div>

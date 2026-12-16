@@ -168,6 +168,10 @@ pub struct ServerManager {
     phase: String,
     last_error: Option<String>,
     launch_gen: u64,
+    /// このアプリが起動した主力・ルーターのコマンドライン引数（外部稼働・停止中は None）。
+    /// 今の設定から作った引数と比べて「再起動しないと反映されない変更」を見つける。
+    main_launch_args: Option<Vec<String>>,
+    router_launch_args: Option<Vec<String>>,
     auto_stop_on_exit: Arc<AtomicBool>,
     logs: Arc<Mutex<VecDeque<String>>>,
 
@@ -631,6 +635,27 @@ pub fn build_main_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
 }
 
 /// 126M 意図分類ルーター用 `llama-server` の CLI 引数を組み立てる
+/// 起動時の引数と、今の設定から作る引数を比べる。このアプリが主力を起動していなければ常に false
+/// （外部で動いているサーバーは、このアプリからは再起動できないため）。
+pub fn launch_args_outdated(
+    main_launched: Option<&[String]>,
+    router_launched: Option<&[String]>,
+    router_external: bool,
+    cfg: &ServerLaunchConfig,
+) -> bool {
+    let Some(main) = main_launched else {
+        return false;
+    };
+    if main != build_main_server_args(cfg).as_slice() {
+        return true;
+    }
+    match router_launched {
+        Some(router) => !cfg.launch_router || router != build_router_server_args(cfg).as_slice(),
+        // ルーターをオンにしたが、まだ起動していない
+        None => cfg.launch_router && !router_external,
+    }
+}
+
 pub fn build_router_server_args(cfg: &ServerLaunchConfig) -> Vec<String> {
     let host = if cfg.host.trim().is_empty() {
         "127.0.0.1"
@@ -928,6 +953,8 @@ impl ServerManager {
             phase: "stopped".to_string(),
             last_error: None,
             launch_gen: 0,
+            main_launch_args: None,
+            router_launch_args: None,
             auto_stop_on_exit: Arc::new(AtomicBool::new(true)),
             logs: Arc::new(Mutex::new(VecDeque::with_capacity(MAX_LOG_LINES))),
             #[cfg(windows)]
@@ -958,6 +985,17 @@ impl ServerManager {
             .unwrap_or(false)
     }
 
+    /// 今の設定で起動し直すとコマンドラインが変わるか（＝保存した変更がまだ効いていないか）。
+    pub fn restart_pending(&mut self, cfg: &ServerLaunchConfig) -> bool {
+        self.refresh_exited();
+        launch_args_outdated(
+            self.main_launch_args.as_deref(),
+            self.router_launch_args.as_deref(),
+            self.router_external,
+            cfg,
+        )
+    }
+
     pub async fn status(&mut self) -> ServerStatus {
         self.refresh_exited();
         let logs = self.logs.lock().await.iter().cloned().collect();
@@ -984,6 +1022,7 @@ impl ServerManager {
                 if let Ok(Some(exit_status)) = child.try_wait() {
                     *guard = None;
                     self.main_pid = None;
+                    self.main_launch_args = None;
                     if self.phase == "starting" || self.phase == "ready" {
                         self.phase = "error".to_string();
                         self.last_error = Some(crate::i18n::tr_fmt!(
@@ -1000,6 +1039,7 @@ impl ServerManager {
                 if let Ok(Some(exit_status)) = child.try_wait() {
                     *guard = None;
                     self.router_pid = None;
+                    self.router_launch_args = None;
                     if self.phase == "starting" {
                         self.phase = "error".to_string();
                         self.last_error = Some(crate::i18n::tr_fmt!(
@@ -1159,6 +1199,8 @@ impl ServerManager {
             mgr.router_external = false;
             mgr.main_pid = None;
             mgr.router_pid = None;
+            mgr.main_launch_args = None;
+            mgr.router_launch_args = None;
 
             {
                 let mut logs = mgr.logs.lock().await;
@@ -1202,6 +1244,7 @@ impl ServerManager {
                         *guard = Some(child);
                     }
                     mgr.router_pid = pid;
+                    mgr.router_launch_args = Some(r_args);
                     mgr.router_url = Some(rurl.clone());
                     spawned_router_url = Some(rurl.clone());
                     let mode_label = if cfg.router_cpu_only {
@@ -1264,6 +1307,7 @@ impl ServerManager {
                         // 主力起動に失敗した場合は直前に起動した管理下ルーターもロールバック停止する
                         kill_child_sync(&mgr.router_child);
                         mgr.router_pid = None;
+                        mgr.router_launch_args = None;
                         mgr.phase = "error".to_string();
                         mgr.last_error = Some(err.clone());
                         let st = mgr.status().await;
@@ -1283,6 +1327,7 @@ impl ServerManager {
                     *guard = Some(child);
                 }
                 mgr.main_pid = pid;
+                mgr.main_launch_args = Some(m_args);
                 mgr.main_url = Some(main_url.clone());
                 spawned_main_url = Some(main_url.clone());
                 let mut logs = mgr.logs.lock().await;
@@ -1349,6 +1394,8 @@ impl ServerManager {
 
         self.main_pid = None;
         self.router_pid = None;
+        self.main_launch_args = None;
+        self.router_launch_args = None;
         self.main_external = false;
         self.router_external = false;
         self.phase = "stopped".to_string();
@@ -1693,6 +1740,45 @@ mod tests {
         let router_cpu_args = build_router_server_args(&cpu_cfg);
         assert!(router_cpu_args.windows(2).any(|w| w == ["-ngl", "0"]));
         assert!(router_cpu_args.windows(2).any(|w| w == ["--device", "none"]));
+    }
+
+    #[test]
+    fn detects_saved_settings_that_need_a_restart() {
+        let cfg = ServerLaunchConfig {
+            binary_path: "C:/llama/llama-server.exe".to_string(),
+            model_path: "C:/models/main.gguf".to_string(),
+            port: 1235,
+            ctx_size: 32768,
+            ..Default::default()
+        };
+        let launched = build_main_server_args(&cfg);
+
+        // 起動時と同じ設定なら再起動は不要。主力を起動していなければ判定しない
+        assert!(!launch_args_outdated(Some(&launched), None, false, &cfg));
+        assert!(!launch_args_outdated(None, None, false, &ServerLaunchConfig::default()));
+
+        // 引数に出る設定を変えたら再起動が必要
+        let mut bigger_ctx = cfg.clone();
+        bigger_ctx.ctx_size = 65536;
+        assert!(launch_args_outdated(Some(&launched), None, false, &bigger_ctx));
+
+        // 引数に出ない設定（終了時に止めるか）は再起動不要
+        let mut stop_on_exit = cfg.clone();
+        stop_on_exit.auto_stop_on_exit = !cfg.auto_stop_on_exit;
+        assert!(!launch_args_outdated(Some(&launched), None, false, &stop_on_exit));
+
+        // ルーターをオンにしたのに未起動なら再起動が必要。外部で動いていれば不要
+        let mut with_router = cfg.clone();
+        with_router.launch_router = true;
+        with_router.router_model_path = "C:/models/router.gguf".to_string();
+        with_router.router_port = 1240;
+        assert!(launch_args_outdated(Some(&launched), None, false, &with_router));
+        assert!(!launch_args_outdated(Some(&launched), None, true, &with_router));
+
+        // 起動中のルーターをオフにしたら再起動が必要
+        let router_args = build_router_server_args(&with_router);
+        assert!(!launch_args_outdated(Some(&launched), Some(&router_args), false, &with_router));
+        assert!(launch_args_outdated(Some(&launched), Some(&router_args), false, &cfg));
     }
 
     #[test]

@@ -16,7 +16,7 @@ import {
   Settings,
   Sun,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { filterSessions } from "../lib/exportMarkdown";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
@@ -70,6 +70,23 @@ export function CommandPalette({
       setActiveIndex(0);
     }
   }, [open]);
+
+  // 矢印キーで動かした選択が、一覧の外に出たら追いかけてスクロールする
+  // （マウスで項目に乗ったときは動かさない。キー操作と入力のときだけ）
+  const listRef = useRef<HTMLDivElement>(null);
+  const followSelectionRef = useRef(false);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!open || !list || !followSelectionRef.current) return;
+    followSelectionRef.current = false;
+    if (activeIndex === 0) {
+      list.scrollTop = 0; // 先頭のときは見出しも見せる
+      return;
+    }
+    list
+      .querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex, query]);
 
   if (!open) return null;
 
@@ -287,9 +304,11 @@ export function CommandPalette({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" && allEntries.length > 0) {
       e.preventDefault();
+      followSelectionRef.current = true;
       setActiveIndex((i) => (i + 1) % allEntries.length);
     } else if (e.key === "ArrowUp" && allEntries.length > 0) {
       e.preventDefault();
+      followSelectionRef.current = true;
       setActiveIndex((i) => (i - 1 + allEntries.length) % allEntries.length);
     } else if (e.key === "Enter" && allEntries[clampedIdx]) {
       e.preventDefault();
@@ -324,8 +343,15 @@ export function CommandPalette({
             onChange={(e) => {
               setQuery(e.target.value);
               setActiveIndex(0);
+              followSelectionRef.current = true;
             }}
             onKeyDown={handleKeyDown}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="command-palette-list"
+            aria-activedescendant={
+              allEntries[clampedIdx] ? `cmd-${allEntries[clampedIdx].id}` : undefined
+            }
             placeholder={tr(
               lang,
               "コマンドやチャットを検索",
@@ -345,7 +371,12 @@ export function CommandPalette({
           </span>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-2 text-xs">
+        <div
+          ref={listRef}
+          id="command-palette-list"
+          role="listbox"
+          className="max-h-96 overflow-y-auto p-2 text-xs"
+        >
           {allEntries.length === 0 ? (
             <p className="px-3 py-6 text-center text-zinc-500">
               {tr(lang, "一致する項目がありません", "No matching items")}
@@ -369,6 +400,11 @@ export function CommandPalette({
                   )}
                   <button
                     type="button"
+                    id={`cmd-${entry.id}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    data-index={idx}
+                    tabIndex={-1}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => runAndClose(entry.run)}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition ${

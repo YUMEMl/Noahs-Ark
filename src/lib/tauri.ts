@@ -126,6 +126,8 @@ export const tauriApi = {
     invoke<ServerStatus>("start_local_server", { config }),
   stopLocalServer: () => invoke<ServerStatus>("stop_local_server"),
   getServerStatus: () => invoke<ServerStatus>("get_server_status"),
+  /** 保存したサーバー設定が、動いているサーバーにまだ反映されていないか */
+  getServerRestartPending: () => invoke<boolean>("get_server_restart_pending"),
 
   // Chat turns & Compare & GPU
   sendMessage: (

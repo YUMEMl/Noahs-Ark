@@ -100,6 +100,8 @@ export function InputBar({ centered = false }: InputBarProps) {
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
+  // Esc で閉じたスラッシュ候補（入力は消さない。次に文字を打つとまた開く）
+  const [slashDismissed, setSlashDismissed] = useState(false);
   const [listening, setListening] = useState(false);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const [slashFeedback, setSlashFeedback] = useState<string | null>(null);
@@ -514,6 +516,7 @@ export function InputBar({ centered = false }: InputBarProps) {
   };
 
   // @ Workspace ファイルメンション補完
+  const showSlashMenu = isSlashMode && !slashDismissed && matchedSlash.length > 0;
   const mentionMatch = !isSlashMode ? /(?:^|\s)@([^\s@]*)$/.exec(text) : null;
   const isMentionMode = Boolean(mentionMatch && !mentionDismissed);
   const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : "";
@@ -956,7 +959,7 @@ export function InputBar({ centered = false }: InputBarProps) {
     if (e.nativeEvent.isComposing) return;
 
     // スラッシュコマンド候補ナビゲーション
-    if (isSlashMode && matchedSlash.length > 0) {
+    if (showSlashMenu) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSlashIndex((i) => (i + 1) % matchedSlash.length);
@@ -974,8 +977,9 @@ export function InputBar({ centered = false }: InputBarProps) {
         return;
       }
       if (e.key === "Escape") {
+        // 候補だけを閉じる。入力した文字はそのまま残す
         e.preventDefault();
-        setText("");
+        setSlashDismissed(true);
         setSlashIndex(0);
         return;
       }
@@ -1122,7 +1126,7 @@ export function InputBar({ centered = false }: InputBarProps) {
           }`}
           style={dragging ? { borderColor: "var(--accent)" } : undefined}
         >
-          {isSlashMode && matchedSlash.length > 0 && (
+          {showSlashMenu && (
             <div className="ui-popover animate-popover-in absolute bottom-full left-0 right-0 z-40 mb-2 overflow-hidden p-1.5">
               <div
                 className="px-2.5 py-1 text-[10px] font-medium"
@@ -1340,6 +1344,7 @@ export function InputBar({ centered = false }: InputBarProps) {
               setSlashIndex(0);
               setMentionIndex(0);
               setMentionDismissed(false);
+              setSlashDismissed(false);
             }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}

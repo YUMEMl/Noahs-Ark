@@ -497,6 +497,17 @@ pub async fn stop_local_server(
     mgr.stop(Some(&app)).await
 }
 
+/// 保存済みのサーバー設定が、動いているサーバーにまだ反映されていないか。
+#[tauri::command]
+pub async fn get_server_restart_pending(
+    state: tauri::State<'_, SharedState>,
+    server_mgr: tauri::State<'_, SharedServer>,
+) -> Result<bool, String> {
+    let cfg = state.lock().await.config.server.clone();
+    let mut mgr = server_mgr.lock().await;
+    Ok(mgr.restart_pending(&cfg))
+}
+
 #[tauri::command]
 pub async fn get_server_status(
     server_mgr: tauri::State<'_, SharedServer>,

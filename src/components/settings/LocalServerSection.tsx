@@ -8,6 +8,7 @@ import {
   maskServerLogLine,
   withSyncedModelPath,
 } from "../../lib/settingsUtils";
+import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
 import type { ServerLaunchConfig, SpeculativeMode } from "../../types/llm";
 import { ToggleSwitch } from "../ToggleSwitch";
@@ -60,6 +61,34 @@ export function LocalServerSection({
   );
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
+  // 保存済みの設定が、動いているサーバーにまだ効いていないか（ポート・-c・モデルなど）
+  const [restartPending, setRestartPending] = useState(false);
+  const savedServerKey = JSON.stringify(config?.server ?? null);
+  useEffect(() => {
+    if (!serverStatus.running || serverStatus.mainExternal) {
+      setRestartPending(false);
+      return;
+    }
+    let cancelled = false;
+    tauriApi
+      .getServerRestartPending()
+      .then((pending) => {
+        if (!cancelled) setRestartPending(pending);
+      })
+      .catch(() => {
+        // 判定できないときは表示しない（誤って再起動を促さない）
+        if (!cancelled) setRestartPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    savedServerKey,
+    serverStatus.running,
+    serverStatus.mainExternal,
+    serverStatus.pid,
+    serverStatus.routerPid,
+  ]);
   const [bridgeCopied, setBridgeCopied] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,6 +158,25 @@ export function LocalServerSection({
       }
       showToast(
         tr(lang, "ローカルサーバーを起動しました", "Local server started"),
+      );
+    } catch (err) {
+      setServerErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const handleServerRestart = async () => {
+    setServerBusy(true);
+    setServerErr(null);
+    try {
+      await stopLocalServer();
+      const st = await startLocalServer(serverDraft);
+      if (st.url && st.url !== config.apiUrl) {
+        await setApiUrl(st.url);
+      }
+      showToast(
+        tr(lang, "ローカルサーバーを再起動しました", "Local server restarted"),
       );
     } catch (err) {
       setServerErr(err instanceof Error ? err.message : String(err));
@@ -265,6 +313,33 @@ export function LocalServerSection({
           `http://${serverDraft.host}:${serverDraft.port}`}
       </span>
     </div>
+
+    {restartPending && (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[11px]"
+        style={{ ...hairline, backgroundColor: "var(--bg-muted)" }}
+      >
+        <span className="text-amber-500">
+          {tr(
+            lang,
+            "変更はまだ反映されていません。サーバーを再起動すると反映されます",
+            "Changes aren't applied yet. Restart the server to apply them",
+          )}
+        </span>
+        <button
+          type="button"
+          disabled={serverBusy}
+          onClick={() => void handleServerRestart()}
+          className="rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.04] disabled:opacity-50 dark:hover:bg-white/[0.06]"
+          style={{ borderColor: "var(--border-strong)" }}
+        >
+          {serverBusy
+            ? tr(lang, "再起動中...", "Restarting...")
+            : tr(lang, "再起動", "Restart")}
+        </button>
+      </div>
+    )}
 
     {/* 自動起動・自動終了ライフサイクル設定 */}
     <div

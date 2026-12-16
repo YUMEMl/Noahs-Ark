@@ -284,6 +284,7 @@ fn main() {
             commands::start_local_server,
             commands::stop_local_server,
             commands::get_server_status,
+            commands::get_server_restart_pending,
             commands::send_message,
             commands::run_compare,
             commands::abort_compare,

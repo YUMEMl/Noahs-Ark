@@ -262,11 +262,15 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(emptyJa).toContain("ui-composer-shell");
     expect(emptyJa).toContain("noahs-ark-9b");
     expect(emptyJa).not.toMatch(/<select\b/i);
+    // A10: 応答スタイルのチップは全会話に効くことを明記し、押されている状態を伝える
+    expect(emptyJa).toContain("応答スタイル（すべての会話に適用）");
+    expect(emptyJa).toContain(`aria-pressed="false"`);
 
     seedStore("en", false);
     const expectedEn = pickWelcomeMessage("sess-ui-1", "en");
     const emptyEn = renderStatic(<ChatView />);
     expect(emptyEn).toContain(expectedEn.replace(/'/g, "&#x27;"));
+    expect(emptyEn).toContain("Response style (applies to all chats)");
 
     // Consecutive new chats never repeat back-to-back even if RNG collides, while same session stays stable
     resetWelcomeMessageCacheForTests();
