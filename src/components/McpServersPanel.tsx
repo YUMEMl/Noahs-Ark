@@ -228,7 +228,7 @@ export function McpServersPanel({
                       <button
                         type="button"
                         onClick={() => void handleRemove(srv)}
-                        className="rounded p-1 text-zinc-400 hover:text-rose-400"
+                        className="rounded p-1 text-zinc-400 hover:text-[var(--danger)]"
                         aria-label={tr(lang, `${srv.name} を削除`, `Remove ${srv.name}`)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />

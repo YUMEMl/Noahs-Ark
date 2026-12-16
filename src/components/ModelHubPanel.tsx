@@ -383,7 +383,7 @@ export function ModelHubPanel({
                       style={{ color: "var(--text-muted)" }}
                     >
                       {item.sizeGb} GB · {item.quantization} ·{" "}
-                      <span className={fitsGpu ? undefined : "text-amber-400"}>
+                      <span className={fitsGpu ? undefined : "text-[var(--warning)]"}>
                         {tr(
                           lang,
                           `VRAM ${item.minVramGb} GB〜`,
@@ -417,7 +417,7 @@ export function ModelHubPanel({
                       <button
                         type="button"
                         onClick={() => void tauriApi.cancelHubDownload(item.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-400"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2.5 py-1 text-[11px] text-[var(--danger)]"
                       >
                         <X className="h-3 w-3" />
                         {tr(lang, "中止", "Cancel")}
@@ -426,7 +426,7 @@ export function ModelHubPanel({
                       <button
                         type="button"
                         onClick={() => onApplyDownloadedModel(item.role, prog.savedPath!)}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-400"
+                        className="inline-flex items-center gap-1 rounded-md bg-[var(--success-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--success)]"
                       >
                         <Check className="h-3 w-3" />
                         {tr(lang, "設定に適用", "Apply")}
@@ -460,7 +460,7 @@ export function ModelHubPanel({
                         style={{
                           width: `${Math.min(100, Math.round(prog.percent))}%`,
                           backgroundColor:
-                            prog.phase === "error" ? "#f43f5e" : "var(--accent)",
+                            prog.phase === "error" ? "var(--danger)" : "var(--accent)",
                         }}
                       />
                     </div>
@@ -566,7 +566,7 @@ export function ModelHubPanel({
             </button>
           </div>
 
-          {hfError && <p className="text-[11px] text-rose-400">{hfError}</p>}
+          {hfError && <p className="text-[11px] text-[var(--danger)]">{hfError}</p>}
 
           {hfSearched && !hfSearching && hfResults.length === 0 && !hfError && (
             <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
@@ -676,7 +676,7 @@ export function ModelHubPanel({
                                 <button
                                   type="button"
                                   onClick={() => void tauriApi.cancelHubDownload(file.id)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-400"
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2.5 py-1 text-[11px] text-[var(--danger)]"
                                 >
                                   <X className="h-3 w-3" />
                                   {tr(lang, "中止", "Cancel")}
@@ -687,7 +687,7 @@ export function ModelHubPanel({
                                   onClick={() =>
                                     onApplyDownloadedModel(file.role, prog.savedPath!)
                                   }
-                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-400"
+                                  className="inline-flex items-center gap-1 rounded-md bg-[var(--success-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--success)]"
                                 >
                                   <Check className="h-3 w-3" />
                                   {tr(lang, "設定に適用", "Apply")}
@@ -712,7 +712,7 @@ export function ModelHubPanel({
 
                           {fit && !fit.loading && (
                             "error" in fit ? (
-                              <p className="text-[10.5px] text-rose-400">{fit.error}</p>
+                              <p className="text-[10.5px] text-[var(--danger)]">{fit.error}</p>
                             ) : (
                               <div
                                 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px]"
@@ -721,10 +721,10 @@ export function ModelHubPanel({
                                 <span
                                   className={`rounded px-1.5 py-0.5 font-sans font-medium ${
                                     fit.report.fitStatus === "fits_comfortably"
-                                      ? "bg-emerald-500/15 text-emerald-500"
+                                      ? "bg-[var(--success-soft)] text-[var(--success)]"
                                       : fit.report.fitStatus === "tight_fit"
-                                        ? "bg-amber-500/15 text-amber-500"
-                                        : "bg-rose-500/15 text-rose-500"
+                                        ? "bg-[var(--warning-soft)] text-[var(--warning)]"
+                                        : "bg-[var(--danger-soft)] text-[var(--danger)]"
                                   }`}
                                 >
                                   {fitStatusLabel(fit.report.fitStatus, lang)}
@@ -753,7 +753,7 @@ export function ModelHubPanel({
                                   style={{
                                     width: `${Math.min(100, Math.round(prog.percent))}%`,
                                     backgroundColor:
-                                      prog.phase === "error" ? "#f43f5e" : "var(--accent)",
+                                      prog.phase === "error" ? "var(--danger)" : "var(--accent)",
                                   }}
                                 />
                               </div>
@@ -897,7 +897,7 @@ export function ModelHubPanel({
             </button>
           </div>
 
-          {inspectErr && <p className="text-[11px] text-rose-400">{inspectErr}</p>}
+          {inspectErr && <p className="text-[11px] text-[var(--danger)]">{inspectErr}</p>}
 
           {fitReport && (
             <div
@@ -915,10 +915,10 @@ export function ModelHubPanel({
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
                     fitReport.fitStatus === "fits_comfortably"
-                      ? "bg-emerald-500/15 text-emerald-400"
+                      ? "bg-[var(--success-soft)] text-[var(--success)]"
                       : fitReport.fitStatus === "tight_fit"
-                        ? "bg-amber-500/15 text-amber-400"
-                        : "bg-rose-500/15 text-rose-400"
+                        ? "bg-[var(--warning-soft)] text-[var(--warning)]"
+                        : "bg-[var(--danger-soft)] text-[var(--danger)]"
                   }`}
                 >
                   {fitStatusLabel(fitReport.fitStatus, lang)}
@@ -1051,7 +1051,7 @@ export function ModelHubPanel({
               <button
                 type="button"
                 onClick={() => void tauriApi.cancelHubDownload(RUNTIME_DOWNLOAD_ID)}
-                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-400"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--danger)]"
               >
                 <X className="h-3 w-3" />
                 {tr(lang, "中止", "Cancel")}
@@ -1109,7 +1109,7 @@ export function ModelHubPanel({
                   style={{
                     width: `${Math.min(100, Math.round(runtimeProg.percent))}%`,
                     backgroundColor:
-                      runtimeProg.phase === "error" ? "#f43f5e" : "var(--accent)",
+                      runtimeProg.phase === "error" ? "var(--danger)" : "var(--accent)",
                   }}
                 />
               </div>
@@ -1140,7 +1140,7 @@ export function ModelHubPanel({
             </div>
           )}
 
-          {runtimeErr && <p className="text-[11px] text-rose-400">{runtimeErr}</p>}
+          {runtimeErr && <p className="text-[11px] text-[var(--danger)]">{runtimeErr}</p>}
         </div>
       </div>
     </div>

@@ -104,7 +104,7 @@ export function KeybindingsTab({ onSavedPulse }: SettingsTabProps) {
         </div>
       ))}
       {shortcutErr && (
-        <p className="px-4 py-2 text-xs text-rose-400">
+        <p className="px-4 py-2 text-xs text-[var(--danger)]">
           {shortcutErr}
         </p>
       )}

@@ -150,7 +150,7 @@ export function CommandPalette({
         "起動中のローカルサーバーを探して接続",
         "Find and connect to a running local server",
       ),
-      icon: <Radar className="h-4 w-4 text-emerald-400" />,
+      icon: <Radar className="h-4 w-4 text-[var(--success)]" />,
       run: () => void autoDiscoverAndConnect(),
     },
     {

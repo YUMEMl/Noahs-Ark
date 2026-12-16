@@ -390,7 +390,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
                   <button
                     type="button"
                     onClick={() => void handleRemovePrefix(prefix)}
-                    className="opacity-60 hover:text-rose-400 hover:opacity-100"
+                    className="opacity-60 hover:text-[var(--danger)] hover:opacity-100"
                     aria-label={tr(
                       lang,
                       `${prefix} を削除`,
@@ -528,7 +528,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               </div>
             </div>
             {routerErr && (
-              <p className="text-xs text-rose-400">{routerErr}</p>
+              <p className="text-xs text-[var(--danger)]">{routerErr}</p>
             )}
           </div>
 
@@ -593,8 +593,8 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               <p
                 className={`font-mono text-xs tabular-nums ${
                   routerTestResult.ok
-                    ? "text-emerald-400"
-                    : "text-rose-400"
+                    ? "text-[var(--success)]"
+                    : "text-[var(--danger)]"
                 }`}
               >
                 {routerTestResult.ok

@@ -295,7 +295,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                         ),
                       )
                     }
-                    className="rounded p-1 hover:text-rose-400"
+                    className="rounded p-1 hover:text-[var(--danger)]"
                     style={{ color: "var(--text-muted)" }}
                     aria-label={tr(
                       lang,
@@ -822,7 +822,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                     style={inputStyle}
                   />
                   {jsonSchemaError && (
-                    <p className="mt-1 text-[10.5px] text-rose-400">
+                    <p className="mt-1 text-[10.5px] text-[var(--danger)]">
                       {jsonSchemaError}
                     </p>
                   )}
@@ -923,7 +923,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                   ),
                 )
               }
-              className="rounded p-1.5 hover:text-rose-400"
+              className="rounded p-1.5 hover:text-[var(--danger)]"
               style={{ color: "var(--text-muted)" }}
               aria-label={tr(
                 lang,

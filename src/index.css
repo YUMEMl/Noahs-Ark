@@ -37,6 +37,16 @@
   --status-error: #f87171;
   --status-error-soft: rgba(248, 113, 113, 0.075);
   --status-error-border: rgba(248, 113, 113, 0.22);
+  /* 状態の色（失敗・成功・注意）。画面ごとに Tailwind の赤・緑・黄を直書きしない */
+  --danger: var(--status-error);
+  --danger-soft: rgba(248, 113, 113, 0.12);
+  --danger-border: var(--status-error-border);
+  --success: var(--activity-success);
+  --success-soft: var(--activity-success-soft);
+  --success-border: rgba(101, 201, 154, 0.25);
+  --warning: #f5b14a;
+  --warning-soft: rgba(245, 177, 74, 0.12);
+  --warning-border: rgba(245, 177, 74, 0.28);
   --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
   --text-primary: #ececec;
@@ -139,6 +149,11 @@ html.light {
   --status-error: #be123c;
   --status-error-soft: rgba(190, 18, 60, 0.055);
   --status-error-border: rgba(190, 18, 60, 0.2);
+  --danger-soft: rgba(190, 18, 60, 0.08);
+  --success-border: rgba(39, 132, 91, 0.25);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.09);
+  --warning-border: rgba(180, 83, 9, 0.25);
   --hero-accent-1: #18181b;
   --hero-accent-2: #52525b;
   --hero-accent-3: #27272a;
@@ -848,6 +863,19 @@ html.is-panel-resizing .panel-resize-handle::after {
   font-family: var(--font-sans, inherit);
 }
 
+/* チャット行の「…」メニュー（position: fixed で置く） */
+.session-row-menu {
+  min-width: 11rem;
+  right: auto;
+  z-index: 120;
+}
+
+.header-more-popover .session-row-menu-danger:hover,
+.header-more-popover .session-row-menu-danger.is-armed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .sidebar-more-popover {
   left: 0;
   right: 0;
@@ -925,8 +953,12 @@ html.is-panel-resizing .panel-resize-handle::after {
   width: 100%;
 }
 
-.assistant-activity-state.is-complete {
-  color: var(--activity-success);
+/* 考えただけの回答：枠なしで 1 行 */
+.assistant-activity-card.is-plain {
+  margin: 0.1rem 0 0.6rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 /* Tool calls: one line each (mark, name, argument summary); result opens on click */
@@ -1109,14 +1141,17 @@ button.activity-file-diff-action:focus-visible {
   border-color: var(--border-subtle) !important;
 }
 
+/* 計測値は枠なしの小さな補足。回答にマウスを乗せたとき（またはフォーカス時）だけ見せる */
 .assistant-message-metrics {
-  min-height: 1.6rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
-  padding: 0.15rem 0.6rem;
-  background: var(--bg-surface);
-  color: var(--text-muted) !important;
+  color: var(--text-muted);
   line-height: 1.2;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-snappy);
+}
+
+.assistant-message:hover .assistant-message-metrics,
+.assistant-message:focus-within .assistant-message-metrics {
+  opacity: 1;
 }
 
 @media (max-width: 640px) {
@@ -1142,18 +1177,43 @@ button.activity-file-diff-action:focus-visible {
   letter-spacing: 0.04em;
 }
 
+/* 文字だけのタブ：選択中は下線 */
 .inspector-tabs {
-  border: 1px solid var(--border-subtle);
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-subtle);
+  scrollbar-width: none;
 }
 
 .inspector-tab {
-  min-width: 0;
-  min-height: 2rem;
+  position: relative;
+  flex-shrink: 0;
+  padding: 0.5rem 0 0.55rem;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
+  color: var(--text-secondary);
+  transition: color var(--dur-fast) var(--ease-snappy);
+}
+
+.inspector-tab:hover {
+  color: var(--text-primary);
 }
 
 .inspector-tab.is-active {
-  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+}
+
+.inspector-tab.is-active::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--text-primary);
 }
 
 .inspector-content {
@@ -1440,14 +1500,8 @@ input[type="range"].insp-range {
     padding-left: 0.5rem;
   }
 
-  .inspector-tab {
-    gap: 0.2rem;
-    font-size: 0.625rem;
-  }
-
-  .inspector-tab svg {
-    width: 0.7rem;
-    height: 0.7rem;
+  .inspector-tabs {
+    gap: 0.75rem;
   }
 
   .inspector-content {
@@ -2308,4 +2362,18 @@ header[data-tauri-drag-region],
 .radio-row[aria-checked="true"] .radio-dot {
   border-color: var(--accent);
   background-color: var(--accent);
+}
+
+/* Quick Ask の操作ボタン：枠なしの小さなボタン */
+.quick-ask-action {
+  border-radius: var(--radius-sm);
+  padding: 0.25rem 0.5rem;
+  font-size: 11px;
+  color: var(--text-secondary);
+  transition: background-color var(--dur-fast) var(--ease-snappy), color var(--dur-fast) var(--ease-snappy);
+}
+
+.quick-ask-action:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
 }

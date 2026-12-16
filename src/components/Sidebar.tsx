@@ -78,6 +78,43 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   const showToast = useChatStore((s) => s.showToast);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  // 各チャット行の「…」メニュー（右クリックでも開く）。サイドバーは overflow: hidden のため fixed で置く
+  const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const rowMenuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!rowMenu) return;
+    const onPointer = (e: PointerEvent) => {
+      const el = e.target as Element | null;
+      // 「…」ボタン自身はトグルに任せる（ここで閉じると、直後のクリックで開き直してしまう）
+      if (el?.closest?.("[data-row-menu-trigger]")) return;
+      if (!rowMenuRef.current?.contains(el as Node)) setRowMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setRowMenu(null);
+    };
+    const onScroll = () => setRowMenu(null);
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", onScroll);
+    window.addEventListener("wheel", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("wheel", onScroll);
+    };
+  }, [rowMenu]);
+  const openRowMenu = (id: string, x: number, y: number) => {
+    const MENU_W = 176;
+    const MENU_H = 150;
+    setRowMenu({
+      id,
+      x: Math.max(8, Math.min(x, window.innerWidth - MENU_W - 8)),
+      y: y + MENU_H > window.innerHeight - 8 ? Math.max(8, y - MENU_H) : y,
+    });
+  };
   const [editTitle, setEditTitle] = useState("");
   const [indexingWs, setIndexingWs] = useState(false);
 
@@ -194,7 +231,14 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     const isEditing = editingId === session.id;
 
     return (
-      <li key={session.id}>
+      <li
+        key={session.id}
+        onContextMenu={(e) => {
+          if (isEditing) return;
+          e.preventDefault();
+          openRowMenu(session.id, e.clientX, e.clientY);
+        }}
+      >
         <div
           className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors duration-100 ${
             active
@@ -254,7 +298,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
                 {session.temporary ? (
-                  <EyeOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
                 ) : session.pinned ? (
                   <Pin
                     className="h-3 w-3 shrink-0"
@@ -271,89 +315,29 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 )}
               </button>
 
-              <div className="ml-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void togglePinSession(session.id);
-                  }}
-                  className="rounded p-1 transition-colors duration-100 hover:bg-black/10 hover:text-amber-400 dark:hover:bg-white/10"
-                  style={{ color: "var(--text-muted)" }}
-                  title={
-                    session.pinned
-                      ? tr(lang, "ピン解除", "Unpin")
-                      : tr(lang, "ピン留め", "Pin")
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (rowMenu?.id === session.id) {
+                    setRowMenu(null);
+                    return;
                   }
-                  aria-label={
-                    session.pinned
-                      ? tr(lang, "ピン解除", "Unpin")
-                      : tr(lang, "ピン留め", "Pin")
-                  }
-                >
-                  <Pin className="h-3 w-3" />
-                </button>
-                {!session.temporary && (
-                  <button
-                    type="button"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      if (!(await archiveSession(session.id, true))) return;
-                      showToast(
-                        tr(
-                          lang,
-                          `「${session.title}」をアーカイブしました`,
-                          `Archived "${session.title}"`,
-                        ),
-                        "info",
-                        {
-                          action: {
-                            label: tr(lang, "元に戻す", "Undo"),
-                            run: () => void archiveSession(session.id, false),
-                          },
-                        },
-                      );
-                    }}
-                    className="rounded p-1 transition-colors duration-100 hover:bg-black/10 dark:hover:bg-white/10"
-                    style={{ color: "var(--text-muted)" }}
-                    title={tr(lang, "アーカイブ", "Archive")}
-                    aria-label={tr(lang, "アーカイブ", "Archive")}
-                  >
-                    <Archive className="h-3 w-3" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    startRename(session.id, session.title);
-                  }}
-                  className="rounded p-1 transition-colors duration-100 hover:bg-black/10 dark:hover:bg-white/10"
-                  style={{ color: "var(--text-muted)" }}
-                  title={tr(lang, "名前変更", "Rename")}
-                  aria-label={tr(lang, "名前変更", "Rename")}
-                >
-                  <Pencil className="h-3 w-3" />
-                </button>
-                <ConfirmButton
-                  stopPropagation
-                  onConfirm={() => void deleteSession(session.id)}
-                  className="rounded p-1 transition-colors duration-100 hover:bg-black/10 hover:text-rose-400 dark:hover:bg-white/10"
-                  style={{ color: "var(--text-muted)" }}
-                  armedClassName="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/10 dark:hover:bg-white/10"
-                  armedStyle={{ color: "var(--status-error)" }}
-                  title={tr(lang, "削除", "Delete")}
-                  aria-label={tr(lang, "削除", "Delete")}
-                  confirmTitle={tr(
-                    lang,
-                    "もう一度押すと完全に削除します",
-                    "Click again to delete permanently",
-                  )}
-                  confirmLabel={tr(lang, "削除する", "Delete")}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </ConfirmButton>
-              </div>
+                  const r = e.currentTarget.getBoundingClientRect();
+                  openRowMenu(session.id, r.right - 176, r.bottom + 4);
+                }}
+                className={`ml-1 shrink-0 rounded p-1 transition-opacity duration-100 hover:bg-[var(--bg-surface-hover)] focus-visible:opacity-100 group-hover:opacity-100 ${
+                  rowMenu?.id === session.id ? "opacity-100" : "opacity-0"
+                }`}
+                style={{ color: "var(--text-muted)" }}
+                data-row-menu-trigger=""
+                aria-haspopup="menu"
+                aria-expanded={rowMenu?.id === session.id}
+                title={tr(lang, "その他の操作", "More actions")}
+                aria-label={tr(lang, `「${session.title}」のその他の操作`, `More actions for "${session.title}"`)}
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
             </>
           )}
         </div>
@@ -519,7 +503,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
               `Work folder: ${workspaceDir} (click to change)`,
             )}
           >
-            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
             <span className="truncate">{workspaceLabel}</span>
             {indexingWs && (
               <span className="ml-auto shrink-0 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
@@ -589,6 +573,88 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
           </span>
         </button>
       </div>
+
+      {rowMenu &&
+        (() => {
+          const target = sessions.find((x) => x.id === rowMenu.id);
+          if (!target) return null;
+          const close = () => setRowMenu(null);
+          return (
+            <div
+              ref={rowMenuRef}
+              role="menu"
+              aria-label={tr(lang, "チャットの操作", "Chat actions")}
+              className="header-more-popover ui-popover session-row-menu"
+              style={{ position: "fixed", left: rowMenu.x, top: rowMenu.y }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  void togglePinSession(target.id);
+                }}
+              >
+                <Pin className="h-3.5 w-3.5" />
+                {target.pinned ? tr(lang, "ピン留めを外す", "Unpin") : tr(lang, "ピン留め", "Pin")}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close();
+                  startRename(target.id, target.title);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {tr(lang, "名前を変更", "Rename")}
+              </button>
+              {!target.temporary && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={async () => {
+                    close();
+                    if (!(await archiveSession(target.id, true))) return;
+                    showToast(
+                      tr(lang, `「${target.title}」をアーカイブしました`, `Archived "${target.title}"`),
+                      "info",
+                      {
+                        action: {
+                          label: tr(lang, "元に戻す", "Undo"),
+                          run: () => void archiveSession(target.id, false),
+                        },
+                      },
+                    );
+                  }}
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  {tr(lang, "アーカイブ", "Archive")}
+                </button>
+              )}
+              <div className="my-0.5 border-t" role="separator" style={{ borderColor: "var(--border-subtle)" }} />
+              <ConfirmButton
+                role="menuitem"
+                onConfirm={() => {
+                  close();
+                  void deleteSession(target.id);
+                }}
+                className="session-row-menu-danger"
+                armedClassName="session-row-menu-danger is-armed"
+                confirmTitle={tr(lang, "もう一度押すと完全に削除します", "Click again to delete permanently")}
+                confirmLabel={
+                  <>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {tr(lang, "もう一度押して削除", "Click again to delete")}
+                  </>
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {tr(lang, "削除", "Delete")}
+              </ConfirmButton>
+            </div>
+          );
+        })()}
     </aside>
   );
 }

@@ -156,8 +156,8 @@ export function SessionsTab() {
                     "info",
                   );
                 }}
-                className="rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
-                armedClassName="rounded-md border border-rose-500/60 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-400"
+                className="rounded-md border border-[var(--danger-border)] px-2 py-1 text-[11px] text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                armedClassName="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2 py-1 text-[11px] font-medium text-[var(--danger)]"
                 confirmTitle={tr(
                   lang,
                   "もう一度押すと完全に削除します（取り消せません）",

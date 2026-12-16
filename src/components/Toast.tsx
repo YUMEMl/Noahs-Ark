@@ -26,7 +26,7 @@ export function ToastBanner() {
         }}
       >
         {toast.tone === "success" ? (
-          <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
         ) : isError ? (
           <AlertCircle
             className="mt-px h-3.5 w-3.5 shrink-0"

@@ -41,8 +41,8 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
       memories.length > 0 ? (
         <ConfirmButton
           onConfirm={() => void clearMemories()}
-          className="text-[11px] text-rose-400 hover:underline"
-          armedClassName="text-[11px] font-semibold text-rose-400 hover:underline"
+          className="text-[11px] text-[var(--danger)] hover:underline"
+          armedClassName="text-[11px] font-semibold text-[var(--danger)] hover:underline"
           confirmTitle={tr(
             lang,
             `もう一度押すと ${memories.length} 件のメモリをすべて削除します（取り消せません）`,
@@ -103,7 +103,7 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
           <button
             type="button"
             onClick={() => void deleteMemory(mem.id)}
-            className="shrink-0 rounded p-1 hover:text-rose-400"
+            className="shrink-0 rounded p-1 hover:text-[var(--danger)]"
             style={{ color: "var(--text-muted)" }}
             aria-label={tr(lang, "メモリを削除", "Delete memory")}
           >

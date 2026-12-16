@@ -676,7 +676,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleWindowAction("close")}
-                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
+                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
                 title={tr(lang, "閉じる", "Close")}
                 aria-label={tr(lang, "閉じる", "Close")}
               >
@@ -726,7 +726,7 @@ export default function App() {
                   className="ml-2 inline-flex items-center gap-1 text-[11px]"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  <Check className="h-3 w-3 text-emerald-400" />
+                  <Check className="h-3 w-3 text-[var(--success)]" />
                   {tr(lang, "保存しました", "Saved")}
                 </span>
               )}
@@ -754,7 +754,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleWindowAction("close")}
-                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
+                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
                 title={tr(lang, "閉じる", "Close")}
                 aria-label={tr(lang, "閉じる", "Close")}
               >
@@ -846,7 +846,7 @@ export default function App() {
 
               {config?.offlineMode && (
                 <span
-                  className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-amber-400"
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-[var(--warning)]"
                   style={{ backgroundColor: "var(--nav-active-bg)" }}
                   title={tr(
                     lang,
@@ -875,10 +875,10 @@ export default function App() {
                   className={`h-1.5 w-1.5 rounded-full ${
                     connectionStatus === "connected"
                       ? serverIsSleeping
-                        ? "bg-amber-400"
-                        : "bg-emerald-400"
+                        ? "bg-[var(--warning)]"
+                        : "bg-[var(--success)]"
                       : connectionStatus === "error"
-                        ? "bg-rose-400"
+                        ? "bg-[var(--danger)]"
                         : "bg-zinc-500"
                   }`}
                 />
@@ -1012,7 +1012,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleWindowAction("close")}
-                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
+                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-[var(--danger)] hover:text-white"
                 title={tr(lang, "閉じる", "Close")}
                 aria-label={tr(lang, "閉じる", "Close")}
               >
@@ -1091,20 +1091,16 @@ export default function App() {
               {lastError && (compareMode || !currentSession?.messages.length) && (
                 <div className="mx-auto mt-2 w-full max-w-[768px] px-4">
                   <div
-                    className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-                      isLight
-                        ? "border-rose-200 bg-rose-50 text-rose-700"
-                        : "border-rose-500/25 bg-rose-500/10 text-rose-200"
-                    }`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[var(--danger)]" />
                       <span className="truncate">{lastError}</span>
                     </span>
                     <button
                       type="button"
                       onClick={clearError}
-                      className="rounded p-0.5 hover:bg-rose-500/20"
+                      className="rounded p-0.5 hover:bg-[var(--danger-soft)]"
                       aria-label={tr(lang, "エラーを閉じる", "Dismiss error")}
                     >
                       <X className="h-3.5 w-3.5" />

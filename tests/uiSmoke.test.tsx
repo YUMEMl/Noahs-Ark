@@ -721,8 +721,9 @@ describe("UI component render smoke & design-system invariants", () => {
         }}
       />,
     );
-    // 1) Green Complete state & compact 1-line tool summaries (including subdir, steps fallback, and U+180E escaping)
-    expect(htmlEn).toContain("assistant-activity-state is-complete");
+    // 1) A finished turn shows no extra "Complete" badge; compact 1-line tool summaries (including subdir, steps fallback, and U+180E escaping)
+    expect(htmlEn).not.toContain("assistant-activity-state");
+    expect(htmlEn).not.toContain(">Complete<");
     expect(htmlEn).toContain("src/lib</span>");
     expect(htmlEn).toContain("Audit origin reset</span>");
     expect(htmlEn).toContain("git⟦U+180E⟧status");

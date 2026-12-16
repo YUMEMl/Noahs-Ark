@@ -1,8 +1,9 @@
-import { ArrowUp, Camera, ClipboardPaste, Sparkles, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardPaste, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
 import { useChatStore } from "../store/chatStore";
+import { SegmentedControl } from "./ui/SegmentedControl";
 import type { ImageAttachment } from "../types/llm";
 
 const TEMP_CHAT_PREF_KEY = "noahs_ark_quick_ask_temp_chat";
@@ -174,15 +175,8 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div className="flex items-center gap-2 text-xs font-medium">
-            <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
             <span>{tr(lang, "クイック質問", "Quick Ask")}</span>
-            <span
-              className="rounded px-1.5 py-0.5 font-mono text-[10px]"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                color: "var(--text-muted)",
-              }}
-            >
+            <span className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>
               Alt+Shift+Space
             </span>
           </div>
@@ -252,11 +246,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
               <button
                 type="button"
                 onClick={() => void pasteClipboard()}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/5 dark:hover:bg-white/5"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-secondary)",
-                }}
+                className="quick-ask-action inline-flex items-center gap-1"
               >
                 <ClipboardPaste className="h-3 w-3" />
                 {tr(lang, "クリップボードから貼り付け", "Paste from clipboard")}
@@ -265,11 +255,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
                 type="button"
                 disabled={capturing}
                 onClick={() => void handleCaptureScreen()}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-40"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-secondary)",
-                }}
+                className="quick-ask-action inline-flex items-center gap-1 disabled:opacity-40"
               >
                 <Camera className="h-3 w-3" />
                 {capturing
@@ -281,11 +267,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
                   key={p.label}
                   type="button"
                   onClick={() => void pasteClipboard(p.prefix)}
-                  className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/5 dark:hover:bg-white/5"
-                  style={{
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
+                  className="quick-ask-action"
                 >
                   {p.label}
                 </button>
@@ -293,29 +275,25 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <label
-                className="flex cursor-pointer items-center gap-1.5 text-[11px]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                <input
-                  type="checkbox"
-                  checked={useTempChat}
-                  onChange={(e) => {
-                    setUseTempChat(e.target.checked);
-                    try {
-                      window.localStorage.setItem(
-                        TEMP_CHAT_PREF_KEY,
-                        e.target.checked ? "1" : "0",
-                      );
-                    } catch {
-                      // 保存できなくても今回の選択は有効
-                    }
-                  }}
-                />
-                {useTempChat
-                  ? tr(lang, "一時チャットで聞く", "Ask in a temporary chat")
-                  : tr(lang, "今のチャットに送る", "Send to the current chat")}
-              </label>
+              {/* 送り先は 2 択なので、ブラウザ標準のチェックボックスではなく切り替えにする */}
+              <SegmentedControl
+                size="sm"
+                value={useTempChat ? "temp" : "current"}
+                ariaLabel={tr(lang, "送り先", "Send to")}
+                onChange={(v) => {
+                  const next = v === "temp";
+                  setUseTempChat(next);
+                  try {
+                    window.localStorage.setItem(TEMP_CHAT_PREF_KEY, next ? "1" : "0");
+                  } catch {
+                    // 保存できなくても今回の選択は有効
+                  }
+                }}
+                options={[
+                  { value: "temp", label: tr(lang, "一時チャット", "Temporary chat") },
+                  { value: "current", label: tr(lang, "今のチャット", "Current chat") },
+                ]}
+              />
               <button
                 type="button"
                 onClick={() => void handleSubmit()}

@@ -824,11 +824,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         <button
           type="button"
           onClick={scrollToBottom}
-          className={`absolute bottom-32 right-6 flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs shadow-md transition-colors duration-100 ${
-            isLight
-              ? "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100"
-              : "border-white/[0.1] bg-[#16171a] text-zinc-200 hover:bg-[#1f2025]"
-          }`}
+          className="absolute bottom-32 right-6 flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] shadow-[var(--shadow-sm)] transition-colors duration-100 hover:bg-[var(--bg-surface-hover)]"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           {tr(lang, "最新へ", "Latest")}
@@ -855,9 +851,9 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="command-approval-title">
                   {pendingCommandApproval.risk === "high_risk" ? (
-                    <ShieldAlert className="h-4 w-4 text-red-400" />
+                    <ShieldAlert className="h-4 w-4 text-[var(--danger)]" />
                   ) : (
-                    <Terminal className="h-4 w-4 text-amber-400" />
+                    <Terminal className="h-4 w-4 text-[var(--warning)]" />
                   )}
                   <span style={{ color: "var(--text-primary)" }}>
                     {pendingCommandApproval.risk === "high_risk"
@@ -888,7 +884,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                     </span>
                   )}
                   {approvalView.hasHiddenChars && (
-                    <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-400">
+                    <span className="rounded bg-[var(--danger-soft)] px-1.5 py-0.5 text-[10px] text-[var(--danger)]">
                       {tr(
                         lang,
                         "⚠ 制御/不可視文字を可視化",

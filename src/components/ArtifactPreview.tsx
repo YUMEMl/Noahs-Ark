@@ -34,7 +34,7 @@ export function ArtifactPreview() {
     return `<!doctype html><html><head><meta charset="utf-8"/>${STRICT_ARTIFACT_CSP}</head><body>${stripped}</body></html>`;
   };
   const srcDoc = isSvg
-    ? `<!doctype html><html><head><meta charset="utf-8"/>${STRICT_ARTIFACT_CSP}<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#141416;color:#ececed;font-family:system-ui,sans-serif;}svg{max-width:100%;max-height:95vh;}</style></head><body>${artifact.code}</body></html>`
+    ? `<!doctype html><html><head><meta charset="utf-8"/>${STRICT_ARTIFACT_CSP}<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:${isLight ? "#ffffff" : "#141416"};color:${isLight ? "#0d0d0d" : "#ececed"};font-family:system-ui,sans-serif;}svg{max-width:100%;max-height:95vh;}</style></head><body>${artifact.code}</body></html>`
     : sanitizeHtmlForPreview(artifact.code);
 
   const handleDownload = () => {
@@ -151,11 +151,7 @@ export function ArtifactPreview() {
 
       {view === "preview" && hasInlineScript && (
         <div
-          className={`flex items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px] ${
-            isLight
-              ? "border-amber-500/20 bg-amber-500/10 text-amber-800"
-              : "border-amber-500/20 bg-amber-500/10 text-amber-200"
-          }`}
+          className="flex items-center justify-between gap-2 border-b border-[var(--warning-border)] bg-[var(--warning-soft)] px-3 py-1.5 text-[11px] text-[var(--warning)]"
         >
           <span>
             {tr(
@@ -178,7 +174,7 @@ export function ArtifactPreview() {
             className="h-full w-full border-0 bg-white"
           />
         ) : (
-          <pre className="h-full overflow-auto bg-[#121214] p-4 font-mono text-xs leading-relaxed text-zinc-200">
+          <pre className="h-full overflow-auto bg-[var(--bg-app)] p-4 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
             <code>{artifact.code}</code>
           </pre>
         )}

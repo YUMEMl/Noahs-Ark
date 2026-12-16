@@ -629,7 +629,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
               </span>
             </div>
             {(!updateInfo.assetUrl || !updateInfo.assetSha256) && (
-              <p className="text-[10.5px] text-amber-500">
+              <p className="text-[10.5px] text-[var(--warning)]">
                 {tr(
                   lang,
                   "このリリースには自動検証用ファイルまたは SHA256SUMS.txt が見つかりませんでした。GitHub Releases から手動更新してください。",
@@ -669,7 +669,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         )}
 
         {updateError && (
-          <p className="mt-2 text-[11px] text-rose-500">{updateError}</p>
+          <p className="mt-2 text-[11px] text-[var(--danger)]">{updateError}</p>
         )}
       </div>
       <div

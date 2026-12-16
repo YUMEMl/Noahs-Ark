@@ -230,7 +230,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
                   <span className="truncate font-mono text-[11.5px]">
                     {srv.label} · {srv.apiUrl}
                   </span>
-                  <span className="font-mono text-[11px] text-emerald-400">
+                  <span className="font-mono text-[11px] text-[var(--success)]">
                     {srv.latencyMs}ms
                   </span>
                 </button>
@@ -241,7 +241,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
         {checkResult && (
           <p
             className={`mt-2 font-mono text-xs ${
-              checkResult.ok ? "text-emerald-400" : "text-rose-400"
+              checkResult.ok ? "text-[var(--success)]" : "text-[var(--danger)]"
             }`}
           >
             {checkResult.ok
@@ -285,7 +285,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
                   setApiKeyDraft("");
                   void setApiKey("").then((ok) => ok && onSavedPulse());
                 }}
-                className="shrink-0 rounded-md border border-rose-500/30 px-2 text-[11px] text-rose-400"
+                className="shrink-0 rounded-md border border-[var(--danger-border)] px-2 text-[11px] text-[var(--danger)]"
               >
                 {tr(lang, "削除", "Clear")}
               </button>
@@ -414,7 +414,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
                 },
               );
             }}
-            className="rounded p-1.5 hover:text-rose-400"
+            className="rounded p-1.5 hover:text-[var(--danger)]"
             style={{ color: "var(--text-muted)" }}
             aria-label={tr(
               lang,

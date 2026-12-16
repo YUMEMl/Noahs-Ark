@@ -86,11 +86,8 @@ export function CompareView() {
     }
   };
 
-  const inputCls = `rounded-lg border px-2 py-1 text-xs outline-none transition ${
-    isLight
-      ? "border-black/10 bg-white text-zinc-900 focus:border-black/25"
-      : "border-white/[0.08] bg-[#19191c] text-zinc-100 focus:border-white/25"
-  }`;
+  const inputCls =
+    "rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none transition focus:border-[var(--border-strong)]";
 
   const renderSlot = (
     slot: "left" | "right",
@@ -174,7 +171,7 @@ export function CompareView() {
 
         <div className="flex-1 overflow-y-auto p-4 text-sm">
           {res.error && (
-            <p className="rounded-lg border border-rose-800 bg-rose-950/50 p-2.5 text-xs text-rose-300">
+            <p className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] p-2.5 text-xs text-[var(--danger)]">
               {res.error}
             </p>
           )}

@@ -240,7 +240,7 @@ export function LocalServerSection({
             type="button"
             onClick={() => void handleServerStop()}
             disabled={serverBusy}
-            className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 px-2.5 py-1 text-xs font-medium text-rose-400 hover:bg-rose-500/10"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--danger-border)] px-2.5 py-1 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
           >
             <Square className="h-3 w-3 fill-current" />
             {tr(lang, "停止", "Stop")}
@@ -269,9 +269,9 @@ export function LocalServerSection({
           <span
             className={`h-2 w-2 rounded-full ${
               serverStatus.phase === "starting"
-                ? "bg-amber-400"
+                ? "bg-[var(--warning)]"
                 : serverStatus.running
-                  ? "bg-emerald-400"
+                  ? "bg-[var(--success)]"
                   : "bg-zinc-500"
             }`}
           />
@@ -292,7 +292,7 @@ export function LocalServerSection({
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 serverStatus.routerRunning
-                  ? "bg-emerald-400"
+                  ? "bg-[var(--success)]"
                   : "bg-zinc-500"
               }`}
             />
@@ -320,7 +320,7 @@ export function LocalServerSection({
         className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[11px]"
         style={{ ...hairline, backgroundColor: "var(--bg-muted)" }}
       >
-        <span className="text-amber-500">
+        <span className="text-[var(--warning)]">
           {tr(
             lang,
             "変更はまだ反映されていません。サーバーを再起動すると反映されます",
@@ -1285,7 +1285,7 @@ export function LocalServerSection({
       </div>
 
       {(serverErr || serverStatus.lastError) && (
-        <p className="text-xs text-rose-400">
+        <p className="text-xs text-[var(--danger)]">
           {serverErr ?? serverStatus.lastError}
         </p>
       )}
@@ -1440,7 +1440,7 @@ export function LocalServerSection({
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {bridgeCopied === "ps" ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
+                    <Check className="h-3 w-3 text-[var(--success)]" />
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
@@ -1474,7 +1474,7 @@ export function LocalServerSection({
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {bridgeCopied === "sh" ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
+                    <Check className="h-3 w-3 text-[var(--success)]" />
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
@@ -1528,7 +1528,7 @@ export function LocalServerSection({
                     </span>
                   </span>
                   {bridgeCopied === item.id ? (
-                    <Check className="h-3 w-3 shrink-0 text-emerald-400" />
+                    <Check className="h-3 w-3 shrink-0 text-[var(--success)]" />
                   ) : (
                     <Copy className="h-3 w-3 shrink-0" style={{ color: "var(--text-muted)" }} />
                   )}

@@ -1,10 +1,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
-  BookOpen,
-  Brain,
   ChevronDown,
   ChevronRight,
-  Cpu,
   FileCode2,
   FolderOpen,
   FolderPlus,
@@ -13,7 +10,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sliders,
   Square,
   Trash2,
 } from "lucide-react";
@@ -259,12 +255,12 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
     )
     .filter(({ call }) => Boolean(call.diff || call.checkpointId))
     .reverse();
-  const tabs: { id: DrawerTab; label: string; icon: typeof Sliders }[] = [
-    { id: "params", label: tr(lang, "推論", "Sampling"), icon: Sliders },
-    { id: "rag", label: "RAG", icon: BookOpen },
-    { id: "memory", label: tr(lang, "メモリ", "Memory"), icon: Brain },
-    { id: "server", label: tr(lang, "サーバー", "Server"), icon: Cpu },
-    { id: "changes", label: tr(lang, "変更", "Changes"), icon: FileCode2 },
+  const tabs: { id: DrawerTab; label: string }[] = [
+    { id: "params", label: tr(lang, "推論", "Sampling") },
+    { id: "rag", label: "RAG" },
+    { id: "memory", label: tr(lang, "メモリ", "Memory") },
+    { id: "server", label: tr(lang, "サーバー", "Server") },
+    { id: "changes", label: tr(lang, "変更", "Changes") },
   ];
 
   return (
@@ -288,29 +284,25 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
         </button>
       </div>
 
-      <div className="inspector-tabs-wrap px-3 pb-3 pt-1">
+      {/* 文字だけのタブ。アイコン付きのピルだと幅が足りず「推…」のように切れていた */}
+      <div className="inspector-tabs-wrap px-3">
         <div
-          className="inspector-tabs grid grid-cols-5 gap-0.5 rounded-xl p-1"
-          style={{ backgroundColor: "var(--bg-muted)" }}
+          role="tablist"
+          aria-label={tr(lang, "インスペクター", "Inspector")}
+          className="inspector-tabs"
         >
           {tabs.map((item) => {
-            const Icon = item.icon;
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(item.id)}
-                className={`inspector-tab flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-all duration-150 ${
-                  active ? "is-active shadow-sm" : "opacity-70 hover:opacity-100"
-                }`}
-                style={{
-                  backgroundColor: active ? "var(--bg-elevated)" : "transparent",
-                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                }}
+                className={`inspector-tab${active ? " is-active" : ""}`}
               >
-                <Icon className="h-3 w-3 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                {item.label}
               </button>
             );
           })}
@@ -529,7 +521,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                           vramRatio > 0.88
                             ? "var(--activity-error)"
                             : vramRatio > 0.72
-                              ? "#f59e0b"
+                              ? "var(--warning)"
                               : "var(--text-secondary)",
                       }}
                     />
@@ -983,7 +975,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                             .showError("RAG のソースを削除できませんでした", "Couldn't remove RAG sources", err),
                         );
                       }}
-                      className="insp-text-btn hover:text-rose-400"
+                      className="insp-text-btn hover:text-[var(--danger)]"
                       armedStyle={{ color: "var(--status-error)" }}
                       confirmTitle={tr(
                         lang,
@@ -1109,7 +1101,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                                   <button
                                     type="button"
                                     onClick={() => void ragDeleteSource(src.docPath)}
-                                    className="insp-icon-btn hover:text-rose-400"
+                                    className="insp-icon-btn hover:text-[var(--danger)]"
                                     aria-label={tr(lang, `${src.docName} を削除`, `Remove ${src.docName}`)}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -1234,7 +1226,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                   {memories.length > 0 && (
                     <ConfirmButton
                       onConfirm={() => void clearMemories()}
-                      className="insp-text-btn hover:text-rose-400"
+                      className="insp-text-btn hover:text-[var(--danger)]"
                       armedStyle={{ color: "var(--status-error)" }}
                       confirmTitle={tr(
                         lang,
@@ -1296,7 +1288,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                     <button
                       type="button"
                       onClick={() => void deleteMemory(m.id)}
-                      className="insp-icon-btn shrink-0 hover:text-rose-400"
+                      className="insp-icon-btn shrink-0 hover:text-[var(--danger)]"
                       aria-label={tr(lang, "記憶を削除", "Delete memory")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

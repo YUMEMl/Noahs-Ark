@@ -145,7 +145,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
             type="button"
             disabled={serverBusy}
             onClick={() => void handleQuickStop()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 px-3 py-1.5 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--danger-border)] px-3 py-1.5 text-xs font-medium text-[var(--danger)] transition hover:bg-[var(--danger-soft)] disabled:opacity-40"
           >
             <Square className="h-3 w-3" />
             {tr(lang, "停止", "Stop")}

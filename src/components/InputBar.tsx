@@ -1085,9 +1085,9 @@ export function InputBar({ centered = false }: InputBarProps) {
 
   const permBtnCls =
     permissionLevel === "allow_all"
-      ? "bg-amber-500/12 text-amber-400 hover:bg-amber-500/20"
+      ? "bg-[var(--warning-soft)] text-[var(--warning)] hover:bg-[var(--warning-soft)]"
       : permissionLevel === "auto_review"
-        ? "bg-emerald-500/12 text-emerald-400 hover:bg-emerald-500/20"
+        ? "bg-[var(--success-soft)] text-[var(--success)] hover:bg-[var(--success-soft)]"
         : permissionLevel === "ask"
           ? isLight
             ? "bg-black/[0.06] text-zinc-800 hover:bg-black/[0.1]"
@@ -1259,7 +1259,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       setImages((prev) => prev.filter((_, i) => i !== idx));
                       setImageSizes((prev) => prev.filter((_, i) => i !== idx));
                     }}
-                    className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white hover:bg-rose-600"
+                    className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white hover:bg-[var(--danger)]"
                     aria-label={tr(lang, `${img.name} を外す`, `Remove ${img.name}`)}
                   >
                     <X className="h-3 w-3" />
@@ -1303,7 +1303,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                         prev.filter((item) => item.id !== file.id),
                       )
                     }
-                    className="text-zinc-400 hover:text-rose-400"
+                    className="text-zinc-400 hover:text-[var(--danger)]"
                     aria-label={tr(lang, `${file.name} を外す`, `Remove ${file.name}`)}
                   >
                     <X className="h-3 w-3" />
@@ -1328,11 +1328,11 @@ export function InputBar({ centered = false }: InputBarProps) {
           )}
 
           {attachError && (
-            <p className="px-4 pt-2 text-xs text-amber-400">{attachError}</p>
+            <p className="px-4 pt-2 text-xs text-[var(--warning)]">{attachError}</p>
           )}
 
           {slashFeedback && (
-            <p className="px-4 pt-2 text-xs text-emerald-400">{slashFeedback}</p>
+            <p className="px-4 pt-2 text-xs text-[var(--success)]">{slashFeedback}</p>
           )}
 
           <textarea
@@ -1417,7 +1417,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       onClick={() =>
                         void setRouterConfig({ ...routerCfg, enabled: false })
                       }
-                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] transition-colors duration-100 hover:opacity-80"
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] transition-colors duration-100 hover:opacity-80"
                       style={{
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
@@ -1437,7 +1437,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     <button
                       type="button"
                       onClick={() => void setAgentMode(false)}
-                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] transition-colors duration-100 hover:opacity-80"
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] transition-colors duration-100 hover:opacity-80"
                       style={{
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
@@ -1459,7 +1459,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       onClick={() =>
                         void updateRagConfig({ ...config.rag, enabled: false })
                       }
-                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] transition-colors duration-100 hover:opacity-80"
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] transition-colors duration-100 hover:opacity-80"
                       style={{
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
@@ -1479,7 +1479,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     // 誤クリックでロックが外れないよう、ここは表示だけにする（解除は設定から）
                     <span
                       role="status"
-                      className="inline-flex h-6 cursor-default items-center gap-1 rounded-md px-1.5 text-[10.5px] text-amber-400"
+                      className="inline-flex h-6 cursor-default items-center gap-1 rounded-md px-1.5 text-[10.5px] text-[var(--warning)]"
                       style={{ backgroundColor: "var(--nav-active-bg)" }}
                       title={tr(
                         lang,
@@ -1495,7 +1495,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     <button
                       type="button"
                       onClick={() => void setWebSearchEnabled(false)}
-                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] transition-colors duration-100 hover:opacity-80"
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] transition-colors duration-100 hover:opacity-80"
                       style={{
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-secondary)",
@@ -1538,7 +1538,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                 disabled={isStreaming || compacting}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-100 disabled:opacity-35 ${
                   listening
-                    ? "bg-rose-500/15 text-rose-400"
+                    ? "bg-[var(--danger-soft)] text-[var(--danger)]"
                     : isLight
                       ? "text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900"
                       : "text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
@@ -1608,7 +1608,7 @@ export function InputBar({ centered = false }: InputBarProps) {
         {/* ステータスバーがオフで、コンテキストが 65% を超えたときだけ、入力欄の下に使用量と「圧縮」を出す */}
         {!centered && config?.ui.showStatusBar !== true && ctxPct >= 65 && (
           <div
-            className="mt-2 flex items-center justify-center gap-3 px-2 font-mono text-[11px] tabular-nums"
+            className="mt-2 flex items-center justify-center gap-3 px-2 text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}
           >
             {text.length > 0 && (
@@ -1638,9 +1638,9 @@ export function InputBar({ centered = false }: InputBarProps) {
             <span
               className={
                 ctxPct >= 85
-                  ? "text-rose-400"
+                  ? "text-[var(--danger)]"
                   : ctxPct >= 65
-                    ? "text-amber-400"
+                    ? "text-[var(--warning)]"
                     : undefined
               }
               title={`Context: ${estTokens.toLocaleString()} / ${ctxLimit.toLocaleString()} tokens (${ctxPct}%)${

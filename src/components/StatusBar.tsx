@@ -39,9 +39,9 @@ function PermissionMiniIcon({ level }: { level: PermissionLevel }) {
   if (level === "off") return <Ban className="h-3 w-3 opacity-60" />;
   if (level === "ask") return <Hand className="h-3 w-3 text-sky-400" />;
   if (level === "auto_review") {
-    return <ShieldCheck className="h-3 w-3 text-emerald-400" />;
+    return <ShieldCheck className="h-3 w-3 text-[var(--success)]" />;
   }
-  return <ShieldAlert className="h-3 w-3 text-amber-400" />;
+  return <ShieldAlert className="h-3 w-3 text-[var(--warning)]" />;
 }
 
 export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
@@ -148,10 +148,10 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
             className={`h-1.5 w-1.5 rounded-full ${
               connectionStatus === "connected"
                 ? serverIsSleeping
-                  ? "bg-amber-400"
-                  : "bg-emerald-400"
+                  ? "bg-[var(--warning)]"
+                  : "bg-[var(--success)]"
                 : connectionStatus === "error"
-                  ? "bg-rose-400"
+                  ? "bg-[var(--danger)]"
                   : "bg-zinc-500"
             }`}
           />
@@ -319,7 +319,7 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
             `Estimated context usage: ~${estTokens.toLocaleString()} / ${ctxCap.toLocaleString()} tokens (${ctxPct}% · ${ctxSource})`,
           )}
         >
-          <span className={ctxPct > 85 ? "text-amber-400" : undefined}>
+          <span className={ctxPct > 85 ? "text-[var(--warning)]" : undefined}>
             CTX {estTokens >= 1000 ? `${(estTokens / 1000).toFixed(1)}k` : estTokens}/
             {Math.round(ctxCap / 1024)}k
           </span>

@@ -89,11 +89,8 @@ function BranchNav({
 
   return (
     <span
-      className={`inline-flex items-center gap-0.5 rounded-md border px-1 py-0.5 font-mono text-[11px] ${
-        isLight
-          ? "border-black/10 bg-zinc-100 text-zinc-600"
-          : "border-white/10 bg-white/[0.04] text-zinc-400"
-      }`}
+      className="inline-flex items-center gap-0.5 text-[11px] tabular-nums"
+      style={{ color: "var(--text-secondary)" }}
     >
       <button
         type="button"
@@ -288,7 +285,7 @@ function CodeBlock({
           </span>
           {hasBidiOrInvisible && (
             <span
-              className="rounded bg-rose-500/20 px-1.5 py-0.5 font-sans text-[10px] text-rose-400"
+              className="rounded bg-[var(--danger-soft)] px-1.5 py-0.5 font-sans text-[10px] text-[var(--danger)]"
               title={tr(
                 lang,
                 "不可視文字または Unicode BiDi 制御文字が含まれています。表示と実際の実行内容が異なる可能性があります。",
@@ -309,7 +306,7 @@ function CodeBlock({
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 text-emerald-500" />
+                <Check className="h-3 w-3 text-[var(--success)]" />
                 {tr(lang, "コピーしました", "Copied")}
               </>
             ) : (
@@ -481,8 +478,8 @@ function CodeBlock({
         <div
           className={`space-y-2 border-t px-3.5 py-2.5 text-xs ${
             pendingConfirm === "high_risk"
-              ? "border-rose-500/30 bg-rose-500/10 text-rose-400"
-              : "border-amber-500/30 bg-amber-500/10 text-amber-400"
+              ? "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]"
+              : "border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -500,7 +497,7 @@ function CodeBlock({
                     "Approve executing this command? (full wrapped view)",
                   )}
               {confirmPreview.hasHiddenChars && (
-                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                <span className="rounded bg-[var(--danger-soft)] px-1.5 py-0.5 text-[10px] text-[var(--danger)]">
                   {tr(
                     lang,
                     "⚠ 不可視文字を可視化済み",
@@ -527,7 +524,7 @@ function CodeBlock({
                 className="rounded-md px-2.5 py-1 text-[11px] font-medium transition"
                 style={
                   pendingConfirm === "high_risk"
-                    ? { backgroundColor: "#dc2626", color: "#ffffff" }
+                    ? { backgroundColor: "var(--danger)", color: "#ffffff" }
                     : {
                         backgroundColor: "var(--accent)",
                         color: "var(--accent-fg)",
@@ -552,7 +549,7 @@ function CodeBlock({
       )}
 
       {execError && (
-        <div className="border-t border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-400">
+        <div className="border-t border-[var(--danger-border)] bg-[var(--danger-soft)] px-3.5 py-2 text-xs text-[var(--danger)]">
           {execError}
         </div>
       )}
@@ -688,6 +685,10 @@ function MessageBubbleInner({
   onSwitchBranch,
   onSendCommandOutput,
 }: MessageBubbleProps) {
+  // メッセージ下のアイコンボタンの色（ユーザー側・回答側で共通）
+  const iconBtnTone = isLight
+    ? "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
+    : "text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100";
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -805,22 +806,14 @@ function MessageBubbleInner({
       <div ref={rootRef} className="group flex flex-col items-end">
         {editing ? (
           <div
-            className={`w-full max-w-[85%] rounded-lg border p-3 ${
-              isLight
-                ? "border-black/15 bg-white"
-                : "border-white/15 bg-[#1b1c20]"
-            }`}
+            className="w-full max-w-[85%] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3"
           >
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               rows={3}
               autoFocus
-              className={`w-full resize-y rounded-md border p-2.5 text-sm outline-none ${
-                isLight
-                  ? "border-black/10 bg-zinc-50 text-zinc-900 focus:border-black/25"
-                  : "border-white/10 bg-[#121316] text-zinc-100 focus:border-white/25"
-              }`}
+              className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
             />
             <div className="mt-2 flex justify-end gap-2">
               <button
@@ -887,8 +880,9 @@ function MessageBubbleInner({
                 {message.content}
               </div>
             )}
+            {/* 回答側と同じアイコンボタンにそろえる（名前はツールチップと読み上げ用ラベルで伝える） */}
             {!isStreaming && (
-              <div className="mt-1.5 flex items-center gap-2.5 text-[11px] text-zinc-500 opacity-0 transition group-hover:opacity-100">
+              <div className="mt-1 flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
                 <BranchNav
                   message={message}
                   disabled={isStreaming}
@@ -899,18 +893,15 @@ function MessageBubbleInner({
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  className={`flex items-center gap-1 ${
-                    isLight ? "hover:text-zinc-900" : "hover:text-zinc-200"
-                  }`}
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${iconBtnTone}`}
+                  title={copied ? tr(lang, "コピーしました", "Copied") : tr(lang, "コピー", "Copy")}
+                  aria-label={tr(lang, "メッセージをコピー", "Copy message")}
                 >
                   {copied ? (
-                    <Check className="h-3 w-3 text-emerald-500" />
+                    <Check className="h-3.5 w-3.5 text-[var(--success)]" />
                   ) : (
-                    <Copy className="h-3 w-3" />
+                    <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copied
-                    ? tr(lang, "コピーしました", "Copied")
-                    : tr(lang, "コピー", "Copy")}
                 </button>
                 {onEditResend && (
                   <button
@@ -919,19 +910,21 @@ function MessageBubbleInner({
                       setDraft(message.content);
                       setEditing(true);
                     }}
-                    className={`flex items-center gap-1 ${
-                      isLight ? "hover:text-zinc-900" : "hover:text-zinc-200"
-                    }`}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${iconBtnTone}`}
+                    title={tr(lang, "編集", "Edit")}
+                    aria-label={tr(lang, "メッセージを編集", "Edit message")}
                   >
-                    <Pencil className="h-3 w-3" />
-                    {tr(lang, "編集", "Edit")}
+                    <Pencil className="h-3.5 w-3.5" />
                   </button>
                 )}
                 {onDelete && (
                   <ConfirmButton
                     onConfirm={() => onDelete(message.id)}
-                    className="flex items-center gap-1 hover:text-rose-500"
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${iconBtnTone} hover:!text-[var(--danger)]`}
+                    armedClassName="flex h-7 items-center gap-1 rounded-lg bg-[var(--danger-soft)] px-2 text-[11.5px] font-medium"
                     armedStyle={{ color: "var(--status-error)" }}
+                    title={tr(lang, "削除", "Delete")}
+                    aria-label={tr(lang, "メッセージを削除", "Delete message")}
                     confirmTitle={tr(
                       lang,
                       "もう一度押すと、このメッセージと以降の回答を削除します",
@@ -939,13 +932,12 @@ function MessageBubbleInner({
                     )}
                     confirmLabel={
                       <>
-                        <Trash2 className="h-3 w-3" />
-                        {tr(lang, "もう一度押して削除", "Click again to delete")}
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {tr(lang, "削除する", "Delete")}
                       </>
                     }
                   >
-                    <Trash2 className="h-3 w-3" />
-                    {tr(lang, "削除", "Delete")}
+                    <Trash2 className="h-3.5 w-3.5" />
                   </ConfirmButton>
                 )}
               </div>
@@ -957,61 +949,65 @@ function MessageBubbleInner({
   }
 
   const metricsText = formatMetrics(message.metrics);
+  // 普段は速度だけ。TTFT・トークン数・KV キャッシュ率などはツールチップに入れる
+  const metricsShort =
+    message.metrics?.tokensPerSecond != null && message.metrics.tokensPerSecond > 0
+      ? `${message.metrics.tokensPerSecond.toFixed(1)} tok/s`
+      : message.metrics
+        ? `${(message.metrics.durationMs / 1000).toFixed(1)}s`
+        : "";
+  const onlyThinking =
+    !message.taskProgress &&
+    (message.toolCalls ?? []).length === 0 &&
+    (message.ragSources ?? []).length === 0;
   const ragSources = message.ragSources ?? [];
   const toolCalls = message.toolCalls ?? [];
 
   // フラットなリーディングカラム＋1行モノスペースアコーディオン
   return (
     <div ref={rootRef} className="assistant-message group flex flex-col">
+      {/* 自動振り分けの結果は 1 行の補足だけ。判定時間や調整内容はツールチップに入れる */}
       {message.routeDecision && (
         <div
-          className="mb-1.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums"
+          className="mb-1.5 text-[11px]"
           style={{ color: "var(--text-muted)" }}
-          title={
-            message.routeDecision.fallbackReason
-              ? tr(
-                  lang,
-                  `Auto-Router フォールバック: ${message.routeDecision.fallbackReason}`,
-                  `Auto-Router fallback: ${message.routeDecision.fallbackReason}`,
-                )
-              : tr(
-                  lang,
-                  `Auto-Router 判定: ${message.routeDecision.route} (${message.routeDecision.latencyMs}ms)`,
-                  `Auto-Router route: ${message.routeDecision.route} (${message.routeDecision.latencyMs}ms)`,
-                )
-          }
+          title={[
+            message.routeDecision.route === "fallback" && message.routeDecision.fallbackReason
+              ? message.routeDecision.fallbackReason
+              : `${message.routeDecision.latencyMs}ms`,
+            ...message.routeDecision.appliedOverrides,
+          ].join(" · ")}
         >
-          <span>
-            Auto →{" "}
-            <span style={{ color: "var(--text-secondary)" }}>
-              {message.routeDecision.route}
-            </span>
-            {message.routeDecision.appliedOverrides.length > 0
-              ? ` · ${message.routeDecision.appliedOverrides.join(" · ")}`
-              : ""}
-            {message.routeDecision.route === "fallback" &&
-            message.routeDecision.fallbackReason
-              ? ` (${message.routeDecision.fallbackReason})`
-              : ` (${message.routeDecision.latencyMs}ms)`}
-          </span>
+          {message.routeDecision.route === "fallback"
+            ? tr(lang, "自動振り分けできなかったため、主力モデルで回答しました", "Couldn't route automatically, so the main model answered")
+            : tr(
+                lang,
+                `自動振り分け: ${message.routeDecision.route}`,
+                `Routed to ${message.routeDecision.route}`,
+              )}
         </div>
       )}
 
       {(message.taskProgress || toolCalls.length > 0 || ragSources.length > 0 || parsed.reasoning) && (
-        <section className="assistant-activity-card" aria-label={tr(lang, "アクティビティ", "Activity")}>
+        <section
+          className={`assistant-activity-card${onlyThinking ? " is-plain" : ""}`}
+          aria-label={tr(lang, "アクティビティ", "Activity")}
+        >
+          {/* 考えただけの回答は見出しも枠も付けず、「〇秒考えました」の 1 行にする */}
+          {!onlyThinking && (
           <div className="assistant-activity-heading">
             <span className="flex items-center gap-2">
               <Activity className="h-3.5 w-3.5" />
               {tr(lang, "アクティビティ", "Activity")}
             </span>
-            <span
-              className={`assistant-activity-state ${isStreaming ? "" : "is-complete"}`}
-            >
-              {isStreaming
-                ? tr(lang, "実行中", "In progress")
-                : tr(lang, "完了", "Complete")}
-            </span>
+            {/* 終わったことはツールや作業の行で分かるので、「完了」は出さない */}
+            {isStreaming && (
+              <span className="assistant-activity-state">
+                {tr(lang, "実行中", "In progress")}
+              </span>
+            )}
           </div>
+          )}
 
       {message.taskProgress && (
         <TaskProgressCard
@@ -1187,14 +1183,14 @@ function MessageBubbleInner({
                     )
                   : tr(lang, "思考プロセス", "Thinking")}
             </span>
-            <span
-              className="text-[10.5px] tabular-nums"
-              style={{ color: "var(--text-muted)" }}
-            >
-              {isStreaming && parsed.isThinkingOpen && thinkingDurationLabel
-                ? `· ${thinkingDurationLabel} · ${parsed.reasoning.length} chars`
-                : `· ${parsed.reasoning.length} chars`}
-            </span>
+            {isStreaming && parsed.isThinkingOpen && thinkingDurationLabel && (
+              <span
+                className="text-[10.5px] tabular-nums"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {thinkingDurationLabel}
+              </span>
+            )}
           </button>
           <div className="accordion-grid" data-open={thinkOpen}>
             <div className="accordion-inner">
@@ -1428,7 +1424,7 @@ function MessageBubbleInner({
                   aria-label={tr(lang, "回答をコピー", "Copy response")}
                 >
                   {copied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5 text-[var(--success)]" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -1452,7 +1448,7 @@ function MessageBubbleInner({
                       : tr(
                           lang,
                           "音声で読み上げ (Web Speech TTS)",
-                          "Read aloud (web speech TTS)",
+                          "Read aloud (Web Speech API)",
                         )
                   }
                   aria-label={tr(lang, "読み上げ", "Read aloud")}
@@ -1510,10 +1506,10 @@ function MessageBubbleInner({
                   onConfirm={() => onDelete(message.id)}
                   className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
                     isLight
-                      ? "text-zinc-500 hover:bg-rose-500/10 hover:text-rose-600"
-                      : "text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400"
+                      ? "text-zinc-500 hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                      : "text-zinc-400 hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
                   }`}
-                  armedClassName="flex h-7 items-center gap-1 rounded-lg bg-rose-500/10 px-2 text-[11.5px] font-medium"
+                  armedClassName="flex h-7 items-center gap-1 rounded-lg bg-[var(--danger-soft)] px-2 text-[11.5px] font-medium"
                   armedStyle={{ color: "var(--status-error)" }}
                   title={tr(lang, "この回答を削除", "Delete this response")}
                   aria-label={tr(lang, "この回答を削除", "Delete this response")}
@@ -1536,11 +1532,12 @@ function MessageBubbleInner({
 
             {metricsText && (
               <span
-                className="assistant-message-metrics flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums"
-                style={{ color: "var(--text-muted)" }}
+                className="assistant-message-metrics flex items-center gap-1 text-[10.5px] tabular-nums"
+                title={metricsText}
+                aria-label={metricsText}
               >
-                <Gauge className="h-3 w-3 opacity-70" />
-                {metricsText}
+                <Gauge className="h-3 w-3 opacity-70" aria-hidden="true" />
+                {metricsShort}
               </span>
             )}
           </div>

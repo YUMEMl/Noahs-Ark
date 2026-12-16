@@ -148,9 +148,9 @@ export function PermissionPicker({
                   level={opt.level}
                   className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
                     opt.level === "allow_all"
-                      ? "text-amber-400"
+                      ? "text-[var(--warning)]"
                       : opt.level === "auto_review"
-                        ? "text-emerald-400"
+                        ? "text-[var(--success)]"
                         : "text-zinc-400"
                   }`}
                 />

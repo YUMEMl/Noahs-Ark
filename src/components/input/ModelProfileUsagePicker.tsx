@@ -149,10 +149,10 @@ export function ModelProfileUsagePicker({
     const offset = c * (1 - pctLeft / 100);
     const stroke =
       pctLeft <= 15
-        ? "#f43f5e"
+        ? "var(--danger)"
         : pctLeft <= 35
-          ? "#f59e0b"
-          : "#4ade80";
+          ? "var(--warning)"
+          : "var(--success)";
     return (
       <svg
         width="18"
@@ -292,22 +292,7 @@ export function ModelProfileUsagePicker({
                             : "hover:bg-white/[0.05]"
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-semibold">
-                          {m}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                            isLight
-                              ? "bg-black/[0.06] text-zinc-600"
-                              : "bg-white/[0.09] text-zinc-300"
-                          }`}
-                        >
-                          {isLocalEndpoint
-                            ? tr(lang, "ローカル", "Local")
-                            : tr(lang, "クラウド", "Cloud")}
-                        </span>
-                      </div>
+                      <span className="min-w-0 truncate font-medium">{m}</span>
                       {isActive && (
                         <Check className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
                       )}
