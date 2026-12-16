@@ -47,6 +47,140 @@ const MAX_AGENT_STEPS: usize = 8;
 pub const STREAM_EVENT_NAME: &str = "llm:stream";
 pub const COMPARE_STREAM_EVENT_NAME: &str = "llm:compare-stream";
 
+/// 高速トークン生成時（100+ tok/s）の IPC・React 再描画負荷を抑えるための SSE イベント統合器
+///
+/// - 初回トークン（TTFT）と非デルタイベント（Done / Error / ToolActivity 等）は遅延ゼロで即送信
+/// - 連続する同一種別の Chunk / Reasoning デルタを最大 32ms（約 30fps）または 512 バイト単位で統合
+pub(crate) struct StreamEventCoalescer<F: FnMut(StreamEvent)> {
+    emit: F,
+    min_interval: std::time::Duration,
+    max_buffer_bytes: usize,
+    pending: Option<StreamEvent>,
+    last_emit: Option<Instant>,
+}
+
+impl<F: FnMut(StreamEvent)> StreamEventCoalescer<F> {
+    pub(crate) fn new(emit: F, min_interval: std::time::Duration, max_buffer_bytes: usize) -> Self {
+        Self {
+            emit,
+            min_interval,
+            max_buffer_bytes: max_buffer_bytes.max(1),
+            pending: None,
+            last_emit: None,
+        }
+    }
+
+    pub(crate) fn push(&mut self, ev: StreamEvent) {
+        let now = Instant::now();
+        match ev {
+            StreamEvent::Chunk {
+                session_id,
+                message_id,
+                delta,
+            } => {
+                if let Some(StreamEvent::Chunk {
+                    session_id: ref ps,
+                    message_id: ref pm,
+                    delta: ref mut pd,
+                }) = self.pending
+                {
+                    if *ps == session_id && *pm == message_id {
+                        pd.push_str(&delta);
+                        let should_flush = pd.len() >= self.max_buffer_bytes
+                            || self
+                                .last_emit
+                                .is_none_or(|t| now.duration_since(t) >= self.min_interval);
+                        if should_flush {
+                            self.flush_at(now);
+                        }
+                        return;
+                    }
+                }
+                self.flush_at(now);
+                let immediate = self.last_emit.is_none()
+                    || delta.len() >= self.max_buffer_bytes
+                    || self
+                        .last_emit
+                        .is_some_and(|t| now.duration_since(t) >= self.min_interval);
+                let item = StreamEvent::Chunk {
+                    session_id,
+                    message_id,
+                    delta,
+                };
+                if immediate {
+                    (self.emit)(item);
+                    self.last_emit = Some(now);
+                } else {
+                    self.pending = Some(item);
+                }
+            }
+            StreamEvent::Reasoning {
+                session_id,
+                message_id,
+                delta,
+            } => {
+                if let Some(StreamEvent::Reasoning {
+                    session_id: ref ps,
+                    message_id: ref pm,
+                    delta: ref mut pd,
+                }) = self.pending
+                {
+                    if *ps == session_id && *pm == message_id {
+                        pd.push_str(&delta);
+                        let should_flush = pd.len() >= self.max_buffer_bytes
+                            || self
+                                .last_emit
+                                .is_none_or(|t| now.duration_since(t) >= self.min_interval);
+                        if should_flush {
+                            self.flush_at(now);
+                        }
+                        return;
+                    }
+                }
+                self.flush_at(now);
+                let immediate = self.last_emit.is_none()
+                    || delta.len() >= self.max_buffer_bytes
+                    || self
+                        .last_emit
+                        .is_some_and(|t| now.duration_since(t) >= self.min_interval);
+                let item = StreamEvent::Reasoning {
+                    session_id,
+                    message_id,
+                    delta,
+                };
+                if immediate {
+                    (self.emit)(item);
+                    self.last_emit = Some(now);
+                } else {
+                    self.pending = Some(item);
+                }
+            }
+            other => {
+                self.flush_at(now);
+                (self.emit)(other);
+                self.last_emit = Some(now);
+            }
+        }
+    }
+
+    pub(crate) fn flush(&mut self) {
+        self.flush_at(Instant::now());
+    }
+
+    fn flush_at(&mut self, now: Instant) {
+        if let Some(ev) = self.pending.take() {
+            (self.emit)(ev);
+            self.last_emit = Some(now);
+        }
+    }
+}
+
+impl<F: FnMut(StreamEvent)> Drop for StreamEventCoalescer<F> {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 /// 通常チャット＋エージェント Tool Calling ループ＋オプトイン Web 検索対応 SSE ストリーミング
 #[allow(clippy::too_many_arguments)]
 pub async fn stream_chat_completion(
@@ -74,9 +208,19 @@ pub async fn stream_chat_completion(
         .try_state::<SharedCommandApprovals>()
         .map(|s| Arc::clone(s.inner()));
     let app_for_approval = app.clone();
-    stream_chat_completion_with_sink_and_approval(
+    let app_for_stream = app.clone();
+    let coalescer = std::sync::Mutex::new(StreamEventCoalescer::new(
+        move |ev| {
+            let _ = app_for_stream.emit(STREAM_EVENT_NAME, &ev);
+        },
+        std::time::Duration::from_millis(32),
+        512,
+    ));
+    let outcome = stream_chat_completion_with_sink_and_approval(
         |ev| {
-            let _ = app.emit(STREAM_EVENT_NAME, &ev);
+            if let Ok(mut guard) = coalescer.lock() {
+                guard.push(ev);
+            }
         },
         approvals,
         move |req| {
@@ -101,7 +245,11 @@ pub async fn stream_chat_completion(
         message_id,
         abort_rx,
     )
-    .await
+    .await;
+    if let Ok(mut guard) = coalescer.lock() {
+        guard.flush();
+    }
+    outcome
 }
 
 /// イベントシンク抽象化付き SSE ストリーミング本体（実 TCP 切断テストからも直接検証可能）

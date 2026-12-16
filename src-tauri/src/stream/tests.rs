@@ -911,3 +911,90 @@ fn v320_sleep_idle_json_schema_offline_mode_router_sha256_and_doc_extract() {
     let decoded = decode_base64_bounded("SGVsbG8gTm9haA==", 1024).unwrap();
     assert_eq!(decoded, b"Hello Noah");
 }
+
+#[test]
+fn stream_event_coalescer_preserves_ttft_batches_bursts_and_orders_flushes() {
+    use super::StreamEventCoalescer;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    let emitted = Rc::new(RefCell::new(Vec::<StreamEvent>::new()));
+    let sink = Rc::clone(&emitted);
+    let mut coalescer = StreamEventCoalescer::new(
+        move |ev| sink.borrow_mut().push(ev),
+        Duration::from_secs(60),
+        512,
+    );
+
+    // 1) First token emits immediately (0 ms TTFT overhead)
+    coalescer.push(StreamEvent::Reasoning {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "think-1 ".to_string(),
+    });
+    assert_eq!(emitted.borrow().len(), 1);
+
+    // 2) Rapid burst of Reasoning deltas coalesces into 1 pending event
+    coalescer.push(StreamEvent::Reasoning {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "think-2 ".to_string(),
+    });
+    coalescer.push(StreamEvent::Reasoning {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "think-3".to_string(),
+    });
+    assert_eq!(emitted.borrow().len(), 1);
+
+    // 3) Switching to Chunk flushes pending Reasoning first, then buffers rapid Chunks
+    coalescer.push(StreamEvent::Chunk {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "Hello ".to_string(),
+    });
+    coalescer.push(StreamEvent::Chunk {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "World".to_string(),
+    });
+    assert_eq!(emitted.borrow().len(), 2);
+
+    // 4) Terminal Done flushes pending Chunk before emitting Done
+    coalescer.push(StreamEvent::Done {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        model: "noahs-ark-9b".to_string(),
+        finish_reason: Some("stop".to_string()),
+        metrics: None,
+    });
+    let events = emitted.borrow();
+    assert_eq!(events.len(), 4);
+    assert!(matches!(&events[0], StreamEvent::Reasoning { delta, .. } if delta == "think-1 "));
+    assert!(matches!(&events[1], StreamEvent::Reasoning { delta, .. } if delta == "think-2 think-3"));
+    assert!(matches!(&events[2], StreamEvent::Chunk { delta, .. } if delta == "Hello World"));
+    assert!(matches!(&events[3], StreamEvent::Done { .. }));
+}
+
+#[test]
+fn in_memory_file_checkpoints_are_bounded_to_100_newest() {
+    use crate::config::FileCheckpoint;
+    use crate::state::AppState;
+
+    let mut state = AppState::new();
+    let cps: Vec<FileCheckpoint> = (0..125)
+        .map(|i| FileCheckpoint {
+            id: format!("cp-{:03}", i),
+            workspace_dir: "C:/ws".to_string(),
+            relative_path: format!("file_{}.rs", i),
+            existed_before: true,
+            previous_content: Some("old".to_string()),
+            diff: "+new".to_string(),
+            reverted: false,
+            created_at: format!("2026-12-16T00:{:02}:{:02}Z", i / 60, i % 60),
+        })
+        .collect();
+    state.save_file_checkpoints(cps);
+    assert_eq!(state.in_memory_checkpoint_count(), 100);
+}

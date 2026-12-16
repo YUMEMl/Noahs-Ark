@@ -11,7 +11,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { shouldShowFirstRunSetup } from "../lib/providerPresets";
 import type { SettingsTab } from "../lib/settingsNav";
@@ -94,12 +94,56 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
+  const handleRegenerate = useCallback(() => {
+    void regenerateLastResponse();
+  }, [regenerateLastResponse]);
+  const handleEditResend = useCallback(
+    (id: string, content: string) => {
+      void editMessageAndResend(id, content);
+    },
+    [editMessageAndResend],
+  );
+  const handleDeleteMessage = useCallback(
+    (id: string) => {
+      void deleteMessage(id);
+    },
+    [deleteMessage],
+  );
+  const handleForkMessage = useCallback(
+    (id: string) => {
+      void forkSessionFromMessage(id);
+    },
+    [forkSessionFromMessage],
+  );
+  const handleSwitchBranch = useCallback(
+    (id: string) => {
+      void switchBranch(id);
+    },
+    [switchBranch],
+  );
+  const handleSendCommandOutput = useCallback(
+    (out: string) => {
+      void sendMessage(out);
+    },
+    [sendMessage],
+  );
+
   useEffect(() => {
-    if (autoScroll) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!autoScroll) return;
+    if (isStreaming) {
+      if (typeof window === "undefined") return;
+      const rafId = window.requestAnimationFrame(() => {
+        const el = containerRef.current;
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        }
+      });
+      return () => window.cancelAnimationFrame(rafId);
     }
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [
     autoScroll,
+    isStreaming,
     messages.length,
     streamingMessage?.content,
     streamingMessage?.reasoning,
@@ -476,31 +520,17 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 isLight={isLight}
                 permissionLevel={config?.permissionLevel ?? "off"}
                 canRegenerate={isLastAssistant}
-                onRegenerate={
-                  isLastAssistant
-                    ? () => void regenerateLastResponse()
-                    : undefined
-                }
+                onRegenerate={isLastAssistant ? handleRegenerate : undefined}
                 onEditResend={
                   !isStreaming && msg.role === "user"
-                    ? (id, content) => void editMessageAndResend(id, content)
+                    ? handleEditResend
                     : undefined
                 }
-                onDelete={
-                  !isStreaming ? (id) => void deleteMessage(id) : undefined
-                }
-                onFork={
-                  !isStreaming
-                    ? (id) => void forkSessionFromMessage(id)
-                    : undefined
-                }
-                onSwitchBranch={
-                  !isStreaming ? (id) => void switchBranch(id) : undefined
-                }
+                onDelete={!isStreaming ? handleDeleteMessage : undefined}
+                onFork={!isStreaming ? handleForkMessage : undefined}
+                onSwitchBranch={!isStreaming ? handleSwitchBranch : undefined}
                 onSendCommandOutput={
-                  !isStreaming
-                    ? (out) => void sendMessage(out)
-                    : undefined
+                  !isStreaming ? handleSendCommandOutput : undefined
                 }
               />
             );

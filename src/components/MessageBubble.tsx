@@ -23,7 +23,7 @@ import {
   WrapText,
   Wrench,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -551,7 +551,7 @@ function extractText(children: ReactNode): string {
   return "";
 }
 
-export function MessageBubble({
+function MessageBubbleInner({
   message,
   isLight,
   permissionLevel = "off",
@@ -580,7 +580,10 @@ export function MessageBubble({
   const lang = resolveLanguage(uiPrefs?.language);
   const isUser = message.role === "user";
 
-  const parsed = splitThinkBlocks(message.content, message.reasoning);
+  const parsed = useMemo(
+    () => splitThinkBlocks(message.content, message.reasoning),
+    [message.content, message.reasoning],
+  );
 
   useEffect(() => {
     if (!(isStreaming && parsed.isThinkingOpen)) {
@@ -1387,3 +1390,5 @@ export function MessageBubble({
     </div>
   );
 }
+
+export const MessageBubble = memo(MessageBubbleInner);

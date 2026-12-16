@@ -100,12 +100,9 @@ export function RightDrawer() {
 
   useEffect(() => setActiveTab(tab), [tab]);
 
+  // App.tsx の単一 6 秒タイマーで定期更新されるため、ここでは開いた直後の即時取得のみ行う
   useEffect(() => {
     void refreshGpuTelemetry();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshGpuTelemetry();
-    }, 4000);
-    return () => window.clearInterval(timer);
   }, [refreshGpuTelemetry]);
 
   useEffect(() => {

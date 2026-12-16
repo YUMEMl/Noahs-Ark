@@ -3,8 +3,10 @@ use crate::config::{ChatMessage, FileCheckpoint, Session};
 use chrono::Utc;
 use uuid::Uuid;
 
+const MAX_IN_MEMORY_CHECKPOINTS: usize = 100;
+
 impl AppState {
-    /// エージェント `write_file` チェックポイントをメモリ＋SQLite へ保存する
+    /// エージェント `write_file` チェックポイントをメモリ＋SQLite へ保存する（オンメモリも最新 100 件に制限）
     pub fn save_file_checkpoints(&mut self, cps: Vec<FileCheckpoint>) {
         for cp in cps {
             if let Some(ref db) = self.db {
@@ -14,6 +16,28 @@ impl AppState {
             }
             self.checkpoints.insert(cp.id.clone(), cp);
         }
+        self.prune_in_memory_checkpoints();
+    }
+
+    fn prune_in_memory_checkpoints(&mut self) {
+        if self.checkpoints.len() <= MAX_IN_MEMORY_CHECKPOINTS {
+            return;
+        }
+        let mut by_time: Vec<(String, String)> = self
+            .checkpoints
+            .iter()
+            .map(|(id, cp)| (id.clone(), cp.created_at.clone()))
+            .collect();
+        // 新しい順に並べて上限超過分を削除（SQLite の ORDER BY created_at DESC LIMIT 100 と一致）
+        by_time.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+        for (evict_id, _) in by_time.into_iter().skip(MAX_IN_MEMORY_CHECKPOINTS) {
+            self.checkpoints.remove(&evict_id);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn in_memory_checkpoint_count(&self) -> usize {
+        self.checkpoints.len()
     }
 
     /// 保存済みチェックポイントからファイルを安全に元へ戻し、該当メッセージの ToolCallRecord を更新する
