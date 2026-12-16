@@ -206,14 +206,32 @@ impl AppState {
         let default_model = self.config.default_model.clone();
         let api_url = self.config.api_url.clone();
         let api_key = self.config.api_key.clone();
-        let base_system_prompt = self.config.system_prompt.clone();
+        let ui_language = self.config.ui.language.clone();
+        let is_en = ui_language.eq_ignore_ascii_case("en");
+        let synced_prompt = crate::config::sync_builtin_system_prompt_for_language(
+            &self.config.system_prompt,
+            &ui_language,
+        );
+        let base_system_prompt = if synced_prompt.trim() == "You are a helpful assistant." {
+            "You are a helpful assistant. Answer concisely and accurately in the user's language."
+                .to_string()
+        } else {
+            synced_prompt
+        };
         let http_client = self.http_client.clone();
 
         if self.config.offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
-            return Err(format!(
-                "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外のエンドポイント ({}) へ送信できません。",
-                api_url
-            ));
+            return Err(if is_en {
+                format!(
+                    "[OFFLINE_MODE] Cannot send requests to non-local endpoint ({}) while Offline Mode is enabled.",
+                    api_url
+                )
+            } else {
+                format!(
+                    "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外のエンドポイント ({}) へ送信できません。",
+                    api_url
+                )
+            });
         }
 
         // アクティブ経路履歴を取得
@@ -357,6 +375,7 @@ impl AppState {
                 .config
                 .auto_review_extra_readonly_prefixes
                 .clone(),
+            ui_language,
             router_config: self.config.router.clone(),
             abort_rx,
             http_client,
@@ -527,7 +546,7 @@ pub fn append_agent_mode_prompt(system_prompt: &mut String, workspace_dir: &str)
         "Runtime environment: POSIX shell (`sh`).\n",
     );
     system_prompt.push_str(
-        "For simple 1-step questions or casual chat, do NOT call `update_plan`. Only call `update_plan` when handling multi-step tasks (3+ steps) to share your concise checklist (statuses: pending / in_progress / done / failed / skipped) and current `focus` summary with the user.",
+        "For simple 1-step questions or casual chat, do NOT call `update_plan`. Only call `update_plan` when handling multi-step tasks (3+ steps) to share your concise checklist (statuses: pending / in_progress / done / failed / skipped) and current `focus` summary with the user, written in the same language as the user's message.",
     );
 }
 
@@ -551,6 +570,7 @@ pub struct TurnPreparation {
     pub workspace_dir: String,
     pub permission_level: PermissionLevel,
     pub auto_review_extra_readonly_prefixes: Vec<String>,
+    pub ui_language: String,
     pub router_config: crate::router::AutoRouterConfig,
     pub abort_rx: oneshot::Receiver<()>,
     pub http_client: reqwest::Client,

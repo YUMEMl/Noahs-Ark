@@ -208,16 +208,30 @@ impl ToolCallStreamFilter {
 pub struct ProgressTracker {
     manual_plan_active: bool,
     has_work_phase: bool,
+    is_en: bool,
     progress: TaskProgress,
 }
 
 impl ProgressTracker {
     pub fn new(rag_source_count: usize) -> Self {
+        Self::new_with_lang(rag_source_count, "ja")
+    }
+
+    pub fn new_with_lang(rag_source_count: usize, language: &str) -> Self {
+        let is_en = language.trim().eq_ignore_ascii_case("en");
         let mut steps = Vec::new();
         let mut focus = String::new();
         let has_work_phase = rag_source_count > 0;
         if has_work_phase {
-            let label = format!("ローカル RAG から関連知識を検索 ({}件)", rag_source_count);
+            let label = if is_en {
+                format!(
+                    "Retrieved {} local RAG source{}",
+                    rag_source_count,
+                    if rag_source_count == 1 { "" } else { "s" }
+                )
+            } else {
+                format!("ローカル RAG から関連知識を検索 ({}件)", rag_source_count)
+            };
             focus = label.clone();
             steps.push(PlanStep {
                 title: label,
@@ -227,6 +241,7 @@ impl ProgressTracker {
         Self {
             manual_plan_active: false,
             has_work_phase,
+            is_en,
             progress: TaskProgress {
                 focus,
                 steps,
@@ -308,7 +323,12 @@ impl ProgressTracker {
 
     /// 既に実作業フェーズが発動している場合のみ最終回答ステップを追記する（単純な雑談・1問1答では発動しない）
     pub fn start_answer_if_active(&mut self) -> Option<usize> {
-        self.start_auto_step_with_flag("回答を生成".to_string(), "回答を作成中...".to_string(), false)
+        let (title, focus) = if self.is_en {
+            ("Generate response".to_string(), "Drafting response...".to_string())
+        } else {
+            ("回答を生成".to_string(), "回答を作成中...".to_string())
+        };
+        self.start_auto_step_with_flag(title, focus, false)
     }
 
     pub fn finish_auto_step(&mut self, idx: Option<usize>, ok: bool) {
@@ -351,7 +371,18 @@ impl ProgressTracker {
             .filter(|s| s.status == PlanStepStatus::Done)
             .count();
         let total = self.progress.steps.len();
-        self.progress.focus = if done_cnt == total {
+        self.progress.focus = if self.is_en {
+            if done_cnt == total {
+                format!(
+                    "Completed ({}/{} {})",
+                    done_cnt,
+                    total,
+                    if total == 1 { "step" } else { "steps" }
+                )
+            } else {
+                format!("Finished ({}/{} completed)", done_cnt, total)
+            }
+        } else if done_cnt == total {
             format!("完了 ({}/{} ステップ)", done_cnt, total)
         } else {
             format!("終了 ({}/{} 完了)", done_cnt, total)

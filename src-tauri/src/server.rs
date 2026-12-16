@@ -575,6 +575,15 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
     });
     let has_router = detected_router.is_some();
 
+    let compatible_vision = !detected_mmproj.is_empty() && {
+        let m_lower = model_path.to_ascii_lowercase();
+        let mm_lower = detected_mmproj.to_ascii_lowercase();
+        let same_dir = Path::new(&model_path).parent() == Path::new(&detected_mmproj).parent();
+        let both_9b = (m_lower.contains("noahs-ark-9b") || m_lower.contains("qwen3.5-9b"))
+            && (mm_lower.contains("noahs-ark-9b") || mm_lower.contains("qwen3.5-9b"));
+        same_dir || both_9b
+    };
+
     let model_alias = Path::new(&model_path)
         .file_stem()
         .and_then(|s| s.to_str())
@@ -599,13 +608,13 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
         auto_start: true,
         auto_stop_on_exit: true,
         model_alias,
-        with_vision: false,
+        with_vision: compatible_vision,
         mmproj_path: detected_mmproj,
         launch_router: has_router,
         router_model_path: detected_router.unwrap_or_default(),
         router_port: 1236,
         router_alias: "noahs-ark-router-126m".to_string(),
-        router_cpu_only: false,
+        router_cpu_only: compatible_vision && has_router,
         ..Default::default()
     })
 }

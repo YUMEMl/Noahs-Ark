@@ -706,3 +706,56 @@ fn rag_disabled_sources_filters_collections_and_individual_files() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn english_ui_localizes_progress_tracker_tool_labels_and_builtin_system_prompts() {
+    let mut tracker = crate::stream::ProgressTracker::new_with_lang(2, "en");
+    let step_label = crate::tools::summarize_tool_activity_localized(
+        "web_search",
+        &serde_json::json!({ "query": "tell me about this app" }),
+        "en",
+    );
+    assert_eq!(step_label, "Web search: tell me about this app");
+    let idx = tracker.start_auto_step(
+        step_label,
+        "Searching the web for up-to-date information...".to_string(),
+    );
+    tracker.finish_auto_step(idx, true);
+    tracker.start_answer_if_active();
+    tracker.finalize_done();
+    let snap = tracker.snapshot().unwrap();
+    assert_eq!(snap.focus, "Completed (3/3 steps)");
+    assert_eq!(snap.steps[0].title, "Retrieved 2 local RAG sources");
+    assert_eq!(snap.steps[1].title, "Web search: tell me about this app");
+    assert_eq!(snap.steps[2].title, "Generate response");
+
+    // Switching UI language to English automatically syncs built-in Japanese system prompts
+    let mut state = AppState::with_in_memory_db();
+    let concise_ja = crate::config::default_prompt_presets()
+        .into_iter()
+        .find(|p| p.id == "default-concise-ja")
+        .unwrap()
+        .content;
+    state.config.system_prompt = concise_ja;
+    let mut ui = state.config.ui.clone();
+    ui.language = "en".to_string();
+    state.set_ui_preferences(ui).unwrap();
+    assert!(state.config.system_prompt.starts_with("Skip preambles and answer concisely"));
+}
+
+#[test]
+fn external_browser_url_validator_allows_only_safe_http_https() {
+    assert_eq!(
+        crate::commands::validate_external_browser_url("https://www.facebook.com/").unwrap(),
+        "https://www.facebook.com/"
+    );
+    assert_eq!(
+        crate::commands::validate_external_browser_url("http://127.0.0.1:8080/docs").unwrap(),
+        "http://127.0.0.1:8080/docs"
+    );
+    assert!(crate::commands::validate_external_browser_url("javascript:alert(1)").is_err());
+    assert!(crate::commands::validate_external_browser_url("file:///C:/Windows/System32/cmd.exe").is_err());
+    assert!(crate::commands::validate_external_browser_url("ms-msdt:/id").is_err());
+    assert!(crate::commands::validate_external_browser_url("https://example.com/\"bad\"").is_err());
+    assert!(crate::commands::validate_external_browser_url("https://example.com/\r\n").is_err());
+}

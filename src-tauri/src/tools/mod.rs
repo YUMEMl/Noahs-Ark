@@ -263,7 +263,15 @@ pub async fn dispatch_agent_tool_detailed_with_approval(
 pub fn parse_update_plan_args(
     args: &serde_json::Value,
 ) -> Result<crate::config::TaskProgress, String> {
+    parse_update_plan_args_localized(args, "ja")
+}
+
+pub fn parse_update_plan_args_localized(
+    args: &serde_json::Value,
+    language: &str,
+) -> Result<crate::config::TaskProgress, String> {
     use crate::config::{PlanStep, PlanStepStatus, TaskProgress};
+    let is_en = language.trim().eq_ignore_ascii_case("en");
 
     let focus_raw = args
         .get("focus")
@@ -320,7 +328,11 @@ pub fn parse_update_plan_args(
                     .iter()
                     .filter(|s| s.status == PlanStepStatus::Done)
                     .count();
-                format!("進捗 {}/{}", done_cnt, steps.len())
+                if is_en {
+                    format!("Progress {}/{}", done_cnt, steps.len())
+                } else {
+                    format!("進捗 {}/{}", done_cnt, steps.len())
+                }
             })
     };
 
@@ -362,6 +374,15 @@ pub fn cap_tool_output_for_context(
 
 /// ツール名と引数から人間がすぐ理解できる短い作業ステップ要約ラベルを生成する
 pub fn summarize_tool_activity(tool_name: &str, args: &serde_json::Value) -> String {
+    summarize_tool_activity_localized(tool_name, args, "ja")
+}
+
+pub fn summarize_tool_activity_localized(
+    tool_name: &str,
+    args: &serde_json::Value,
+    language: &str,
+) -> String {
+    let is_en = language.trim().eq_ignore_ascii_case("en");
     let clip = |s: &str, max: usize| -> String {
         let trimmed = s.trim();
         let short: String = trimmed.chars().take(max).collect();
@@ -372,32 +393,66 @@ pub fn summarize_tool_activity(tool_name: &str, args: &serde_json::Value) -> Str
         }
     };
     match tool_name {
-        "list_files" => "ワークスペースのファイル一覧を取得".to_string(),
+        "list_files" => {
+            if is_en {
+                "List workspace files".to_string()
+            } else {
+                "ワークスペースのファイル一覧を取得".to_string()
+            }
+        }
         "read_file" => {
             let p = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             if p.is_empty() {
-                "ファイルを読込".to_string()
+                if is_en {
+                    "Read file".to_string()
+                } else {
+                    "ファイルを読込".to_string()
+                }
+            } else if is_en {
+                format!("Read file: {}", clip(p, 48))
             } else {
                 format!("ファイル読込: {}", clip(p, 48))
             }
         }
         "search_files" => {
             let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            format!("コード検索: {}", clip(q, 40))
+            if is_en {
+                format!("Search code: {}", clip(q, 40))
+            } else {
+                format!("コード検索: {}", clip(q, 40))
+            }
         }
         "write_file" => {
             let p = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            format!("ファイル編集: {}", clip(p, 48))
+            if is_en {
+                format!("Edit file: {}", clip(p, 48))
+            } else {
+                format!("ファイル編集: {}", clip(p, 48))
+            }
         }
         "run_command" => {
             let c = args.get("command").and_then(|v| v.as_str()).unwrap_or("");
-            format!("コマンド実行: {}", clip(c, 48))
+            if is_en {
+                format!("Run command: {}", clip(c, 48))
+            } else {
+                format!("コマンド実行: {}", clip(c, 48))
+            }
         }
         "web_search" => {
             let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            format!("Web 検索: {}", clip(q, 42))
+            if is_en {
+                format!("Web search: {}", clip(q, 42))
+            } else {
+                format!("Web 検索: {}", clip(q, 42))
+            }
         }
-        other => format!("ツール実行: {}", clip(other, 32)),
+        other => {
+            if is_en {
+                format!("Run tool: {}", clip(other, 32))
+            } else {
+                format!("ツール実行: {}", clip(other, 32))
+            }
+        }
     }
 }
 

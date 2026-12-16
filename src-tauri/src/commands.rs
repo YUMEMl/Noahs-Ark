@@ -66,20 +66,24 @@ pub async fn set_api_key(
 
 #[tauri::command]
 pub async fn get_models(state: tauri::State<'_, SharedState>) -> Result<Vec<String>, String> {
-    let (client, api_url, api_key, offline_mode) = {
+    let (client, api_url, api_key, offline_mode, is_en) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             guard.config.api_url.clone(),
             guard.config.api_key.clone(),
             guard.config.offline_mode,
+            guard.config.ui.language.eq_ignore_ascii_case("en"),
         )
     };
     if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
-        return Err(
+        return Err(if is_en {
+            "[OFFLINE_MODE] Cannot fetch non-local model lists while Offline Mode is enabled."
+                .to_string()
+        } else {
             "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外のモデル一覧を取得できません。"
-                .to_string(),
-        );
+                .to_string()
+        });
     }
     fetch_models(&client, &api_url, &api_key).await
 }
@@ -94,6 +98,7 @@ pub async fn check_connection(
         let guard = state.lock().await;
         (guard.http_client.clone(), guard.config.clone())
     };
+    let is_en = cfg_snapshot.ui.language.eq_ignore_ascii_case("en");
 
     let target_url = match api_url {
         Some(u) => validate_and_normalize_api_url(&u)?,
@@ -105,10 +110,13 @@ pub async fn check_connection(
             latency_ms: 0,
             model_count: 0,
             models: Vec::new(),
-            error: Some(
+            error: Some(if is_en {
+                "[OFFLINE_MODE] Cannot connect to non-local APIs while Offline Mode is enabled."
+                    .to_string()
+            } else {
                 "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API へ接続できません。"
-                    .to_string(),
-            ),
+                    .to_string()
+            }),
             server_ctx_size: None,
             supports_vision: None,
             is_sleeping: None,
@@ -612,6 +620,7 @@ fn spawn_stream_task(
             prep.permission_level,
             &prep.auto_review_extra_readonly_prefixes,
             rag_sources.len(),
+            &prep.ui_language,
             &session_id,
             &prep.assistant_message_id,
             abort_rx,
@@ -1354,6 +1363,105 @@ pub async fn inspect_gguf(
         &kv,
         detected_vram_gb,
     ))
+}
+
+/// 外部ブラウザで開く URL を厳格検証する（`http://` / `https://` のみ許可・制御文字や任意スキーム `file:`/`ms-msdt:` 等を完全遮断）
+pub fn validate_external_browser_url(raw: &str) -> Result<String, String> {
+    if raw.chars().any(|c| c.is_control()) {
+        return Err("URL contains disallowed control characters.".to_string());
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err("URL is empty or exceeds 2048 characters.".to_string());
+    }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '"' | '\'' | '`' | ' '))
+    {
+        return Err("URL contains disallowed whitespace or quote characters.".to_string());
+    }
+    let parsed =
+        reqwest::Url::parse(trimmed).map_err(|e| format!("Invalid external URL: {}", e))?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Only http:// and https:// URLs can be opened externally (got '{}').",
+            parsed.scheme()
+        ));
+    }
+    if parsed.host_str().unwrap_or_default().is_empty() {
+        return Err("External URL is missing a valid host.".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+#[cfg(windows)]
+fn open_url_in_os_browser(validated_url: &str) -> Result<(), String> {
+    use core::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> *mut c_void;
+    }
+
+    const SW_SHOWNORMAL: i32 = 1;
+    let op_wide: Vec<u16> = std::ffi::OsStr::new("open")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let url_wide: Vec<u16> = std::ffi::OsStr::new(validated_url)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    let rc = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op_wide.as_ptr(),
+            url_wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        ) as isize
+    };
+    if rc > 32 {
+        Ok(())
+    } else {
+        Err(format!("Failed to launch default browser (code {}).", rc))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_url_in_os_browser(validated_url: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg(validated_url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Failed to open browser: {}", e))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_url_in_os_browser(validated_url: &str) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(validated_url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Failed to open browser: {}", e))
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), String> {
+    let validated = validate_external_browser_url(&url)?;
+    tokio::task::spawn_blocking(move || open_url_in_os_browser(&validated))
+        .await
+        .map_err(|e| format!("External browser task error: {}", e))?
 }
 
 #[tauri::command]

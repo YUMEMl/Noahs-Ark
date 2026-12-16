@@ -16,8 +16,8 @@ pub use models::{
     SessionSummary, StreamEvent, TaskProgress, ToolCallRecord, MAX_IMAGE_PAYLOADS_PER_MESSAGE,
 };
 pub use presets::{
-    default_param_presets, default_prompt_presets, ModelParams, ParamPreset, RagConfig,
-    ShortcutMap, SystemPromptPreset, UiPreferences,
+    default_param_presets, default_prompt_presets, sync_builtin_system_prompt_for_language,
+    ModelParams, ParamPreset, RagConfig, ShortcutMap, SystemPromptPreset, UiPreferences,
 };
 pub use server_cfg::{
     default_endpoint_profiles, EndpointProfile, GgufModelEntry, McpServerConfig,
@@ -339,7 +339,7 @@ impl Default for AppConfig {
             api_url: "http://127.0.0.1:8080".to_string(),
             api_key: String::new(),
             default_model: String::new(),
-            system_prompt: "You are a helpful assistant.".to_string(),
+            system_prompt: "You are a helpful assistant. Answer concisely and accurately in the user's language.".to_string(),
             default_params: ModelParams::default(),
             param_presets: default_param_presets(),
             prompt_presets: default_prompt_presets(),

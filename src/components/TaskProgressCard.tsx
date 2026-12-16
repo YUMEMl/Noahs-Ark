@@ -9,8 +9,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
+import { localizeTaskProgressLabel } from "../lib/presetLocalization";
 import { useChatStore } from "../store/chatStore";
 import type { PlanStepStatus, TaskProgress } from "../types/llm";
+
+export { localizeTaskProgressLabel };
 
 interface TaskProgressCardProps {
   progress: TaskProgress;
@@ -80,8 +83,9 @@ export function TaskProgressCard({
     }
   }, [isStreaming, allDone]);
 
+  const localizedFocus = localizeTaskProgressLabel(progress.focus, lang);
   const titleText =
-    progress.focus.trim() ||
+    localizedFocus.trim() ||
     (isStreaming
       ? tr(lang, "処理中...", "Working...")
       : hasSteps
@@ -151,7 +155,9 @@ export function TaskProgressCard({
                   }}
                 >
                   <span className="mt-0.5"><StepIcon status={step.status} /></span>
-                  <span className="min-w-0 flex-1 break-words">{step.title}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    {localizeTaskProgressLabel(step.title, lang)}
+                  </span>
                 </li>
               ))}
             </ul>

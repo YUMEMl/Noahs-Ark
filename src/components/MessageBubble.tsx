@@ -1216,14 +1216,16 @@ function MessageBubbleInner({
                     href={safeHref}
                     rel="noopener noreferrer"
                     onClick={(e) => {
-                      // Tauri WebView ウィンドウ自体の外部遷移を防ぎ、安全に URL コピーのみ行う
+                      // Tauri WebView ウィンドウ自体の遷移を防ぎ、Rust 側の厳格検証 (`http`/`https` 限定) 経由で OS 既定ブラウザを開く
                       e.preventDefault();
-                      void navigator.clipboard?.writeText(safeHref).catch(() => {});
+                      void tauriApi.openExternalUrl(safeHref).catch(() => {
+                        void navigator.clipboard?.writeText(safeHref).catch(() => {});
+                      });
                     }}
                     title={tr(
                       lang,
-                      `クリックで URL をコピー（WebView 内の直接遷移を無効化）: ${safeHref}`,
-                      `Click to copy URL (direct WebView navigation disabled): ${safeHref}`,
+                      `外部ブラウザで開く: ${safeHref}`,
+                      `Open in browser: ${safeHref}`,
                     )}
                     className="cursor-pointer underline decoration-sky-400/60 underline-offset-2 hover:text-sky-300"
                   >

@@ -54,6 +54,10 @@ impl AppState {
 
     pub fn set_ui_preferences(&mut self, ui: UiPreferences) -> Result<(), String> {
         ui.validate()?;
+        self.config.system_prompt = crate::config::sync_builtin_system_prompt_for_language(
+            &self.config.system_prompt,
+            &ui.language,
+        );
         self.config.ui = ui;
         self.persist_config();
         Ok(())

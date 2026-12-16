@@ -53,6 +53,8 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   const openRightDrawerTab = useChatStore((s) => s.openRightDrawerTab);
   const autoDiscoverAndConnect = useChatStore((s) => s.autoDiscoverAndConnect);
   const startLocalServer = useChatStore((s) => s.startLocalServer);
+  const enableVisionAndRetry = useChatStore((s) => s.enableVisionAndRetry);
+  const ggufModels = useChatStore((s) => s.ggufModels);
   const applyThreeTierPresetAndStart = useChatStore(
     (s) => s.applyThreeTierPresetAndStart,
   );
@@ -71,6 +73,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState("");
   const [chatSearchIdx, setChatSearchIdx] = useState(0);
+  const [enablingVision, setEnablingVision] = useState(false);
 
   const isLight = config?.ui.theme === "light";
   const lang = resolveLanguage(config?.ui.language);
@@ -155,6 +158,14 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   }, [activeMatchedMsgId, chatSearchOpen]);
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
   const showConversationError = Boolean(lastError && messages.length > 0);
+  const isVisionDisabledError = Boolean(
+    lastError && /mmproj|image input is not supported/i.test(lastError),
+  );
+  const hasDetectedMmproj = Boolean(
+    config?.server.mmprojPath?.trim() ||
+      threeTierPreset?.mmprojPath?.trim() ||
+      ggufModels.some((g) => g.name.toLowerCase().includes("mmproj")),
+  );
   const isStreaming = Boolean(currentSession?.isStreaming || streamingMessage);
   const hasConfiguredLocalServer = Boolean(
     config?.server.binaryPath.trim() && config?.server.modelPath.trim(),
@@ -732,14 +743,36 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--status-error)" }} />
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium">
-                    {tr(lang, "回答を生成できませんでした", "Could not generate a response")}
+                    {isVisionDisabledError
+                      ? tr(
+                          lang,
+                          "画像認識（Vision / mmproj）が有効になっていません",
+                          "Vision (mmproj) is not enabled on the active server",
+                        )
+                      : tr(
+                          lang,
+                          "回答を生成できませんでした",
+                          "Could not generate a response",
+                        )}
                   </p>
                   <p className="mt-1 break-words text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                    {tr(
-                      lang,
-                      "モデルサーバーへの接続を確認してください。質問は保存されています。",
-                      "Check the model server connection. Your message is saved.",
-                    )}
+                    {isVisionDisabledError
+                      ? serverStatus.mainExternal
+                        ? tr(
+                            lang,
+                            "外部で起動された llama-server に --mmproj が指定されていません。外部プロセスを停止してアプリ内から起動するか、-WithVision 付きで再起動してください。",
+                            "The externally launched llama-server was started without --mmproj. Stop the external process and start from Noah's Ark, or pass -WithVision / --mmproj.",
+                          )
+                        : tr(
+                            lang,
+                            "現在のサーバーはテキスト専用モードで起動しています。Vision (mmproj) を有効化して再起動すると画像・スクショを解析できます（質問と画像は保存されています）。",
+                            "The active local server was started in text-only mode. Enable Vision (mmproj) and restart to analyze images (your message and image are saved).",
+                          )
+                      : tr(
+                          lang,
+                          "モデルサーバーへの接続を確認してください。質問は保存されています。",
+                          "Check the model server connection. Your message is saved.",
+                        )}
                   </p>
                   <details className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                     <summary className="w-fit cursor-pointer select-none">
@@ -749,22 +782,75 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   </details>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
-                {hasConfiguredLocalServer && isLocalEndpoint && (
-                  <button
-                    type="button"
-                    disabled={isServerStarting}
-                    onClick={() => void startLocalServer()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors hover:bg-white/[0.05] disabled:cursor-wait disabled:opacity-60"
-                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
-                  >
-                    <Cpu className="h-3.5 w-3.5" />
-                    {isServerStarting
-                      ? tr(lang, "起動中…", "Starting…")
-                      : tr(lang, "サーバー起動", "Start server")}
-                  </button>
-                )}
-                {lastUserMessage && !isStreaming && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2 pl-6 sm:pl-0">
+                {isVisionDisabledError &&
+                  isLocalEndpoint &&
+                  !serverStatus.mainExternal &&
+                  hasDetectedMmproj && (
+                    <button
+                      type="button"
+                      disabled={enablingVision || isServerStarting}
+                      onClick={() => {
+                        setEnablingVision(true);
+                        void enableVisionAndRetry().finally(() =>
+                          setEnablingVision(false),
+                        );
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-opacity hover:opacity-85 disabled:cursor-wait disabled:opacity-60"
+                      style={{
+                        backgroundColor: "var(--accent)",
+                        color: "var(--accent-fg)",
+                      }}
+                    >
+                      <Cpu className="h-3.5 w-3.5" />
+                      {enablingVision || isServerStarting
+                        ? tr(lang, "Vision 起動中…", "Starting Vision…")
+                        : tr(
+                            lang,
+                            "Vision を有効化して再試行",
+                            "Enable Vision & Retry",
+                          )}
+                    </button>
+                  )}
+                {isVisionDisabledError &&
+                  isLocalEndpoint &&
+                  !hasDetectedMmproj &&
+                  onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettings("runtime")}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-opacity hover:opacity-85"
+                      style={{
+                        backgroundColor: "var(--accent)",
+                        color: "var(--accent-fg)",
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {tr(
+                        lang,
+                        "Vision mmproj を導入",
+                        "Install Vision mmproj",
+                      )}
+                    </button>
+                  )}
+                {hasConfiguredLocalServer &&
+                  isLocalEndpoint &&
+                  !serverStatus.running &&
+                  !isVisionDisabledError && (
+                    <button
+                      type="button"
+                      disabled={isServerStarting}
+                      onClick={() => void startLocalServer()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors hover:bg-white/[0.05] disabled:cursor-wait disabled:opacity-60"
+                      style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                    >
+                      <Cpu className="h-3.5 w-3.5" />
+                      {isServerStarting
+                        ? tr(lang, "起動中…", "Starting…")
+                        : tr(lang, "サーバー起動", "Start server")}
+                    </button>
+                  )}
+                {lastUserMessage && !isStreaming && !isVisionDisabledError && (
                   <button
                     type="button"
                     onClick={() => void editMessageAndResend(lastUserMessage.id, lastUserMessage.content)}

@@ -151,3 +151,55 @@ export function localizeParamPreset(
   if (name === preset.name && description === preset.description) return preset;
   return { ...preset, name, description };
 }
+
+/**
+ * Dynamically localizes auto-generated Rust task progress titles & focus summaries
+ * so switching UI Language (JA ⇄ EN) translates both live and historical messages.
+ */
+export function localizeTaskProgressLabel(
+  raw: string,
+  lang: LanguageMode,
+): string {
+  const s = raw.trim();
+  if (!s) return s;
+  if (lang === "en") {
+    const doneMatch = /^完了 \((\d+)\/(\d+) ステップ\)$/.exec(s);
+    if (doneMatch) {
+      const total = Number(doneMatch[2]);
+      return `Completed (${doneMatch[1]}/${doneMatch[2]} ${total === 1 ? "step" : "steps"})`;
+    }
+    const finMatch = /^終了 \((\d+)\/(\d+) 完了\)$/.exec(s);
+    if (finMatch) return `Finished (${finMatch[1]}/${finMatch[2]} completed)`;
+    const progMatch = /^進捗 (\d+)\/(\d+)$/.exec(s);
+    if (progMatch) return `Progress ${progMatch[1]}/${progMatch[2]}`;
+    const ragMatch = /^ローカル RAG から関連知識を検索 \((\d+)件\)$/.exec(s);
+    if (ragMatch) {
+      const n = Number(ragMatch[1]);
+      return `Retrieved ${ragMatch[1]} local RAG source${n === 1 ? "" : "s"}`;
+    }
+    if (s === "Web 検索で最新情報を収集中...") {
+      return "Searching the web for up-to-date information...";
+    }
+    if (s === "回答を生成") return "Generate response";
+    if (s === "回答を作成中...") return "Drafting response...";
+    if (s === "推論・方針を整理") return "Analyze & plan approach";
+    if (s === "思考プロセスを推論中...") return "Reasoning through the problem...";
+    if (s === "ワークスペースのファイル一覧を取得") return "List workspace files";
+    if (s === "ワークスペースのファイル一覧を取得...") return "List workspace files...";
+    if (s === "ファイルを読込") return "Read file";
+    const prefixMap: [string, string][] = [
+      ["Web 検索: ", "Web search: "],
+      ["ファイル読込: ", "Read file: "],
+      ["コード検索: ", "Search code: "],
+      ["ファイル編集: ", "Edit file: "],
+      ["コマンド実行: ", "Run command: "],
+      ["ツール実行: ", "Run tool: "],
+    ];
+    for (const [jaPrefix, enPrefix] of prefixMap) {
+      if (s.startsWith(jaPrefix)) {
+        return `${enPrefix}${s.slice(jaPrefix.length)}`;
+      }
+    }
+  }
+  return raw;
+}

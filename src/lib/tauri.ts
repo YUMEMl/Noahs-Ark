@@ -225,6 +225,7 @@ export const tauriApi = {
       availableVramGb,
     }),
   getHubCatalog: () => invoke<HubCatalogItem[]>("get_hub_catalog"),
+  openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
   searchHfGgufModels: (query: string, limit?: number) =>
     invoke<HfGgufRepoResult[]>("search_hf_gguf_models", { query, limit }),
   captureScreenImage: (hideWindow = true) =>

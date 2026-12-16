@@ -2,6 +2,19 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.4] - 2026-12-16
+
+### Fixed
+- **Complete English Localization for Rust Activity Cards, Prompts & Web Search (`stream/filters.rs`, `stream/mod.rs`, `tools/mod.rs`, `tools/web.rs`, `config/presets.rs`, `state/turns.rs`, `TaskProgressCard.tsx`)**:
+  - Localized all Rust-generated `TaskProgress` / `PlanStep` labels (`Completed (N/N steps)`, `Web search: ...`, `Searching the web...`, `Generate response`, `Analyze & plan approach`, `Retrieved N local RAG sources`, workspace tool summaries) according to `config.ui.language`, plus dynamic display-time translation for historical messages saved in SQLite.
+  - Automatically synchronized built-in Japanese/English System Prompt presets across UI language switches and passed region-neutral `kl=wt-wt` on non-CJK DuckDuckGo searches so English prompts are not steered into Japanese by geo-located Japanese search snippets.
+- **External Browser Launch on Markdown Link Clicks (`commands.rs`, `MessageBubble.tsx`, `GeneralTab.tsx`)**:
+  - Added a strict scheme-validated `open_external_url` Tauri command (`http://` and `https://` only via `reqwest::Url::parse` + Win32 `ShellExecuteW`, blocking `file:`, `javascript:`, `ms-msdt:`, and shell metacharacters) so clicking links in assistant responses opens the OS default web browser instead of silently copying to clipboard.
+- **Out-of-the-Box Vision (`mmproj`) Auto-Enable & 1-Click Recovery (`server.rs`, `chatStore.ts`, `ChatView.tsx`)**:
+  - Enabled `with_vision: true` (with 0-VRAM `router_cpu_only: true` when paired with the 126M router) automatically in `detect_three_tier_preset()` whenever a compatible `mmproj` GGUF is present on disk.
+  - Added dedicated Vision error detection in `ChatView` with a 1-click **Enable Vision & Retry** button (automatically stopping the text-only `llama-server`, restarting with `--mmproj`, and regenerating the saved image turn) and hid the redundant **Start server** button when the server is already running.
+  - Stopped the active managed `llama-server` cleanly before hot-swapping local GGUFs so switching models while running never triggers a duplicate-server guard.
+
 ## [3.2.3] - 2026-12-16
 
 ### Added

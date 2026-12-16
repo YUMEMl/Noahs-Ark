@@ -10,7 +10,10 @@ import { QuickAskModal } from "../src/components/QuickAskModal";
 import { RightDrawer } from "../src/components/RightDrawer";
 import { SettingsModal } from "../src/components/SettingsModal";
 import { Sidebar } from "../src/components/Sidebar";
-import { TaskProgressCard } from "../src/components/TaskProgressCard";
+import {
+  localizeTaskProgressLabel,
+  TaskProgressCard,
+} from "../src/components/TaskProgressCard";
 import { ToggleSwitch } from "../src/components/ToggleSwitch";
 import { SelectMenu } from "../src/components/ui/SelectMenu";
 import { APP_VERSION } from "../src/lib/i18n";
@@ -552,5 +555,49 @@ describe("UI component render smoke & design-system invariants", () => {
         lang === "ja" ? "画面キャプチャ" : "Capture Screen",
       );
     }
+
+    // Historical Japanese auto-progress strings translate cleanly to English when lang='en'
+    expect(localizeTaskProgressLabel("完了 (2/2 ステップ)", "en")).toBe(
+      "Completed (2/2 steps)",
+    );
+    expect(
+      localizeTaskProgressLabel("Web 検索: tell me about this app", "en"),
+    ).toBe("Web search: tell me about this app");
+    expect(
+      localizeTaskProgressLabel("Web 検索で最新情報を収集中...", "en"),
+    ).toBe("Searching the web for up-to-date information...");
+    expect(localizeTaskProgressLabel("回答を生成", "en")).toBe(
+      "Generate response",
+    );
+
+    // Vision mmproj disabled error renders dedicated 1-click "Enable Vision & Retry" recovery
+    seedStore("en", true);
+    const cfgEn = useChatStore.getState().config!;
+    useChatStore.setState({
+      lastError:
+        'API error (500): {"error":{"code":500,"message":"image input is not supported - hint: if this is unexpected, you may need to provide the mmproj"}}',
+      threeTierPreset: {
+        ...cfgEn.server,
+        binaryPath: "C:/llama/llama-server.exe",
+        modelPath: "C:/models/Noahs-Ark-9B-Q6_K.gguf",
+        mmprojPath: "C:/models/Noahs-Ark-9B-mmproj-F16.gguf",
+        withVision: true,
+      },
+      serverStatus: {
+        running: true,
+        pid: 1234,
+        url: "http://127.0.0.1:1235",
+        logs: [],
+        phase: "ready",
+        mainExternal: false,
+      },
+    });
+    const visionErrHtml = renderStatic(<ChatView onOpenSettings={() => {}} />);
+    expect(visionErrHtml).toContain(
+      "Vision (mmproj) is not enabled on the active server",
+    );
+    expect(visionErrHtml).toContain("Enable Vision &amp; Retry");
+    expect(visionErrHtml).not.toContain("Start server");
+    useChatStore.setState({ lastError: null });
   });
 });

@@ -741,12 +741,18 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         <span style={{ color: "var(--text-secondary)" }}>
           {tr(lang, "リポジトリ", "Repository")}
         </span>
-        <span
-          className="font-mono text-[11px]"
+        <button
+          type="button"
+          onClick={() =>
+            void tauriApi
+              .openExternalUrl("https://github.com/YUMEMl/Noahs-Ark")
+              .catch(() => {})
+          }
+          className="font-mono text-[11px] underline decoration-current/40 underline-offset-2 transition hover:opacity-80"
           style={{ color: "var(--text-secondary)" }}
         >
           github.com/YUMEMl/Noahs-Ark
-        </span>
+        </button>
       </div>
     </GroupSheet>
   </>

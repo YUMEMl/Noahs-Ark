@@ -32,7 +32,8 @@ use crate::shell::{
 };
 use crate::tools::{
     build_openai_tool_schemas, dispatch_agent_tool_detailed_with_approval,
-    format_web_results_for_prompt, parse_update_plan_args, search_web_ddg, summarize_tool_activity,
+    format_web_results_for_prompt, parse_update_plan_args_localized, search_web_ddg,
+    summarize_tool_activity_localized,
 };
 use futures::StreamExt;
 use std::collections::BTreeMap;
@@ -219,6 +220,7 @@ pub async fn stream_chat_completion(
     permission_level: PermissionLevel,
     extra_readonly_prefixes: &[String],
     rag_source_count: usize,
+    ui_language: &str,
     session_id: &str,
     message_id: &str,
     abort_rx: oneshot::Receiver<()>,
@@ -247,7 +249,7 @@ pub async fn stream_chat_completion(
             }
         }
     }));
-    let outcome = stream_chat_completion_with_sink_and_approval(
+    let outcome = stream_chat_completion_with_sink_and_approval_localized(
         |ev| {
             if let Ok(mut guard) = coalescer.lock() {
                 guard.push(ev);
@@ -272,6 +274,7 @@ pub async fn stream_chat_completion(
         permission_level,
         extra_readonly_prefixes,
         rag_source_count,
+        ui_language,
         session_id,
         message_id,
         abort_rx,
@@ -357,12 +360,69 @@ pub async fn stream_chat_completion_with_sink_and_approval<F, A>(
     rag_source_count: usize,
     session_id: &str,
     message_id: &str,
+    abort_rx: oneshot::Receiver<()>,
+) -> StreamOutcome
+where
+    F: Fn(StreamEvent),
+    A: Fn(CommandApprovalRequest),
+{
+    stream_chat_completion_with_sink_and_approval_localized(
+        emit_event,
+        approval_broker,
+        emit_approval,
+        client,
+        api_url,
+        api_key,
+        model,
+        system_prompt,
+        history,
+        last_user_query,
+        params,
+        effective_ctx_size,
+        agent_mode,
+        web_search_enabled,
+        workspace_dir,
+        permission_level,
+        extra_readonly_prefixes,
+        rag_source_count,
+        "ja",
+        session_id,
+        message_id,
+        abort_rx,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn stream_chat_completion_with_sink_and_approval_localized<F, A>(
+    emit_event: F,
+    approval_broker: Option<SharedCommandApprovals>,
+    emit_approval: A,
+    client: &reqwest::Client,
+    api_url: &str,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    last_user_query: &str,
+    params: &ModelParams,
+    effective_ctx_size: u32,
+    agent_mode: bool,
+    web_search_enabled: bool,
+    workspace_dir: &str,
+    permission_level: PermissionLevel,
+    extra_readonly_prefixes: &[String],
+    rag_source_count: usize,
+    ui_language: &str,
+    session_id: &str,
+    message_id: &str,
     mut abort_rx: oneshot::Receiver<()>,
 ) -> StreamOutcome
 where
     F: Fn(StreamEvent),
     A: Fn(CommandApprovalRequest),
 {
+    let is_en = ui_language.trim().eq_ignore_ascii_case("en");
     let started_at = Instant::now();
     let url = crate::config::build_openai_endpoint(api_url, "chat/completions");
     let include_local_extensions = crate::config::is_local_llm_endpoint(api_url);
@@ -371,7 +431,7 @@ where
     let mut reasoning_acc = String::new();
     let mut tool_records: Vec<ToolCallRecord> = Vec::new();
     let mut file_checkpoints: Vec<FileCheckpoint> = Vec::new();
-    let mut tracker = ProgressTracker::new(rag_source_count);
+    let mut tracker = ProgressTracker::new_with_lang(rag_source_count, ui_language);
     let mut ttft_ms: Option<u64> = None;
     let mut prompt_tokens: Option<u32> = None;
     let mut completion_tokens: Option<u32> = None;
@@ -395,11 +455,16 @@ where
     let mut effective_system = system_prompt.to_string();
     if web_search_enabled && !agent_mode && !last_user_query.trim().is_empty() {
         let web_step_idx = tracker.start_auto_step(
-            summarize_tool_activity(
+            summarize_tool_activity_localized(
                 "web_search",
                 &serde_json::json!({ "query": last_user_query }),
+                ui_language,
             ),
-            "Web 検索で最新情報を収集中...".to_string(),
+            if is_en {
+                "Searching the web for up-to-date information...".to_string()
+            } else {
+                "Web 検索で最新情報を収集中...".to_string()
+            },
         );
         emit_plan(&tracker);
         let search_res = tokio::select! {
@@ -434,7 +499,11 @@ where
                     "web_search".to_string(),
                     serde_json::json!({ "query": last_user_query }).to_string(),
                     if hits.is_empty() {
-                        "検索結果なし".to_string()
+                        if is_en {
+                            "No search results found".to_string()
+                        } else {
+                            "検索結果なし".to_string()
+                        }
                     } else {
                         hits.iter()
                             .map(|h| format!("- {} ({})", h.title, h.url))
@@ -725,8 +794,16 @@ where
                                         {
                                             step_reasoning_notified = true;
                                             if tracker.start_auto_step(
-                                                "推論・方針を整理".to_string(),
-                                                "思考プロセスを推論中...".to_string(),
+                                                if is_en {
+                                                    "Analyze & plan approach".to_string()
+                                                } else {
+                                                    "推論・方針を整理".to_string()
+                                                },
+                                                if is_en {
+                                                    "Reasoning through the problem...".to_string()
+                                                } else {
+                                                    "思考プロセスを推論中...".to_string()
+                                                },
                                             ).is_some() {
                                                 emit_plan(&tracker);
                                             }
@@ -968,7 +1045,7 @@ where
 
             // `update_plan` ツールはライブ作業チェックリストを直接更新して即時返却する
             if tool_name == "update_plan" {
-                let result_msg = match parse_update_plan_args(&parsed_args) {
+                let result_msg = match parse_update_plan_args_localized(&parsed_args, ui_language) {
                     Ok(plan) => {
                         let summary = format!(
                             "Plan updated ({} steps, focus: {})",
@@ -992,7 +1069,8 @@ where
             let sig_key = (tool_name.clone(), parsed_args.to_string());
             let prev_fail_cnt = failed_tool_sigs.get(&sig_key).copied().unwrap_or(0);
 
-            let auto_label = summarize_tool_activity(&tool_name, &parsed_args);
+            let auto_label =
+                summarize_tool_activity_localized(&tool_name, &parsed_args, ui_language);
             let step_idx =
                 tracker.start_auto_step(auto_label.clone(), format!("{}...", auto_label));
             emit_plan(&tracker);

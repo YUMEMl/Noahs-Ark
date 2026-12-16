@@ -313,6 +313,7 @@ fn main() {
             commands::revert_file_checkpoint,
             commands::compact_session,
             commands::inspect_gguf,
+            commands::open_external_url,
             commands::get_hub_catalog,
             commands::search_hf_gguf_models,
             commands::capture_screen_image,

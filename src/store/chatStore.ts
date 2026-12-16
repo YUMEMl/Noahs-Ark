@@ -186,6 +186,7 @@ interface ChatStore {
   stopLocalServer: () => Promise<ServerStatus>;
   applyThreeTierPresetAndStart: () => Promise<boolean>;
   switchLocalGgufModel: (modelPath: string) => Promise<boolean>;
+  enableVisionAndRetry: () => Promise<boolean>;
   handleServerStatus: (status: ServerStatus) => void;
   appendServerLog: (line: string) => void;
   clearServerLogs: () => void;
@@ -1292,9 +1293,125 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       "info",
     );
     try {
+      if (get().serverStatus.running && !get().serverStatus.mainExternal) {
+        await get().stopLocalServer();
+      }
       const st = await get().startLocalServer(nextServer);
       await get().refreshModels();
       return st.running || st.phase === "ready" || st.phase === "starting";
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set({ lastError: msg });
+      get().showToast(msg, "info");
+      return false;
+    }
+  },
+
+  enableVisionAndRetry: async () => {
+    const cfg = get().config;
+    if (!cfg) return false;
+    const lang = resolveLanguage(cfg.ui.language);
+
+    if (get().serverStatus.mainExternal) {
+      get().showToast(
+        tr(
+          lang,
+          "外部起動中の llama-server はアプリから再起動できません。外部プロセスを停止するか -WithVision 付きで起動してください",
+          "Cannot restart an externally launched llama-server. Stop the external process first or restart it with --mmproj.",
+        ),
+        "info",
+      );
+      return false;
+    }
+
+    const preset =
+      get().threeTierPreset ?? (await tauriApi.detectThreeTierPreset());
+    let mmprojPath =
+      cfg.server.mmprojPath?.trim() || preset?.mmprojPath?.trim() || "";
+    if (!mmprojPath) {
+      const scanned =
+        get().ggufModels.length > 0
+          ? get().ggufModels
+          : await get().scanGgufModels();
+      mmprojPath =
+        scanned.find((g) => g.name.toLowerCase().includes("mmproj"))?.path ?? "";
+    }
+
+    if (!mmprojPath) {
+      get().showToast(
+        tr(
+          lang,
+          "Vision 用 mmproj (.gguf) が見つかりません。設定 > ローカル推論 (Model Hub) から導入してください",
+          "No Vision mmproj (.gguf) found. Install it from Settings > Local Runtime (Model Hub).",
+        ),
+        "info",
+      );
+      return false;
+    }
+
+    const binaryPath =
+      cfg.server.binaryPath.trim() || preset?.binaryPath?.trim() || "";
+    const modelPath =
+      cfg.server.modelPath.trim() || preset?.modelPath?.trim() || "";
+    if (!binaryPath || !modelPath) {
+      get().showToast(
+        tr(
+          lang,
+          "llama-server.exe またはメイン GGUF パスが未設定です",
+          "llama-server.exe or Main GGUF Model Path is not configured.",
+        ),
+        "info",
+      );
+      return false;
+    }
+
+    const nextServer: ServerLaunchConfig = {
+      ...withSyncedModelPath(cfg.server, modelPath),
+      binaryPath,
+      withVision: true,
+      mmprojPath,
+    };
+
+    try {
+      set({ lastError: null });
+      await get().updateServerConfig(nextServer);
+      if (get().serverStatus.running || get().serverStatus.phase === "starting") {
+        await get().stopLocalServer();
+      }
+      const targetUrl = `http://${nextServer.host || "127.0.0.1"}:${nextServer.port}`;
+      if ((get().config?.apiUrl ?? "").replace(/\/+$/, "") !== targetUrl) {
+        await get().setApiUrl(targetUrl);
+      }
+      get().showToast(
+        tr(
+          lang,
+          "Vision (mmproj) を有効化してサーバーを再起動中...",
+          "Enabling Vision (mmproj) and restarting local server...",
+        ),
+        "info",
+      );
+      const started = await get().startLocalServer(nextServer);
+      if (started.phase !== "ready") {
+        const deadline = Date.now() + 90_000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 500));
+          const phase = get().serverStatus.phase;
+          if (phase === "ready") break;
+          if (phase === "error" || phase === "stopped") {
+            throw new Error(
+              get().serverStatus.lastError ||
+                tr(
+                  lang,
+                  "Vision サーバーの起動に失敗しました",
+                  "Failed to start local server with Vision enabled.",
+                ),
+            );
+          }
+        }
+      }
+      await get().refreshModels();
+      await get().regenerateLastResponse();
+      return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       set({ lastError: msg });

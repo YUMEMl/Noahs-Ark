@@ -325,6 +325,34 @@ pub fn default_prompt_presets() -> Vec<SystemPromptPreset> {
     ]
 }
 
+const BUILTIN_CODE_REVIEW_JA: &str = "あなたは熟練のシステムエンジニアです。バグ・競合状態・メモリ安全性・セキュリティ脆弱性・エッジケースを最優先で指摘し、具体的な修正コードを提示してください。";
+const BUILTIN_CODE_REVIEW_EN: &str = "You are a senior systems engineer. Prioritize identifying bugs, race conditions, memory safety issues, security vulnerabilities, and edge cases, and provide concrete fixed code.";
+const BUILTIN_CONCISE_JA: &str = "前置きを省き、結論・根拠・具体例を簡潔な日本語の箇条書きで回答してください。不確かな事実を推測で補完せず、不明な点は明記してください。";
+const BUILTIN_CONCISE_EN: &str = "Skip preambles and answer concisely using bullet points with conclusions, rationale, and concrete examples. Never fabricate uncertain facts; clearly state what is unknown.";
+
+/// UI 言語 (`ja` / `en`) 切替時に、組み込みシステムプロンプトが選択されている場合は対応言語へ自動同期する。
+/// ユーザーが独自に編集したカスタムプロンプトは一切変更しない。
+pub fn sync_builtin_system_prompt_for_language(prompt: &str, language: &str) -> String {
+    let trimmed = prompt.trim();
+    let is_en = language.trim().eq_ignore_ascii_case("en");
+    if is_en {
+        if trimmed == BUILTIN_CODE_REVIEW_JA {
+            return BUILTIN_CODE_REVIEW_EN.to_string();
+        }
+        if trimmed == BUILTIN_CONCISE_JA {
+            return BUILTIN_CONCISE_EN.to_string();
+        }
+    } else {
+        if trimmed == BUILTIN_CODE_REVIEW_EN {
+            return BUILTIN_CODE_REVIEW_JA.to_string();
+        }
+        if trimmed == BUILTIN_CONCISE_EN {
+            return BUILTIN_CONCISE_JA.to_string();
+        }
+    }
+    prompt.to_string()
+}
+
 /// カスタマイズ可能な主要キーボードショートカット（Ctrl/Cmd + 1文字キー）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
