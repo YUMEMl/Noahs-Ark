@@ -2,6 +2,21 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.2] - 2026-12-16
+
+### Performance
+- **High-Throughput Streaming & Memory Optimization (`stream/mod.rs`, `MessageBubble.tsx`, `ChatView.tsx`, `state/compaction.rs`, `RightDrawer.tsx`)**:
+  - Added `StreamEventCoalescer` (`32ms` / `512B` batching with `0ms` TTFT first-token passthrough and strict flush ordering) to cut IPC/Zustand churn by ~3–4x during 100+ tok/s speculative decoding.
+  - Wrapped `MessageBubble` in `React.memo`, memoized `splitThinkBlocks`, stabilized all 6 message callbacks in `ChatView` with `useCallback`, and switched streaming auto-scroll to `requestAnimationFrame` snap scrolling so finalized messages stop re-rendering on every token.
+  - Bounded in-memory `AppState.checkpoints` to the newest 100 entries (matching SQLite retention) to prevent unbounded RAM growth during long autonomous editing sessions.
+  - Removed the duplicate 4-second GPU telemetry polling timer in `RightDrawer.tsx`, unifying periodic polling under `App.tsx`'s single 6-second timer.
+
+### Added
+- **Rotating Bilingual Empty-Chat Headings (`welcomeMessages.ts`, `ChatView.tsx`)**:
+  - Added 18 curated Japanese/English welcome headings plus 4 time-of-day variants that rotate on every new chat and app launch without consecutive repeats or LLM token usage.
+- **Redesigned Right Inspector Server Tab (`RightDrawer.tsx`, `index.css`)**:
+  - Restyled the right inspector's Server tab with a calm charcoal surface, clear status badges, unified control cards, and cleaner log spacing.
+
 ## [3.2.1] - 2026-12-16
 
 ### Added
