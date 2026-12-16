@@ -282,6 +282,145 @@ pub fn file_type_to_label(ft: u32) -> String {
     .to_string()
 }
 
+/// 主力 GGUF と補助 GGUF（`mmproj` Vision プロジェクタまたは投機デコード用 `draft`/`dflash`）の
+/// ヘッダーメタデータ互換性を高速検査する（先頭 64 KB のみ読み取り、判定不能時は `None` を返す）。
+pub fn inspect_gguf_companion_compat(
+    main_path: &Path,
+    companion_path: &Path,
+    is_mmproj: bool,
+) -> Option<bool> {
+    const PEEK_BYTES: usize = 64 * 1024;
+    let read_head_kv = |p: &Path| -> Option<HashMap<String, GgufValue>> {
+        let mut f = File::open(p).ok()?;
+        let mut buf = vec![0u8; PEEK_BYTES];
+        let mut read_total = 0usize;
+        while read_total < PEEK_BYTES {
+            match f.read(&mut buf[read_total..]) {
+                Ok(0) => break,
+                Ok(n) => read_total += n,
+                Err(_) => return None,
+            }
+        }
+        buf.truncate(read_total);
+        if buf.len() < 24 || &buf[0..4] != GGUF_MAGIC {
+            return None;
+        }
+        let mut cur = Cursor::new(buf.as_slice());
+        cur.set_position(4);
+        let version = read_u32(&mut cur).ok()?;
+        if !(2..=3).contains(&version) {
+            return None;
+        }
+        let _tensor_count = read_u64(&mut cur).ok()?;
+        let kv_count = read_u64(&mut cur).ok()?;
+        if kv_count > MAX_KV_ENTRIES {
+            return None;
+        }
+        let mut kv = HashMap::new();
+        for _ in 0..kv_count {
+            let Ok(key) = read_gguf_string(&mut cur) else {
+                break;
+            };
+            let Ok(val_type) = read_u32(&mut cur) else {
+                break;
+            };
+            let wanted = key == "general.architecture"
+                || key.ends_with(".embedding_length")
+                || key == "clip.vision.projection_dim"
+                || key == "clip.projector_type";
+            if wanted {
+                match read_gguf_value(&mut cur, val_type) {
+                    Ok(v) => {
+                        kv.insert(key, v);
+                    }
+                    Err(_) => break,
+                }
+            } else if skip_gguf_value(&mut cur, val_type, 0).is_err() {
+                break;
+            }
+        }
+        Some(kv)
+    };
+
+    let main_kv = read_head_kv(main_path)?;
+    let comp_kv = read_head_kv(companion_path)?;
+
+    let get_str = |map: &HashMap<String, GgufValue>, k: &str| -> Option<String> {
+        match map.get(k) {
+            Some(GgufValue::Str(s)) => Some(s.to_ascii_lowercase()),
+            _ => None,
+        }
+    };
+    let get_u32 = |map: &HashMap<String, GgufValue>, k: &str| -> Option<u32> {
+        match map.get(k) {
+            Some(GgufValue::Uint(v)) => u32::try_from(*v).ok(),
+            Some(GgufValue::Int(v)) if *v >= 0 => u32::try_from(*v).ok(),
+            _ => None,
+        }
+    };
+
+    let main_arch = get_str(&main_kv, "general.architecture")?;
+    let comp_arch = get_str(&comp_kv, "general.architecture")?;
+    if main_arch == "clip" {
+        return Some(false);
+    }
+
+    if is_mmproj {
+        if comp_arch != "clip" {
+            return Some(false);
+        }
+        if let Some(proj_type) = get_str(&comp_kv, "clip.projector_type") {
+            let arch_mismatch = (proj_type.contains("qwen") && !main_arch.contains("qwen"))
+                || (proj_type.contains("gemma") && !main_arch.contains("gemma"))
+                || (proj_type.contains("internvl")
+                    && !main_arch.contains("qwen")
+                    && !main_arch.contains("intern")
+                    && !main_arch.contains("llama"));
+            if arch_mismatch {
+                return Some(false);
+            }
+        }
+        let main_emb = get_u32(&main_kv, &format!("{}.embedding_length", main_arch));
+        let proj_dim = get_u32(&comp_kv, "clip.vision.projection_dim");
+        if let (Some(me), Some(pd)) = (main_emb, proj_dim) {
+            if me > 0 && pd > 0 {
+                return Some(me == pd);
+            }
+        }
+        None
+    } else {
+        if comp_arch == "clip" {
+            return Some(false);
+        }
+        if comp_arch.contains("dflash") {
+            let main_emb = get_u32(&main_kv, &format!("{}.embedding_length", main_arch));
+            let comp_emb = get_u32(&comp_kv, &format!("{}.embedding_length", comp_arch));
+            if let (Some(me), Some(ce)) = (main_emb, comp_emb) {
+                if me > 0 && ce > 0 {
+                    return Some(me == ce);
+                }
+            }
+            return None;
+        }
+        fn arch_group(a: &str) -> &str {
+            if a.starts_with("qwen") {
+                "qwen"
+            } else if a.starts_with("gemma") {
+                "gemma"
+            } else if a.starts_with("deepseek") {
+                "deepseek"
+            } else if a.starts_with("phi") {
+                "phi"
+            } else if a == "llama" || a.starts_with("mistral") {
+                "llama"
+            } else {
+                a
+            }
+        }
+        Some(arch_group(&main_arch) == arch_group(&comp_arch))
+    }
+}
+
 /// メモリ上の GGUF 先頭スライスからメタデータを安全に抽出する（トークナイザー巨大配列で切れても取得済み KV を活用）
 pub fn parse_gguf_header_bytes(bytes: &[u8], total_file_size: u64) -> Result<GgufMetadata, String> {
     if bytes.len() < 24 {

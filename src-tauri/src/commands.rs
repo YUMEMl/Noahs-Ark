@@ -1078,13 +1078,24 @@ pub async fn test_router_connection(
     router: Option<AutoRouterConfig>,
     sample_prompt: Option<String>,
 ) -> Result<RouterTestResult, String> {
-    let (client, cfg) = {
+    let (client, cfg, offline_mode, is_en) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             router.unwrap_or_else(|| guard.config.router.clone()),
+            guard.config.offline_mode,
+            guard.config.ui.language.eq_ignore_ascii_case("en"),
         )
     };
+    if offline_mode && !crate::config::is_local_llm_endpoint(&cfg.api_url) {
+        return Err(if is_en {
+            "[OFFLINE_MODE] Cannot test a non-local Auto-Router endpoint while Offline Mode is enabled."
+                .to_string()
+        } else {
+            "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の Auto-Router へ接続テストできません。"
+                .to_string()
+        });
+    }
     let prompt = sample_prompt.unwrap_or_default();
     Ok(run_router_connection_test(&client, &cfg, &prompt).await)
 }
@@ -1769,11 +1780,19 @@ pub async fn install_app_update(
     server_mgr: tauri::State<'_, SharedServer>,
     downloads: tauri::State<'_, crate::hub::SharedDownloads>,
 ) -> Result<crate::updater::AppUpdateInstallResult, String> {
-    if state.lock().await.config.offline_mode {
-        return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中はアプリ更新を実行できません。"
-                .to_string(),
-        );
+    let (offline_mode, is_en) = {
+        let guard = state.lock().await;
+        (
+            guard.config.offline_mode,
+            guard.config.ui.language.eq_ignore_ascii_case("en"),
+        )
+    };
+    if offline_mode {
+        return Err(if is_en {
+            "[OFFLINE_MODE] Cannot install app updates while Offline Mode is enabled.".to_string()
+        } else {
+            "[OFFLINE_MODE] 完全オフラインロック有効中はアプリ更新を実行できません。".to_string()
+        });
     }
 
     let emit_progress = |phase: &str, percent: f64, message: &str, error: Option<String>| {
@@ -1882,11 +1901,55 @@ pub async fn install_app_update(
         };
 
         emit_progress("restarting", 100.0, &info.latest_tag, None);
-        if install_mode == "nsis" {
-            crate::updater::launch_nsis_updater(&downloaded_path)?;
-        } else if let Some(ref staged) = staged_portable_exe {
-            crate::updater::swap_portable_executable_atomically(&current_exe, staged)?;
-            crate::updater::relaunch_executable(&current_exe)?;
+        let launch_result: Result<(), String> = (|| {
+            if install_mode == "nsis" {
+                crate::updater::launch_nsis_updater(&downloaded_path)?;
+            } else if let Some(ref staged) = staged_portable_exe {
+                let backup_exe =
+                    crate::updater::swap_portable_executable_atomically(&current_exe, staged)?;
+                if let Err(relaunch_err) = crate::updater::relaunch_executable(&current_exe) {
+                    if let Err(rb_err) =
+                        crate::updater::rollback_portable_executable(&current_exe, &backup_exe)
+                    {
+                        return Err(format!("{} / [EXE_ROLLBACK_FAILED] {}", relaunch_err, rb_err));
+                    }
+                    return Err(relaunch_err);
+                }
+            }
+            Ok(())
+        })();
+
+        // 起動に失敗したらプロセスは終了しないため、閉じた DB を必ず復旧してから失敗を返す
+        if let Err(launch_err) = launch_result {
+            let recovery = state.lock().await.reopen_db_after_failed_update();
+            return Err(match recovery {
+                Ok(()) => {
+                    if is_en {
+                        format!(
+                            "{} (Your chats and settings are safe: the database was reopened and the app keeps running on the current version.)",
+                            launch_err
+                        )
+                    } else {
+                        format!(
+                            "{}（データベースと実行ファイルを復旧しました。チャット履歴と設定は安全に保持され、現在のバージョンでそのまま動作します）",
+                            launch_err
+                        )
+                    }
+                }
+                Err(db_err) => {
+                    if is_en {
+                        format!(
+                            "{} / [DB_RECOVERY_FAILED] {} (Please restart the app now; changes made before restarting may not be saved.)",
+                            launch_err, db_err
+                        )
+                    } else {
+                        format!(
+                            "{} / [DB_RECOVERY_FAILED] {}（直ちにアプリを再起動してください。再起動前の変更は保存されない可能性があります）",
+                            launch_err, db_err
+                        )
+                    }
+                }
+            });
         }
 
         // UI へ正常応答を返した直後にプロセスをクリーン終了する

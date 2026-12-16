@@ -1,4 +1,4 @@
-import type { LanguageMode } from "../types/llm";
+import type { LanguageMode, ServerLaunchConfig } from "../types/llm";
 
 /**
  * Utilities for Settings navigation history, server log request masking,
@@ -339,4 +339,168 @@ export function shouldAutoCompactBeforeSend(params: {
   if (params.messageCount < 6) return false;
   if (!Number.isFinite(params.ctxLimit) || params.ctxLimit <= 0) return false;
   return params.estimatedTokens >= Math.floor(params.ctxLimit * 0.78);
+}
+
+const GENERIC_SHARED_MODEL_DIRS = new Set([
+  "",
+  "models",
+  "model",
+  "gguf",
+  "ggufs",
+  "downloads",
+  "download",
+  "desktop",
+  "documents",
+  "weights",
+  "llm",
+  "llms",
+  "cache",
+  "tmp",
+  "temp",
+]);
+
+const QUANT_OR_ROLE_TOKENS = new Set([
+  "mmproj",
+  "dflash",
+  "draft",
+  "model",
+  "vision",
+  "projector",
+  "clip",
+  "gguf",
+  "instruct",
+  "it",
+  "chat",
+  "hf",
+  "f16",
+  "f32",
+  "fp16",
+  "bf16",
+  "q8",
+  "q4",
+  "q5",
+  "q6",
+  "q2",
+  "q3",
+  "0",
+  "1",
+  "k",
+  "m",
+  "s",
+  "l",
+  "xs",
+  "xxs",
+  "nl",
+  "ud",
+  "xl",
+]);
+
+/**
+ * Extracts a normalized model family tag from a `.gguf` filename or path.
+ * `Noahs-Ark-9B` and `Qwen3.5-9B` resolve to the shared `"qwen3.5-9b"` family.
+ * Generic companion filenames such as `mmproj-model-f16.gguf` return `null`.
+ */
+export function extractModelFamilyTag(pathOrName: string): string | null {
+  const trimmed = pathOrName.trim();
+  if (!trimmed) return null;
+  const base = trimmed.replace(/\\/g, "/").split("/").pop() ?? trimmed;
+  const stem = base.replace(/\.gguf$/i, "").toLowerCase();
+  if (!stem) return null;
+
+  const norm = stem.replace(/_/g, "-");
+  if (
+    norm.includes("noahs-ark-9b") ||
+    norm.includes("qwen3.5-9b") ||
+    norm.includes("qwen35-9b")
+  ) {
+    return "qwen3.5-9b";
+  }
+
+  const kept = stem.split(/[-_]/).filter((tok) => {
+    if (!tok) return false;
+    if (QUANT_OR_ROLE_TOKENS.has(tok)) return false;
+    if (/^i?q\d[a-z0-9]*$/.test(tok)) return false;
+    return true;
+  });
+
+  return kept.length > 0 ? kept.join("-") : null;
+}
+
+/**
+ * Checks whether a companion GGUF (`mmproj` or `draft`/`dflash`) belongs to the same
+ * model family as `mainPath`, avoiding false matches inside flat shared `models/` folders.
+ */
+export function areCompanionGgufPathsCompatible(
+  mainPath: string,
+  companionPath?: string | null,
+): boolean {
+  const m = mainPath.trim();
+  const c = (companionPath ?? "").trim();
+  if (!m || !c) return false;
+
+  const mainTag = extractModelFamilyTag(m);
+  const compTag = extractModelFamilyTag(c);
+
+  if (compTag !== null) {
+    return mainTag === compTag;
+  }
+
+  const parentInfo = (p: string) => {
+    const parts = p.replace(/\\/g, "/").replace(/\/+$/, "").split("/");
+    parts.pop();
+    const dirPath = parts.join("/").toLowerCase();
+    const dirName = (parts[parts.length - 1] ?? "").toLowerCase();
+    return { dirPath, dirName };
+  };
+
+  const mp = parentInfo(m);
+  const cp = parentInfo(c);
+  return (
+    mp.dirPath.length > 0 &&
+    mp.dirPath === cp.dirPath &&
+    !GENERIC_SHARED_MODEL_DIRS.has(mp.dirName)
+  );
+}
+
+/**
+ * Pure state reducer for applying a newly downloaded Model Hub artifact (`runtime` / `router` /
+ * `vision` / `draft` / `main`) onto the latest `ServerLaunchConfig` without clobbering concurrent downloads.
+ */
+export function applyDownloadedModelToServerConfig(
+  base: ServerLaunchConfig,
+  role: string,
+  savedPath: string,
+): ServerLaunchConfig {
+  if (role === "runtime") {
+    return { ...base, binaryPath: savedPath };
+  }
+  if (role === "router") {
+    return { ...base, launchRouter: true, routerModelPath: savedPath };
+  }
+  if (role === "vision") {
+    return { ...base, withVision: true, mmprojPath: savedPath };
+  }
+  if (role === "draft") {
+    return {
+      ...base,
+      specMode: savedPath.toLowerCase().includes("dflash") ? "dflash" : "draft",
+      specDraftModelPath: savedPath,
+    };
+  }
+  let next = withSyncedModelPath(base, savedPath);
+  if (next.withVision && !areCompanionGgufPathsCompatible(savedPath, next.mmprojPath)) {
+    next = { ...next, withVision: false };
+  }
+  if (
+    (next.specMode === "dflash" ||
+      next.specMode === "dflash_ngram" ||
+      next.specMode === "draft") &&
+    !areCompanionGgufPathsCompatible(savedPath, next.specDraftModelPath)
+  ) {
+    next = {
+      ...next,
+      specMode: next.specMode === "dflash_ngram" ? "ngram" : "off",
+    };
+  }
+  return next;
 }

@@ -376,7 +376,7 @@ impl AppState {
                 .auto_review_extra_readonly_prefixes
                 .clone(),
             ui_language,
-            router_config: self.config.router.clone(),
+            router_config: self.effective_router_config(),
             abort_rx,
             http_client,
         })

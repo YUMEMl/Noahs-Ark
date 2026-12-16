@@ -2,6 +2,28 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.5] - 2026-12-16
+
+### Security
+- **Downgrade-Proof Update Manifests & Strict CI Signing Isolation (`updater.rs`, `.github/workflows/release.yml`, `SECURITY.md`)**:
+  - Added `# version: X.Y.Z` version binding inside `SHA256SUMS.txt` on `refs/tags/v*` builds (ignored as comments by older clients for backward compatibility) and rejected signed manifests missing or mismatching the release tag version.
+  - Restricted `NOAHS_ARK_UPDATE_SIGNING_KEY` exposure exclusively to `refs/tags/v*` tag builds, enforced tag-vs-`tauri.conf.json` version parity, eliminated script expression interpolation (`$env:GITHUB_REF_NAME`), failed CI on half-configured key pairs, and added opt-in `NOAHS_ARK_REQUIRE_UPDATE_SIGNATURE=1`.
+- **AutoReview Wildcard, `rg`, & NTLM Parameter Hardening (`shell.rs`)**:
+  - Required user approval for wildcard arguments (`*`, `?`, `[`, `]`) on filesystem read cmdlets (`cat .env*`, `Get-Content .en[v]`), parameter flags on `Get-Process` (`-ComputerName` NTLM leak prevention), out-of-workspace arguments on `safe_no_path_cmd`, and ripgrep visibility/file flags (`--hidden`, `-u`, `--no-ignore*`, `-L`, `-f`/`--file`, unsafe `-g`/`--glob`/`--iglob` patterns, and wildcard positional path targets).
+- **Offline Mode Auto-Router Isolation (`state/config_ops.rs`, `state/turns.rs`, `commands.rs`)**:
+  - Prevented non-local Auto-Router endpoints from receiving prompt text or connection tests while Offline Mode is enabled via non-destructive `effective_router_config()`.
+
+### Fixed
+- **Zero-Data-Loss Updater Failure Recovery & Portable EXE Rollback (`commands.rs`, `updater.rs`, `state/mod.rs`)**:
+  - Reopened SQLite (with 3x retry and full config/session flush) and rolled back swapped Portable `Noahs.exe` from `.old` whenever launching the installer or relaunching the updated binary fails after `prepare_for_update_exit`, returning localized bilingual recovery diagnostics.
+- **GGUF Header & Family-Aware `mmproj` / Draft Matching (`gguf.rs`, `server.rs`, `settingsUtils.ts`, `chatStore.ts`)**:
+  - Checked GGUF header metadata (`general.architecture`, `embedding_length == clip.vision.projection_dim`, `clip.projector_type`) and normalized model family stems so multiple GGUFs downloaded into flat `%APPDATA%\...\models` directories never cross-attach an incompatible `mmproj` or `DFlash` draft model, while preserving dedicated LM Studio repo subfolder discovery.
+- **Non-UTF-8 (CP932) Log Pipe Drain & Verified External Server Attach (`server.rs`)**:
+  - Replaced UTF-8-strict `BufReader::lines()` with bounded 8 KB raw-byte line framing + `String::from_utf8_lossy` so Shift-JIS/CP932 Windows paths in `llama-server` logs never halt pipe draining or stall the server.
+  - Verified `/health` JSON (`{"status":"ok"}`) and `/props` (`model_path` and `modalities.vision`) before attaching to an external `llama-server`.
+- **Frontend Concurrency & Streaming Guards (`RuntimeTab.tsx`, `ModelProfileUsagePicker.tsx`, `chatStore.ts`)**:
+  - Synced `RuntimeTab` Model Hub auto-apply through a ref-backed pure reducer so concurrent downloads never clobber each other, disabled GGUF hot-swapping during active response streaming, and bound `enableVisionAndRetry` to its originating session ID without regenerating if the 90s readiness wait times out.
+
 ## [3.2.4] - 2026-12-16
 
 ### Fixed

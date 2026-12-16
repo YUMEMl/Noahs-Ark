@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
+  areCompanionGgufPathsCompatible,
   notifyTurnCompletedIfBackground,
   shouldAutoCompactBeforeSend,
   withSyncedModelPath,
@@ -194,7 +195,7 @@ interface ChatStore {
   // Chat turns
   sendMessage: (content: string, images?: ImageAttachment[]) => Promise<void>;
   editMessageAndResend: (messageId: string, content: string) => Promise<void>;
-  regenerateLastResponse: () => Promise<void>;
+  regenerateLastResponse: (targetSessionId?: string) => Promise<void>;
   abortCurrentSession: () => Promise<void>;
   compactSession: (keepRecent?: number) => Promise<boolean>;
   revertFileCheckpoint: (checkpointId: string) => Promise<boolean>;
@@ -1222,6 +1223,21 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const cfg = get().config;
     if (!cfg) return false;
     const lang = resolveLanguage(cfg.ui.language);
+    const anyStreaming =
+      Boolean(get().currentSession?.isStreaming) ||
+      Object.keys(get().streamingMessages).length > 0;
+    if (anyStreaming) {
+      get().showToast(
+        tr(
+          lang,
+          "応答生成中はローカル GGUF を切り替えられません。完了または停止後に切り替えてください",
+          "Cannot switch local GGUF while a response is streaming. Wait or stop generation first.",
+        ),
+        "info",
+      );
+      return false;
+    }
+
     let baseServer = cfg.server;
     if (!baseServer.binaryPath.trim()) {
       const preset =
@@ -1231,21 +1247,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }
     }
 
-    const normDir = (p: string) =>
-      p.replace(/\\/g, "/").toLowerCase().replace(/\/[^/]*$/, "");
-    const is9bFamily = (p: string) => {
-      const lower = p.toLowerCase();
-      return lower.includes("noahs-ark-9b") || lower.includes("qwen3.5-9b");
-    };
-    const sameVisionFamily =
-      Boolean(baseServer.mmprojPath?.trim()) &&
-      (normDir(baseServer.mmprojPath ?? "") === normDir(modelPath) ||
-        (is9bFamily(baseServer.mmprojPath ?? "") && is9bFamily(modelPath)));
-    const sameDraftFamily =
-      Boolean(baseServer.specDraftModelPath?.trim()) &&
-      (normDir(baseServer.specDraftModelPath ?? "") === normDir(modelPath) ||
-        (is9bFamily(baseServer.specDraftModelPath ?? "") &&
-          is9bFamily(modelPath)));
+    const sameVisionFamily = areCompanionGgufPathsCompatible(
+      modelPath,
+      baseServer.mmprojPath,
+    );
+    const sameDraftFamily = areCompanionGgufPathsCompatible(
+      modelPath,
+      baseServer.specDraftModelPath,
+    );
 
     let nextServer = withSyncedModelPath(baseServer, modelPath);
     if (nextServer.withVision && !sameVisionFamily) {
@@ -1311,6 +1320,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const cfg = get().config;
     if (!cfg) return false;
     const lang = resolveLanguage(cfg.ui.language);
+    const originSessionId = get().currentSession?.id;
 
     if (get().serverStatus.mainExternal) {
       get().showToast(
@@ -1326,29 +1336,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     const preset =
       get().threeTierPreset ?? (await tauriApi.detectThreeTierPreset());
-    let mmprojPath =
-      cfg.server.mmprojPath?.trim() || preset?.mmprojPath?.trim() || "";
-    if (!mmprojPath) {
-      const scanned =
-        get().ggufModels.length > 0
-          ? get().ggufModels
-          : await get().scanGgufModels();
-      mmprojPath =
-        scanned.find((g) => g.name.toLowerCase().includes("mmproj"))?.path ?? "";
-    }
-
-    if (!mmprojPath) {
-      get().showToast(
-        tr(
-          lang,
-          "Vision 用 mmproj (.gguf) が見つかりません。設定 > ローカル推論 (Model Hub) から導入してください",
-          "No Vision mmproj (.gguf) found. Install it from Settings > Local Runtime (Model Hub).",
-        ),
-        "info",
-      );
-      return false;
-    }
-
     const binaryPath =
       cfg.server.binaryPath.trim() || preset?.binaryPath?.trim() || "";
     const modelPath =
@@ -1359,6 +1346,41 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           lang,
           "llama-server.exe またはメイン GGUF パスが未設定です",
           "llama-server.exe or Main GGUF Model Path is not configured.",
+        ),
+        "info",
+      );
+      return false;
+    }
+
+    const candidateConfigured = cfg.server.mmprojPath?.trim() || "";
+    const candidatePreset = preset?.mmprojPath?.trim() || "";
+    let mmprojPath = areCompanionGgufPathsCompatible(
+      modelPath,
+      candidateConfigured,
+    )
+      ? candidateConfigured
+      : areCompanionGgufPathsCompatible(modelPath, candidatePreset)
+        ? candidatePreset
+        : "";
+    if (!mmprojPath) {
+      const scanned =
+        get().ggufModels.length > 0
+          ? get().ggufModels
+          : await get().scanGgufModels();
+      mmprojPath =
+        scanned.find(
+          (g) =>
+            g.name.toLowerCase().includes("mmproj") &&
+            areCompanionGgufPathsCompatible(modelPath, g.path),
+        )?.path ?? "";
+    }
+
+    if (!mmprojPath) {
+      get().showToast(
+        tr(
+          lang,
+          "現在のモデルに対応する Vision 用 mmproj (.gguf) が見つかりません。設定 > ローカル推論 (Model Hub) から対応ファイルを指定してください",
+          "No compatible Vision mmproj (.gguf) found for the active model. Configure a matching mmproj in Settings > Local Runtime.",
         ),
         "info",
       );
@@ -1408,9 +1430,20 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             );
           }
         }
+        if (get().serverStatus.phase !== "ready") {
+          throw new Error(
+            tr(
+              lang,
+              "Vision サーバーの起動待機（90秒）がタイムアウトしました。準備完了後に再生成ボタンを押してください",
+              "Timed out waiting (90s) for Vision server to become ready. Retry manually once the server finishes loading.",
+            ),
+          );
+        }
       }
       await get().refreshModels();
-      await get().regenerateLastResponse();
+      if (originSessionId) {
+        await get().regenerateLastResponse(originSessionId);
+      }
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1584,10 +1617,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }
   },
 
-  regenerateLastResponse: async () => {
-    const { currentSession } = get();
-    if (!currentSession) return;
-    const sessionId = currentSession.id;
+  regenerateLastResponse: async (targetSessionId?: string) => {
+    const sessionId = targetSessionId ?? get().currentSession?.id;
+    if (!sessionId) return;
     set({ lastError: null });
 
     try {

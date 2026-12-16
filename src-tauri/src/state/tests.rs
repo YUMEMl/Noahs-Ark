@@ -759,3 +759,68 @@ fn external_browser_url_validator_allows_only_safe_http_https() {
     assert!(crate::commands::validate_external_browser_url("https://example.com/\"bad\"").is_err());
     assert!(crate::commands::validate_external_browser_url("https://example.com/\r\n").is_err());
 }
+
+#[test]
+fn failed_update_launch_reopens_db_and_keeps_persisting() {
+    let dir = std::env::temp_dir().join(format!("noahs_ark_update_fail_{}", Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("llm_desktop.db");
+
+    let sid = {
+        let mut state = AppState::with_sqlite(db_path.clone(), None);
+        let sid = state.create_session().id;
+        state.rename_session(&sid, "before update".to_string()).unwrap();
+
+        // 更新直前の処理で DB が閉じられる
+        state.prepare_for_update_exit("v9.9.9-test").unwrap();
+        assert!(state.db.is_none());
+
+        // DB が閉じている間に起きた変更（ストリーム完了など）
+        state.rename_session(&sid, "changed while closed".to_string()).unwrap();
+
+        // NSIS 起動 / Portable 差し替えが失敗した想定 → 復旧
+        state.reopen_db_after_failed_update().unwrap();
+        assert!(state.db.is_some());
+
+        // 復旧後の変更も保存されること
+        state.config.ui.minimize_to_tray = !state.config.ui.minimize_to_tray;
+        state.persist_config();
+        sid
+    };
+
+    // 再起動相当: ディスクから読み直して両方の変更が残っていること
+    let reloaded = AppState::with_sqlite(db_path, None);
+    let title = reloaded
+        .list_sessions()
+        .into_iter()
+        .find(|s| s.id == sid)
+        .map(|s| s.title);
+    assert_eq!(title.as_deref(), Some("changed while closed"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn offline_mode_disables_non_local_auto_router_without_touching_saved_config() {
+    let mut state = AppState::with_in_memory_db();
+    state.config.router.enabled = true;
+
+    // オンライン: リモートのルーターでもそのまま使う
+    state.config.router.api_url = "https://router.example.com/v1".to_string();
+    assert!(state.effective_router_config().enabled);
+
+    // 完全オフラインロック: リモートのルーターには発話を送らない
+    state.set_offline_mode(true);
+    assert!(!state.effective_router_config().enabled);
+    let sid = state.current_session_id.clone();
+    let prep = state
+        .begin_user_turn(&sid, "社外秘の質問".to_string(), vec![])
+        .unwrap();
+    assert!(!prep.router_config.enabled);
+    // 保存済み設定はユーザーの選択のまま（オフライン解除で元に戻る）
+    assert!(state.config.router.enabled);
+
+    // オフラインでもローカルのルーターは引き続き利用可能
+    state.config.router.api_url = "http://127.0.0.1:1236".to_string();
+    assert!(state.effective_router_config().enabled);
+}

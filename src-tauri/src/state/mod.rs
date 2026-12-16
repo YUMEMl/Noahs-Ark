@@ -254,6 +254,46 @@ impl AppState {
         self.db = None;
         Ok(backup_path)
     }
+
+    /// 更新の起動（NSIS 起動 / Portable 差し替え / 再起動）に失敗した場合に、
+    /// `prepare_for_update_exit` で閉じた SQLite を再オープンして永続化を復旧する。
+    /// これを呼ばないと以降の persist_* がすべて無音で no-op になり、会話・設定が失われる。
+    pub fn reopen_db_after_failed_update(&mut self) -> Result<(), String> {
+        if self.db.is_some() {
+            return Ok(());
+        }
+        let Some(path) = self.db_path.clone() else {
+            return Err("No on-disk database path to reopen (in-memory session).".to_string());
+        };
+        // 起動時と同様、AV スキャン等の一時的なロックに備えて短くリトライする（失敗経路でのみ実行される）
+        let mut last_err = String::new();
+        for attempt in 0..3 {
+            match Database::open(&path) {
+                Ok(db) => {
+                    self.db = Some(db);
+                    break;
+                }
+                Err(err) => {
+                    last_err = err;
+                    if attempt < 2 {
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                }
+            }
+        }
+        if self.db.is_none() {
+            return Err(format!("Failed to reopen database: {}", last_err));
+        }
+
+        // DB が閉じていた間に完了したストリーム等を取りこぼさないよう、設定と全セッションを書き戻す。
+        // 更新失敗時のみの稀な経路なので、速度より確実性を優先する。
+        self.persist_config();
+        let session_ids: Vec<String> = self.sessions.keys().cloned().collect();
+        for sid in session_ids {
+            self.persist_session(&sid);
+        }
+        Ok(())
+    }
 }
 
 impl Default for AppState {

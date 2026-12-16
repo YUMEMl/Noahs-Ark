@@ -60,6 +60,11 @@ export function ModelProfileUsagePicker({
   const scanGgufModels = useChatStore((s) => s.scanGgufModels);
   const switchLocalGgufModel = useChatStore((s) => s.switchLocalGgufModel);
   const serverStatus = useChatStore((s) => s.serverStatus);
+  const isStreaming = useChatStore(
+    (s) =>
+      Boolean(s.currentSession?.isStreaming) ||
+      Object.keys(s.streamingMessages).length > 0,
+  );
   const [scanningLocalGguf, setScanningLocalGguf] = useState(false);
   const [switchingGgufPath, setSwitchingGgufPath] = useState<string | null>(null);
   const routerCfg = config?.router ?? DEFAULT_AUTO_ROUTER_CONFIG;
@@ -354,6 +359,7 @@ export function ModelProfileUsagePicker({
                       configuredModelPathNorm === entryNorm;
                     const isThisSwitching = switchingGgufPath === entry.path;
                     const busy =
+                      isStreaming ||
                       Boolean(switchingGgufPath) ||
                       serverStatus.phase === "starting";
                     const displayAlias =
@@ -382,7 +388,15 @@ export function ModelProfileUsagePicker({
                               ? "hover:bg-black/[0.04]"
                               : "hover:bg-white/[0.05]"
                         }`}
-                        title={entry.path}
+                        title={
+                          isStreaming
+                            ? tr(
+                                lang,
+                                "応答生成中はローカル GGUF を切り替えられません",
+                                "Cannot switch local GGUF while streaming",
+                              )
+                            : entry.path
+                        }
                       >
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate font-medium">

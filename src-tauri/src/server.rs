@@ -213,17 +213,271 @@ fn normalize_probe_host(host: &str) -> &str {
     }
 }
 
-/// `llama-server` の `/health` が HTTP 200 を返すか短時間プローブする（リダイレクト無効・ループバック専用）
+/// `llama-server` の `/health` が HTTP 200 かつ JSON `{"status":"ok"}` を返すか短時間プローブする
+/// （無関係なローカル Web/SPA サーバーが 200 HTML を返すケースを誤検出しない）
 pub async fn probe_llama_health(client: &reqwest::Client, base_url: &str) -> bool {
     let url = format!("{}/health", base_url.trim_end_matches('/'));
-    match client
+    let Ok(resp) = client
         .get(&url)
         .timeout(std::time::Duration::from_millis(600))
         .send()
         .await
+    else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    let Ok(bytes) = resp.bytes().await else {
+        return false;
+    };
+    if bytes.len() > 4096 {
+        return false;
+    }
+    serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| {
+            v.get("status")
+                .and_then(|s| s.as_str())
+                .map(|s| s.eq_ignore_ascii_case("ok"))
+        })
+        .unwrap_or(false)
+}
+
+/// 既存稼働中の外部 `llama-server` にアタッチする前に `/props` でモデル一致および Vision 対応を検証する
+pub async fn verify_external_llama_compatibility(
+    client: &reqwest::Client,
+    base_url: &str,
+    cfg: &ServerLaunchConfig,
+) -> Result<(), String> {
+    let url = format!("{}/props", base_url.trim_end_matches('/'));
+    let resp = client
+        .get(&url)
+        .timeout(std::time::Duration::from_millis(1200))
+        .send()
+        .await
+        .map_err(|e| {
+            format!(
+                "ポート {} で応答中の外部プロセスから /props を取得できません ({})。別サービスがポートを使用中の可能性があります。",
+                cfg.port, e
+            )
+        })?;
+    if !resp.status().is_success() {
+        return Err(format!(
+            "ポート {} で別のサービスが稼働中です (/props HTTP {})。既存プロセスを停止するかポートを変更してください。",
+            cfg.port,
+            resp.status()
+        ));
+    }
+    let json = resp.json::<serde_json::Value>().await.map_err(|_| {
+        format!(
+            "ポート {} で応答中のプロセスは互換 llama-server ではありません (/props JSON 解析失敗)。",
+            cfg.port
+        )
+    })?;
+
+    if !cfg.router_mode && !cfg.model_path.trim().is_empty() {
+        let remote_model = json
+            .get("model_path")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                json.get("default_generation_settings")
+                    .and_then(|s| s.get("model"))
+                    .and_then(|v| v.as_str())
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        if let Some(remote_raw) = remote_model {
+            let expected_base = Path::new(cfg.model_path.trim())
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let remote_base = remote_raw
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(remote_raw)
+                .to_ascii_lowercase();
+            let alias_lower = cfg.model_alias.trim().to_ascii_lowercase();
+            let matches_expected = (!expected_base.is_empty() && remote_base == expected_base)
+                || (!alias_lower.is_empty() && remote_base == alias_lower);
+            if !matches_expected {
+                return Err(format!(
+                    "ポート {} では既に別モデル ({}) の外部 llama-server が稼働中です。モデルを切り替えるには外部プロセスを停止してください。 / External llama-server on port {} is serving a different model ({}).",
+                    cfg.port, remote_base, cfg.port, remote_base
+                ));
+            }
+        }
+    }
+
+    if cfg.with_vision {
+        let remote_vision = json
+            .get("modalities")
+            .and_then(|m| m.get("vision"))
+            .and_then(|v| v.as_bool());
+        if remote_vision == Some(false) {
+            return Err(format!(
+                "ポート {} で稼働中の外部 llama-server は Vision (--mmproj) 無効で起動されています。外部プロセスを停止してから再試行してください。 / External llama-server on port {} was started without Vision (--mmproj).",
+                cfg.port, cfg.port
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// GGUF ファイル名から量子化・補助接尾辞を除いたモデル系統タグを抽出する。
+/// `Noahs-Ark-9B` は `Qwen3.5-9B` 派生のため同一系統 `"qwen3.5-9b"` として正規化する。
+/// `mmproj-model-f16.gguf` のようにモデル名を含まない汎用補助ファイルは `None` を返す。
+pub fn extract_model_family_tag(path_or_name: &str) -> Option<String> {
+    let base = path_or_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path_or_name)
+        .trim();
+    let stem = base
+        .strip_suffix(".gguf")
+        .or_else(|| base.strip_suffix(".GGUF"))
+        .unwrap_or(base)
+        .to_ascii_lowercase();
+    if stem.is_empty() {
+        return None;
+    }
+    let norm = stem.replace('_', "-");
+    if norm.contains("noahs-ark-9b")
+        || norm.contains("qwen3.5-9b")
+        || norm.contains("qwen35-9b")
     {
-        Ok(resp) => resp.status().is_success(),
-        Err(_) => false,
+        return Some("qwen3.5-9b".to_string());
+    }
+
+    let is_quant_or_role_token = |tok: &str| -> bool {
+        if matches!(
+            tok,
+            "mmproj"
+                | "dflash"
+                | "draft"
+                | "model"
+                | "vision"
+                | "projector"
+                | "clip"
+                | "gguf"
+                | "instruct"
+                | "it"
+                | "chat"
+                | "hf"
+                | "f16"
+                | "f32"
+                | "fp16"
+                | "bf16"
+                | "q8"
+                | "q4"
+                | "q5"
+                | "q6"
+                | "q2"
+                | "q3"
+                | "0"
+                | "1"
+                | "k"
+                | "m"
+                | "s"
+                | "l"
+                | "xs"
+                | "xxs"
+                | "nl"
+                | "ud"
+                | "xl"
+        ) {
+            return true;
+        }
+        let q = tok.strip_prefix('i').unwrap_or(tok);
+        if let Some(rest) = q.strip_prefix('q') {
+            if !rest.is_empty() && rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                return true;
+            }
+        }
+        false
+    };
+
+    let kept: Vec<&str> = stem
+        .split(['-', '_'])
+        .filter(|t| !t.is_empty() && !is_quant_or_role_token(t))
+        .collect();
+    if kept.is_empty() {
+        None
+    } else {
+        Some(kept.join("-"))
+    }
+}
+
+fn is_generic_shared_models_dir(dir: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|s| s.to_str()) else {
+        return true;
+    };
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        ""
+            | "models"
+            | "model"
+            | "gguf"
+            | "ggufs"
+            | "downloads"
+            | "download"
+            | "desktop"
+            | "documents"
+            | "weights"
+            | "llm"
+            | "llms"
+            | "cache"
+            | "tmp"
+            | "temp"
+    )
+}
+
+/// 主力 GGUF と補助 GGUF（`mmproj` / `draft`）が互換かを判定する。
+/// Model Hub のフラット共有フォルダ (`.../models`) に複数モデルが混在していても誤結合しない。
+pub fn are_companion_ggufs_compatible(
+    main_path: &str,
+    companion_path: &str,
+    is_mmproj: bool,
+) -> bool {
+    let m_trim = main_path.trim();
+    let c_trim = companion_path.trim();
+    if m_trim.is_empty() || c_trim.is_empty() {
+        return false;
+    }
+    let m_path = Path::new(m_trim);
+    let c_path = Path::new(c_trim);
+
+    // 実ファイルが存在する場合は GGUF バイナリヘッダー（architecture / projection_dim == embedding_length）を最優先検査
+    let header_compat = crate::gguf::inspect_gguf_companion_compat(m_path, c_path, is_mmproj);
+    if header_compat == Some(false) {
+        return false;
+    }
+
+    let main_tag = extract_model_family_tag(m_trim);
+    let comp_tag = extract_model_family_tag(c_trim);
+
+    match comp_tag {
+        Some(ct) => {
+            // 補助ファイル名に明示的なモデル系統名がある場合は系統一致が必須
+            if main_tag.as_deref() == Some(ct.as_str()) {
+                true
+            } else {
+                main_tag.is_none() && header_compat == Some(true)
+            }
+        }
+        None => {
+            // 汎用名 (mmproj-model-f16.gguf 等): 専用サブフォルダ内であれば同フォルダ一致、共有フラットフォルダでは GGUF ヘッダー一致を要求
+            if header_compat == Some(true) {
+                return true;
+            }
+            matches!(
+                (m_path.parent(), c_path.parent()),
+                (Some(mp), Some(cp)) if mp == cp && !is_generic_shared_models_dir(mp)
+            )
+        }
     }
 }
 
@@ -559,10 +813,13 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
         })?;
 
     let detected_mmproj = env_file("LLM_DESKTOP_MMPROJ")
+        .filter(|mm| are_companion_ggufs_compatible(&model_path, mm, true))
         .or_else(|| {
             discovered_ggufs
                 .iter()
-                .find(|e| is_mmproj(&e.name))
+                .find(|e| {
+                    is_mmproj(&e.name) && are_companion_ggufs_compatible(&model_path, &e.path, true)
+                })
                 .map(|e| e.path.clone())
         })
         .unwrap_or_default();
@@ -575,14 +832,7 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
     });
     let has_router = detected_router.is_some();
 
-    let compatible_vision = !detected_mmproj.is_empty() && {
-        let m_lower = model_path.to_ascii_lowercase();
-        let mm_lower = detected_mmproj.to_ascii_lowercase();
-        let same_dir = Path::new(&model_path).parent() == Path::new(&detected_mmproj).parent();
-        let both_9b = (m_lower.contains("noahs-ark-9b") || m_lower.contains("qwen3.5-9b"))
-            && (mm_lower.contains("noahs-ark-9b") || mm_lower.contains("qwen3.5-9b"));
-        same_dir || both_9b
-    };
+    let compatible_vision = !detected_mmproj.is_empty();
 
     let model_alias = Path::new(&model_path)
         .file_stem()
@@ -780,7 +1030,9 @@ impl ServerManager {
 
         // 外部稼働チェックはロック外で実行する（UI ブロック防止）
         let main_already_healthy = probe_llama_health(http_client, &main_url).await;
-        if !main_already_healthy {
+        if main_already_healthy {
+            verify_external_llama_compatibility(http_client, &main_url, cfg).await?;
+        } else {
             ensure_port_available(host, cfg.port).await?;
         }
 
@@ -1188,6 +1440,59 @@ fn push_log_bounded(logs: &mut VecDeque<String>, line: String) {
     logs.push_back(line);
 }
 
+const MAX_SINGLE_LOG_LINE_BYTES: usize = 8192;
+
+/// 非 UTF-8（日本語 Windows の CP932 パス等）や改行なし長大出力が含まれても
+/// パイプ読み取りを一切停止せず、8 KB 上限で安全に 1 行ずつ取り出す
+async fn read_next_lossy_log_line<R>(
+    reader: &mut BufReader<R>,
+    line_buf: &mut Vec<u8>,
+    stream_label: &'static str,
+) -> Option<String>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    loop {
+        let chunk = match reader.fill_buf().await {
+            Ok([]) => {
+                if line_buf.is_empty() {
+                    return None;
+                }
+                if line_buf.last() == Some(&b'\r') {
+                    line_buf.pop();
+                }
+                let formatted =
+                    format!("[{}] {}", stream_label, String::from_utf8_lossy(line_buf));
+                line_buf.clear();
+                return Some(formatted);
+            }
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        let should_emit = if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+            let room = MAX_SINGLE_LOG_LINE_BYTES.saturating_sub(line_buf.len());
+            line_buf.extend_from_slice(&chunk[..pos.min(room)]);
+            reader.consume(pos + 1);
+            true
+        } else {
+            let chunk_len = chunk.len();
+            let room = MAX_SINGLE_LOG_LINE_BYTES.saturating_sub(line_buf.len());
+            line_buf.extend_from_slice(&chunk[..chunk_len.min(room)]);
+            reader.consume(chunk_len);
+            line_buf.len() >= MAX_SINGLE_LOG_LINE_BYTES
+        };
+        if should_emit {
+            if line_buf.last() == Some(&b'\r') {
+                line_buf.pop();
+            }
+            let formatted = format!("[{}] {}", stream_label, String::from_utf8_lossy(line_buf));
+            line_buf.clear();
+            return Some(formatted);
+        }
+    }
+}
+
 fn spawn_log_reader<R>(
     app: tauri::AppHandle,
     logs: Arc<Mutex<VecDeque<String>>>,
@@ -1197,9 +1502,11 @@ fn spawn_log_reader<R>(
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
     tauri::async_runtime::spawn(async move {
-        let mut lines = BufReader::new(reader).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            let formatted = format!("[{}] {}", stream_label, line);
+        let mut reader = BufReader::new(reader);
+        let mut line_buf: Vec<u8> = Vec::with_capacity(512);
+        while let Some(formatted) =
+            read_next_lossy_log_line(&mut reader, &mut line_buf, stream_label).await
+        {
             {
                 let mut guard = logs.lock().await;
                 push_log_bounded(&mut guard, formatted.clone());
@@ -1573,5 +1880,108 @@ mod tests {
     fn windows_kill_on_close_job_object_creates_cleanly() {
         let job = win_job::KillOnCloseJob::new();
         assert!(job.is_some());
+    }
+
+    #[test]
+    fn companion_gguf_compatibility_prevents_flat_models_dir_mismatch() {
+        // 1) Model Hub フラット共有フォルダ (.../models): Noah's Ark 9B と Qwen3.5 9B 系は一致、無関係な Llama / Gemma には誤結合しない
+        let hub_noah = "C:/Users/demo/AppData/Roaming/io.github.yumeml.noahs-ark/models/Noahs-Ark-9B-Q4_K_M.gguf";
+        let hub_mmproj = "C:/Users/demo/AppData/Roaming/io.github.yumeml.noahs-ark/models/Noahs-Ark-9B-mmproj-F16.gguf";
+        let hub_dflash = "C:/Users/demo/AppData/Roaming/io.github.yumeml.noahs-ark/models/Qwen3.5-9B-DFlash-Q4_K_M.gguf";
+        let hub_llama = "C:/Users/demo/AppData/Roaming/io.github.yumeml.noahs-ark/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf";
+        let hub_generic_mmproj = "C:/Users/demo/AppData/Roaming/io.github.yumeml.noahs-ark/models/mmproj-model-f16.gguf";
+
+        assert!(are_companion_ggufs_compatible(hub_noah, hub_mmproj, true));
+        assert!(are_companion_ggufs_compatible(hub_noah, hub_dflash, false));
+        assert!(!are_companion_ggufs_compatible(hub_llama, hub_mmproj, true));
+        assert!(!are_companion_ggufs_compatible(hub_llama, hub_dflash, false));
+        assert!(!are_companion_ggufs_compatible(hub_llama, hub_generic_mmproj, true));
+
+        // 2) LM Studio 専用リポジトリサブフォルダ内の汎用 mmproj-model-f16.gguf は引き続き一致
+        let lms_gemma = "C:/Users/demo/.lmstudio/models/ggml-org/gemma-3-12b-it-GGUF/gemma-3-12b-it-Q4_K_M.gguf";
+        let lms_mmproj = "C:/Users/demo/.lmstudio/models/ggml-org/gemma-3-12b-it-GGUF/mmproj-model-f16.gguf";
+        assert!(are_companion_ggufs_compatible(lms_gemma, lms_mmproj, true));
+        // ただし専用サブフォルダ内でも別系統名が明記された mmproj は拒否
+        let lms_wrong_mmproj = "C:/Users/demo/.lmstudio/models/ggml-org/gemma-3-12b-it-GGUF/Noahs-Ark-9B-mmproj-F16.gguf";
+        assert!(!are_companion_ggufs_compatible(lms_gemma, lms_wrong_mmproj, true));
+    }
+
+    #[tokio::test]
+    async fn log_reader_drains_non_utf8_cp932_bytes_without_stopping() {
+        // Shift-JIS "モデル" (0x83 0x82 0x83 0x66 0x83 0x8B) を含む行の後も後続ログが欠落しないことを検証
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"loading path C:\\Users\\");
+        raw.extend_from_slice(&[0x83, 0x82, 0x83, 0x66, 0x83, 0x8B]);
+        raw.extend_from_slice(b"\\model.gguf\r\n");
+        raw.extend_from_slice(b"server is listening on http://127.0.0.1:1235\n");
+
+        let mut reader = BufReader::new(std::io::Cursor::new(raw));
+        let mut buf = Vec::new();
+        let mut collected = Vec::new();
+        while let Some(line) = read_next_lossy_log_line(&mut reader, &mut buf, "main:err").await {
+            collected.push(line);
+        }
+
+        assert_eq!(collected.len(), 2);
+        assert!(collected[0].starts_with("[main:err] loading path"));
+        assert_eq!(
+            collected[1],
+            "[main:err] server is listening on http://127.0.0.1:1235"
+        );
+    }
+
+    #[tokio::test]
+    async fn external_attach_verifies_props_model_and_vision_modality() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base_url = format!("http://127.0.0.1:{}", port);
+
+        let server = tokio::spawn(async move {
+            let responses = [
+                // 1) 一致モデル + Vision 有効 -> OK
+                r#"{"model_path":"C:\\models\\Noahs-Ark-9B-Q4_K_M.gguf","modalities":{"vision":true}}"#,
+                // 2) 一致モデルだが Vision 無効 -> with_vision=true 時に拒否
+                r#"{"model_path":"C:\\models\\Noahs-Ark-9B-Q4_K_M.gguf","modalities":{"vision":false}}"#,
+                // 3) 別モデルが稼働中 -> 拒否
+                r#"{"model_path":"C:\\models\\Llama-3.2-3B-Q4_K_M.gguf","modalities":{"vision":true}}"#,
+            ];
+            for body in responses {
+                if let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = [0u8; 512];
+                    let _ = sock.read(&mut buf).await;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            }
+        });
+
+        let client = crate::state::build_app_http_client();
+        let cfg = ServerLaunchConfig {
+            binary_path: "C:/llama/llama-server.exe".to_string(),
+            model_path: "D:/hub/Noahs-Ark-9B-Q4_K_M.gguf".to_string(),
+            port,
+            with_vision: true,
+            mmproj_path: "D:/hub/Noahs-Ark-9B-mmproj-F16.gguf".to_string(),
+            ..Default::default()
+        };
+
+        assert!(verify_external_llama_compatibility(&client, &base_url, &cfg)
+            .await
+            .is_ok());
+        let err_no_vision = verify_external_llama_compatibility(&client, &base_url, &cfg)
+            .await
+            .unwrap_err();
+        assert!(err_no_vision.contains("Vision"));
+
+        let err_wrong_model = verify_external_llama_compatibility(&client, &base_url, &cfg)
+            .await
+            .unwrap_err();
+        assert!(err_wrong_model.contains("llama-3.2-3b-q4_k_m.gguf"));
+
+        let _ = server.await;
     }
 }

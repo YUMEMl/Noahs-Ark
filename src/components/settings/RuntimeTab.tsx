@@ -1,7 +1,10 @@
 import { Check, Cpu, Play, RefreshCw, Square } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
-import { withSyncedModelPath } from "../../lib/settingsUtils";
+import {
+  applyDownloadedModelToServerConfig,
+  withSyncedModelPath,
+} from "../../lib/settingsUtils";
 import { useChatStore } from "../../store/chatStore";
 import type { ServerLaunchConfig, VramProtectionLevel } from "../../types/llm";
 import { ModelHubPanel } from "../ModelHubPanel";
@@ -34,12 +37,20 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
   const [serverDraft, setServerDraft] = useState<ServerLaunchConfig>(
     config?.server ?? DEFAULT_SERVER_CONFIG,
   );
+  const latestDraftRef = useRef<ServerLaunchConfig>(serverDraft);
   const [ggufScanDir, setGgufScanDir] = useState("");
   const [scanningGguf, setScanningGguf] = useState(false);
   const [serverBusy, setServerBusy] = useState(false);
 
   useEffect(() => {
-    if (config) setServerDraft(config.server);
+    latestDraftRef.current = serverDraft;
+  }, [serverDraft]);
+
+  useEffect(() => {
+    if (config) {
+      latestDraftRef.current = config.server;
+      setServerDraft(config.server);
+    }
   }, [config]);
 
   useEffect(() => {
@@ -360,22 +371,12 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
       detectedRuntime={Boolean(threeTierPreset?.binaryPath)}
       detectedModelAlias={threeTierPreset?.modelAlias}
       onApplyDownloadedModel={(role, savedPath) => {
-        const next =
-          role === "runtime"
-            ? { ...serverDraft, binaryPath: savedPath }
-            : role === "router"
-              ? { ...serverDraft, launchRouter: true, routerModelPath: savedPath }
-              : role === "vision"
-                ? { ...serverDraft, withVision: true, mmprojPath: savedPath }
-                : role === "draft"
-                  ? {
-                      ...serverDraft,
-                      specMode: savedPath.toLowerCase().includes("dflash")
-                        ? ("dflash" as const)
-                        : ("draft" as const),
-                      specDraftModelPath: savedPath,
-                    }
-                  : withSyncedModelPath(serverDraft, savedPath);
+        const next = applyDownloadedModelToServerConfig(
+          latestDraftRef.current,
+          role,
+          savedPath,
+        );
+        latestDraftRef.current = next;
         setServerDraft(next);
         void updateServerConfig(next);
         onSavedPulse();

@@ -24,7 +24,7 @@ Noah's Ark is built for local-first execution with strict defense-in-depth defau
   - Markdown rendering blocks `javascript:`, `data:`, and external tracking images.
   - HTML/SVG Artifacts render inside `<iframe sandbox="allow-scripts">` (without `allow-same-origin`) with a strict `default-src 'none'` CSP.
 - **Verified In-App Self-Updater**:
-  - Update downloads strictly allowlist `github.com` / `githubusercontent.com` over HTTPS, verify SHA-256 digests against `SHA256SUMS.txt` (with optional compile-time Ed25519 signature verification via `SHA256SUMS.txt.sig` / `NOAHS_ARK_UPDATE_PUBKEY`), checkpoint & back up SQLite (`backups/`) before replacing `Noahs.exe`, and prevent Zip Slip / symlink overwrite attacks.
+  - Update downloads strictly allowlist `github.com` / `githubusercontent.com` over HTTPS, verify SHA-256 digests against `SHA256SUMS.txt` (with optional compile-time Ed25519 signature verification via `SHA256SUMS.txt.sig` / `NOAHS_ARK_UPDATE_PUBKEY`; tag builds declare `# version: X.Y.Z` inside the signed `SHA256SUMS.txt` and the client rejects manifests whose declared version does not match the release tag, blocking downgrade/replay of older signed releases; signing runs only for `v*` tag builds, and `NOAHS_ARK_REQUIRE_UPDATE_SIGNATURE=1` opts a build into rejecting unsigned releases entirely), checkpoint & back up SQLite (`backups/`) before replacing `Noahs.exe`, and prevent Zip Slip / symlink overwrite attacks.
 
 ## Supported Versions
 

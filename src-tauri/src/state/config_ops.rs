@@ -150,6 +150,17 @@ impl AppState {
         self.persist_config();
     }
 
+    /// 送信ターンで実際に使う Auto-Router 設定。
+    /// 完全オフラインロック中はローカル以外のルーター URL へユーザー発話を送らないよう無効化する
+    /// （判定はメイン LLM と同じ `is_local_llm_endpoint` 基準）。保存済み設定そのものは変更しない。
+    pub fn effective_router_config(&self) -> crate::router::AutoRouterConfig {
+        let mut router = self.config.router.clone();
+        if self.config.offline_mode && !crate::config::is_local_llm_endpoint(&router.api_url) {
+            router.enabled = false;
+        }
+        router
+    }
+
     pub fn set_offline_mode(&mut self, enabled: bool) {
         self.config.offline_mode = enabled;
         if enabled {

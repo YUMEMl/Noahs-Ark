@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { APP_VERSION, resolveLanguage, tr } from "../src/lib/i18n";
 import {
+  applyDownloadedModelToServerConfig,
+  areCompanionGgufPathsCompatible,
   buildExternalToolLaunchSnippets,
   createSettingsHistory,
   deriveModelAliasFromPath,
+  extractModelFamilyTag,
   formatCompactCtx,
   formatSamplingValue,
   goBackSettingsHistory,
@@ -265,5 +268,79 @@ describe("v2.7.0 settings utilities & native features", () => {
     expect(formatSamplingValue(0.6)).toBe("0.60");
     expect(formatSamplingValue(0.85)).toBe("0.85");
     expect(formatSamplingValue(0.955)).toBe("0.955");
+  });
+
+  test("areCompanionGgufPathsCompatible avoids flat Model Hub mismatches while supporting LM Studio repo subfolders", () => {
+    const flatModels = "C:\\Users\\demo\\AppData\\Roaming\\io.github.yumeml.noahs-ark\\models";
+    const noah9b = `${flatModels}\\Noahs-Ark-9B-Q4_K_M.gguf`;
+    const noahMmproj = `${flatModels}\\Noahs-Ark-9B-mmproj-F16.gguf`;
+    const qwenDflash = `${flatModels}\\Qwen3.5-9B-DFlash-Q4_K_M.gguf`;
+    const llama3b = `${flatModels}\\Llama-3.2-3B-Instruct-Q4_K_M.gguf`;
+    const genericMmprojInFlat = `${flatModels}\\mmproj-model-f16.gguf`;
+
+    expect(extractModelFamilyTag(noah9b)).toBe("qwen3.5-9b");
+    expect(extractModelFamilyTag(noahMmproj)).toBe("qwen3.5-9b");
+    expect(extractModelFamilyTag(qwenDflash)).toBe("qwen3.5-9b");
+    expect(extractModelFamilyTag(genericMmprojInFlat)).toBeNull();
+
+    expect(areCompanionGgufPathsCompatible(noah9b, noahMmproj)).toBe(true);
+    expect(areCompanionGgufPathsCompatible(noah9b, qwenDflash)).toBe(true);
+    expect(areCompanionGgufPathsCompatible(llama3b, noahMmproj)).toBe(false);
+    expect(areCompanionGgufPathsCompatible(llama3b, qwenDflash)).toBe(false);
+    expect(areCompanionGgufPathsCompatible(llama3b, genericMmprojInFlat)).toBe(false);
+
+    const lmsSubdir = "C:\\Users\\demo\\.lmstudio\\models\\ggml-org\\gemma-3-12b-it-GGUF";
+    expect(
+      areCompanionGgufPathsCompatible(
+        `${lmsSubdir}\\gemma-3-12b-it-Q4_K_M.gguf`,
+        `${lmsSubdir}\\mmproj-model-f16.gguf`,
+      ),
+    ).toBe(true);
+  });
+
+  test("applyDownloadedModelToServerConfig composes concurrent Hub downloads without clobbering and resets incompatible companions", () => {
+    const base = {
+      binaryPath: "",
+      modelPath: "",
+      host: "127.0.0.1",
+      port: 1235,
+      ctxSize: 32768,
+      gpuLayers: 99,
+      kvCacheType: "q8_0" as const,
+      flashAttn: true,
+      autoStart: false,
+      autoStopOnExit: true,
+      modelAlias: "local",
+      withVision: false,
+      mmprojPath: "",
+      launchRouter: false,
+      routerModelPath: "",
+      routerPort: 1236,
+      routerAlias: "noahs-ark-router-126m",
+      routerCpuOnly: false,
+      specMode: "off" as const,
+      specDraftModelPath: "",
+      specDraftNMax: 8,
+      cacheReuse: 0,
+    };
+
+    const s1 = applyDownloadedModelToServerConfig(base, "runtime", "C:\\rt\\llama-server.exe");
+    const s2 = applyDownloadedModelToServerConfig(s1, "main", "C:\\models\\Noahs-Ark-9B-Q4_K_M.gguf");
+    const s3 = applyDownloadedModelToServerConfig(s2, "vision", "C:\\models\\Noahs-Ark-9B-mmproj-F16.gguf");
+    const s4 = applyDownloadedModelToServerConfig(s3, "draft", "C:\\models\\Qwen3.5-9B-DFlash-Q4_K_M.gguf");
+    const s5 = applyDownloadedModelToServerConfig(s4, "router", "C:\\models\\Noahs-Ark-Router-126M.gguf");
+
+    expect(s5.binaryPath).toBe("C:\\rt\\llama-server.exe");
+    expect(s5.modelPath).toBe("C:\\models\\Noahs-Ark-9B-Q4_K_M.gguf");
+    expect(s5.withVision).toBe(true);
+    expect(s5.mmprojPath).toBe("C:\\models\\Noahs-Ark-9B-mmproj-F16.gguf");
+    expect(s5.specMode).toBe("dflash");
+    expect(s5.launchRouter).toBe(true);
+
+    // Switching main model to an incompatible family automatically turns off incompatible mmproj & dflash
+    const s6 = applyDownloadedModelToServerConfig(s5, "main", "C:\\models\\Llama-3.2-3B-Instruct-Q4_K_M.gguf");
+    expect(s6.withVision).toBe(false);
+    expect(s6.specMode).toBe("off");
+    expect(s6.launchRouter).toBe(true);
   });
 });

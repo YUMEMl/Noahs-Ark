@@ -330,6 +330,108 @@ pub fn compiled_release_ed25519_pubkey() -> Option<&'static str> {
         .filter(|s| !s.is_empty())
 }
 
+/// 署名必須モード（段階移行用のオプトイン）。ビルド時に `NOAHS_ARK_REQUIRE_UPDATE_SIGNATURE=1`
+/// を指定した場合のみ、Ed25519 で検証できないリリースへの更新を一切拒否する。
+/// 未指定（既定）では従来どおり、署名が無いリリースも SHA-256 照合のみで許可する。
+pub fn update_signature_required() -> bool {
+    parse_bool_flag(option_env!("NOAHS_ARK_REQUIRE_UPDATE_SIGNATURE"))
+}
+
+fn parse_bool_flag(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("1" | "true" | "yes")
+    )
+}
+
+/// `SHA256SUMS.txt` 内のリリースバージョン宣言行のプレフィックス（例: `# version: 3.2.5`）。
+/// `#` 行は `parse_sha256sums` と旧クライアントの双方で無視されるため後方互換。
+/// 署名対象ファイルの中に置くことで「この署名はどのバージョンのものか」を暗号的に束縛する。
+pub const SHA256SUMS_VERSION_PREFIX: &str = "# version:";
+
+/// `SHA256SUMS.txt` からリリースバージョン宣言（`# version: X.Y.Z`）を取り出す。
+/// 宣言が複数ある・空である場合は改ざんの疑いとして `Err` を返す。
+pub fn parse_sha256sums_declared_version(text: &str) -> Result<Option<String>, String> {
+    let mut found: Option<String> = None;
+    for raw_line in text.lines() {
+        let line = raw_line.trim_start_matches('\u{feff}').trim();
+        let Some(rest) = line.strip_prefix(SHA256SUMS_VERSION_PREFIX) else {
+            continue;
+        };
+        let value = rest.trim();
+        if value.is_empty() || found.is_some() {
+            return Err(
+                "[SECURITY_BLOCKED] SHA256SUMS.txt has an empty or duplicated '# version:' declaration."
+                    .to_string(),
+            );
+        }
+        found = Some(value.to_string());
+    }
+    Ok(found)
+}
+
+/// リリースマニフェスト（SHA256SUMS.txt）の信頼ポリシーを検証する。
+///
+/// - 宣言バージョンがある場合: タグのバージョンと完全一致が必須（古い署名済みマニフェストを
+///   新しいタグで再公開するダウングレード／リプレイ攻撃を遮断）。
+/// - 署名検証済みなのに宣言が無い場合: どのバージョン向けの署名か分からないため拒否。
+/// - 未署名かつ宣言なし: 段階移行のため従来どおり許可（`require_signature` 時を除く）。
+pub fn enforce_release_manifest_policy(
+    tag_version: &str,
+    declared_version: Option<&str>,
+    signature_verified: bool,
+    require_signature: bool,
+) -> Result<(), String> {
+    if require_signature && !signature_verified {
+        return Err(
+            "[SECURITY_BLOCKED] This build only accepts Ed25519-signed releases, but the release manifest could not be verified (unsigned release or no public key embedded at build time)."
+                .to_string(),
+        );
+    }
+    match declared_version {
+        Some(declared) => {
+            let (Some(declared_v), Some(tag_v)) =
+                (parse_stable_semver(declared), parse_stable_semver(tag_version))
+            else {
+                return Err(format!(
+                    "[SECURITY_BLOCKED] Release manifest version '{}' or tag '{}' is not a stable SemVer.",
+                    declared, tag_version
+                ));
+            };
+            if declared_v != tag_v {
+                return Err(format!(
+                    "[SECURITY_BLOCKED] Release tag v{} does not match the version declared in SHA256SUMS.txt ({}); possible replay of an older release.",
+                    tag_version.trim_start_matches(['v', 'V']),
+                    declared
+                ));
+            }
+            Ok(())
+        }
+        None if signature_verified => Err(
+            "[SECURITY_BLOCKED] Signed SHA256SUMS.txt does not declare its release version ('# version: X.Y.Z'); refusing a manifest that could be replayed under another tag."
+                .to_string(),
+        ),
+        None => Ok(()),
+    }
+}
+
+/// 取得・検証済みリリースマニフェスト
+struct ReleaseManifest {
+    sums: HashMap<String, String>,
+    signature_verified: bool,
+    declared_version: Option<String>,
+}
+
+impl ReleaseManifest {
+    fn empty() -> Self {
+        Self {
+            sums: HashMap::new(),
+            signature_verified: false,
+            declared_version: None,
+        }
+    }
+}
+
 fn decode_fixed_hex(raw: &str, expected_bytes: usize, label: &str) -> Result<Vec<u8>, String> {
     let cleaned = raw.trim();
     if cleaned.len() != expected_bytes * 2 || !cleaned.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -366,11 +468,11 @@ pub fn verify_ed25519_sha256sums_signature(
     })
 }
 
-async fn fetch_sha256sums_map(
+async fn fetch_release_manifest(
     client: &reqwest::Client,
     assets: &[GhAssetPayload],
     pinned_pubkey_hex: Option<&str>,
-) -> Result<(HashMap<String, String>, bool), String> {
+) -> Result<ReleaseManifest, String> {
     let Some(sums_asset) = assets
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
@@ -381,13 +483,13 @@ async fn fetch_sha256sums_map(
                     .to_string(),
             );
         }
-        return Ok((HashMap::new(), false));
+        return Ok(ReleaseManifest::empty());
     };
     if let Err(err) = validate_hub_download_url(&sums_asset.browser_download_url) {
         if pinned_pubkey_hex.is_some() {
             return Err(err);
         }
-        return Ok((HashMap::new(), false));
+        return Ok(ReleaseManifest::empty());
     }
     let resp = match client
         .get(&sums_asset.browser_download_url)
@@ -400,14 +502,14 @@ async fn fetch_sha256sums_map(
             if pinned_pubkey_hex.is_some() {
                 return Err(format!("Failed fetching SHA256SUMS.txt: {}", e));
             }
-            return Ok((HashMap::new(), false));
+            return Ok(ReleaseManifest::empty());
         }
     };
     if !resp.status().is_success() {
         if pinned_pubkey_hex.is_some() {
             return Err(format!("SHA256SUMS.txt returned HTTP {}", resp.status()));
         }
-        return Ok((HashMap::new(), false));
+        return Ok(ReleaseManifest::empty());
     }
     let bytes = match resp.bytes().await {
         Ok(b) => b,
@@ -415,7 +517,7 @@ async fn fetch_sha256sums_map(
             if pinned_pubkey_hex.is_some() {
                 return Err(format!("Failed reading SHA256SUMS.txt: {}", e));
             }
-            return Ok((HashMap::new(), false));
+            return Ok(ReleaseManifest::empty());
         }
     };
     if bytes.len() > MAX_SHA256SUMS_BYTES {
@@ -457,7 +559,11 @@ async fn fetch_sha256sums_map(
     }
 
     let text = String::from_utf8_lossy(&bytes);
-    Ok((parse_sha256sums(&text), sig_verified))
+    Ok(ReleaseManifest {
+        sums: parse_sha256sums(&text),
+        signature_verified: sig_verified,
+        declared_version: parse_sha256sums_declared_version(&text)?,
+    })
 }
 
 /// 最新リリース情報を取得し、現在バージョンとの比較と検証用 SHA-256（＋任意 Ed25519 署名）を解決する
@@ -466,20 +572,23 @@ pub async fn check_latest_app_release(
     current_version: &str,
     install_mode: &str,
 ) -> Result<AppUpdateInfo, String> {
-    check_latest_app_release_with_pubkey(
+    check_latest_app_release_with_policy(
         api_url,
         current_version,
         install_mode,
         compiled_release_ed25519_pubkey(),
+        update_signature_required(),
     )
     .await
 }
 
-pub async fn check_latest_app_release_with_pubkey(
+/// 公開鍵と署名必須フラグを明示指定する版（テストではビルド環境に依存しないようこちらを使う）
+pub async fn check_latest_app_release_with_policy(
     api_url: &str,
     current_version: &str,
     install_mode: &str,
     pinned_pubkey_hex: Option<&str>,
+    require_signature: bool,
 ) -> Result<AppUpdateInfo, String> {
     validate_app_release_api_url(api_url)?;
 
@@ -535,8 +644,21 @@ pub async fn check_latest_app_release_with_pubkey(
             validate_hub_download_url(&asset.browser_download_url)?;
             let safe_name = sanitize_update_filename(&asset.name, expected_ext)?;
             let api_digest = parse_github_sha256_digest(asset.digest.as_deref());
-            let (sums, sig_verified) =
-                fetch_sha256sums_map(&client, &payload.assets, pinned_pubkey_hex).await?;
+            let manifest =
+                fetch_release_manifest(&client, &payload.assets, pinned_pubkey_hex).await?;
+            let sig_verified = manifest.signature_verified;
+            // 更新候補のときだけポリシーを適用する（最新版利用中の「更新確認」はエラーにしない）。
+            // タグと署名済みマニフェストのバージョンを束縛することで、未署名の tag_name だけを
+            // 書き換えた古いリリースの再公開（ダウングレード）を update_available 判定前に遮断する。
+            if update_available {
+                enforce_release_manifest_policy(
+                    &latest_version,
+                    manifest.declared_version.as_deref(),
+                    sig_verified,
+                    require_signature,
+                )?;
+            }
+            let sums = manifest.sums;
             let sums_digest = sums
                 .get(&safe_name.to_ascii_lowercase())
                 .or_else(|| sums.get(&normalize_asset_key(&safe_name)))
@@ -932,11 +1054,11 @@ pub fn launch_nsis_updater(installer_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Portable 実行バイナリをアトミックに置換し、失敗時は元バイナリへ即座にロールバックする
+/// Portable 実行バイナリをアトミックに置換し、退避した旧バイナリのパスを返す（失敗時は元バイナリへ即座にロールバック）
 pub fn swap_portable_executable_atomically(
     current_exe: &Path,
     staged_new_exe: &Path,
-) -> Result<(), String> {
+) -> Result<PathBuf, String> {
     verify_pe_magic(staged_new_exe)?;
     let exe_dir = current_exe
         .parent()
@@ -961,7 +1083,31 @@ pub fn swap_portable_executable_atomically(
         return Err(format!("Failed to install new executable: {}", err));
     }
 
-    Ok(())
+    Ok(backup_exe)
+}
+
+/// Portable 更新後の新バイナリ再起動が OS / Defender 等に拒否された場合、退避した旧バイナリを元のパスへ復元する
+pub fn rollback_portable_executable(current_exe: &Path, backup_exe: &Path) -> Result<(), String> {
+    if !backup_exe.is_file() {
+        return Err(format!(
+            "Backup executable not found for rollback: {}",
+            backup_exe.display()
+        ));
+    }
+    if current_exe.exists() {
+        if let Err(rm_err) = std::fs::remove_file(current_exe) {
+            let failed_aside = current_exe.with_extension("exe.failed");
+            let _ = std::fs::remove_file(&failed_aside);
+            std::fs::rename(current_exe, &failed_aside).map_err(|ren_err| {
+                format!(
+                    "Failed to remove ({}) or move aside ({}) blocked new executable",
+                    rm_err, ren_err
+                )
+            })?;
+        }
+    }
+    std::fs::rename(backup_exe, current_exe)
+        .map_err(|e| format!("Failed to restore previous executable: {}", e))
 }
 
 pub fn relaunch_executable(exe_path: &Path) -> Result<(), String> {
@@ -1137,7 +1283,10 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let base_url = format!("http://{}", addr);
 
-        let sums_body = format!("{}  Noahs Ark_3.2.3_x64-setup.exe\n", expected_sha);
+        let sums_body = format!(
+            "# version: 3.2.3\n{}  Noahs Ark_3.2.3_x64-setup.exe\n",
+            expected_sha
+        );
         let release_json = serde_json::json!({
             "tag_name": "v3.2.3",
             "published_at": "2026-12-16T03:00:00Z",
@@ -1195,10 +1344,13 @@ mod tests {
             }
         });
 
-        let info = check_latest_app_release(
+        // ビルド環境の NOAHS_ARK_UPDATE_PUBKEY 等に左右されないよう、ポリシーを明示指定する
+        let info = check_latest_app_release_with_policy(
             &format!("{}/releases/latest", base_url),
             "3.2.2",
             "nsis",
+            None,
+            false,
         )
         .await
         .expect("update check succeeds");
@@ -1254,13 +1406,20 @@ mod tests {
         let mut f2 = File::create(&staged).unwrap();
         f2.write_all(b"MZNEW_BINARY").unwrap();
 
-        swap_portable_executable_atomically(&cur, &staged).expect("atomic swap succeeds");
+        let backup_path =
+            swap_portable_executable_atomically(&cur, &staged).expect("atomic swap succeeds");
         assert_eq!(std::fs::read(&cur).unwrap(), b"MZNEW_BINARY");
-        assert_eq!(
-            std::fs::read(dir.join("Noahs.exe.old")).unwrap(),
-            b"MZOLD_BINARY"
-        );
+        assert_eq!(std::fs::read(&backup_path).unwrap(), b"MZOLD_BINARY");
 
+        // 再起動失敗時のロールバックで旧バイナリが完全に復元されることを検証
+        rollback_portable_executable(&cur, &backup_path).expect("rollback succeeds");
+        assert_eq!(std::fs::read(&cur).unwrap(), b"MZOLD_BINARY");
+        assert!(!backup_path.exists());
+
+        // 再度スワップして起動時クリーンアップを検証
+        let mut f3 = File::create(&staged).unwrap();
+        f3.write_all(b"MZNEW_BINARY_2").unwrap();
+        swap_portable_executable_atomically(&cur, &staged).expect("second swap succeeds");
         cleanup_stale_portable_backup(&cur);
         assert!(!dir.join("Noahs.exe.old").exists());
 
@@ -1293,5 +1452,86 @@ mod tests {
         let other_pub = bytes_to_lower_hex(other_kp.public_key().as_ref());
         let err2 = verify_ed25519_sha256sums_signature(&other_pub, sums, &sig_hex).unwrap_err();
         assert!(err2.contains("SECURITY_BLOCKED"));
+    }
+
+    #[test]
+    fn sha256sums_version_declaration_is_parsed_and_ignored_by_hash_parser() {
+        let txt = "\u{feff}# version: 3.2.5\n\
+                   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Noahs.Ark_3.2.5_x64-setup.exe\n";
+        assert_eq!(
+            parse_sha256sums_declared_version(txt).unwrap().as_deref(),
+            Some("3.2.5")
+        );
+        // 旧クライアント互換: `#` 行はハッシュ表に混入しない
+        let map = parse_sha256sums(txt);
+        assert!(map.keys().all(|k| !k.contains("version")));
+        assert!(map.contains_key("noahs.ark_3.2.5_x64-setup.exe"));
+
+        // 宣言なし（旧リリース）
+        assert_eq!(
+            parse_sha256sums_declared_version("aaaa  file.zip\n").unwrap(),
+            None
+        );
+        // 重複・空宣言は改ざんの疑いとして拒否
+        assert!(parse_sha256sums_declared_version("# version: 3.2.5\n# version: 3.2.6\n").is_err());
+        assert!(parse_sha256sums_declared_version("# version:   \n").is_err());
+    }
+
+    #[test]
+    fn manifest_policy_blocks_replayed_old_release_and_honors_opt_in_signature_requirement() {
+        // 正常: タグと宣言が一致（署名あり・なしの両方）
+        assert!(enforce_release_manifest_policy("3.2.5", Some("3.2.5"), true, false).is_ok());
+        assert!(enforce_release_manifest_policy("3.2.5", Some("v3.2.5"), false, false).is_ok());
+
+        // ダウングレード／リプレイ: 古い署名済みマニフェスト(3.2.4)を新タグ v9.9.9 で再公開
+        let replay = enforce_release_manifest_policy("9.9.9", Some("3.2.4"), true, false).unwrap_err();
+        assert!(replay.contains("SECURITY_BLOCKED"));
+
+        // 署名済みなのにバージョン宣言なし → どのバージョンの署名か不明なので拒否
+        assert!(enforce_release_manifest_policy("3.2.5", None, true, false)
+            .unwrap_err()
+            .contains("SECURITY_BLOCKED"));
+
+        // 段階移行: 未署名かつ宣言なしの旧リリースは既定では許可
+        assert!(enforce_release_manifest_policy("3.2.5", None, false, false).is_ok());
+
+        // 署名必須モード（オプトイン）では未署名を一切拒否
+        assert!(enforce_release_manifest_policy("3.2.5", Some("3.2.5"), false, true).is_err());
+        assert!(enforce_release_manifest_policy("3.2.5", Some("3.2.5"), true, true).is_ok());
+
+        // 非 SemVer の宣言は拒否
+        assert!(enforce_release_manifest_policy("3.2.5", Some("dev"), false, false).is_err());
+    }
+
+    #[test]
+    fn signed_manifest_binds_version_so_editing_the_declaration_breaks_the_signature() {
+        use ring::signature::KeyPair as _;
+
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let pubkey_hex = bytes_to_lower_hex(kp.public_key().as_ref());
+
+        let signed = b"# version: 3.2.4\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  Noahs-Ark-v3.2.4-windows-x64-portable.zip\n";
+        let sig_hex = bytes_to_lower_hex(kp.sign(signed).as_ref());
+        verify_ed25519_sha256sums_signature(&pubkey_hex, signed, &sig_hex).unwrap();
+
+        // 攻撃者が宣言だけ v9.9.9 に書き換えると署名が壊れる
+        let forged = b"# version: 9.9.9\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  Noahs-Ark-v3.2.4-windows-x64-portable.zip\n";
+        assert!(verify_ed25519_sha256sums_signature(&pubkey_hex, forged, &sig_hex).is_err());
+
+        // 書き換えずにタグだけ v9.9.9 にすると、ポリシーで遮断される
+        let declared = parse_sha256sums_declared_version(std::str::from_utf8(signed).unwrap())
+            .unwrap();
+        assert!(enforce_release_manifest_policy("9.9.9", declared.as_deref(), true, false).is_err());
+    }
+
+    #[test]
+    fn signature_requirement_flag_parsing() {
+        assert!(parse_bool_flag(Some("1")));
+        assert!(parse_bool_flag(Some(" TRUE ")));
+        assert!(!parse_bool_flag(Some("")));
+        assert!(!parse_bool_flag(Some("0")));
+        assert!(!parse_bool_flag(None));
     }
 }
