@@ -55,7 +55,7 @@ export function PlusActionMenu({
       }}
       disabled={disabled}
       className={iconBtnCls}
-      title={tr(lang, "添付・モード切替", "Attach & Modes")}
+      title={tr(lang, "添付・モード切替", "Attach & modes")}
       aria-label={tr(
         lang,
         "添付とモードメニュー",
@@ -130,7 +130,7 @@ export function PlusActionMenu({
               },
               {
                 id: "agent",
-                label: tr(lang, "自律エージェント", "Agent Mode"),
+                label: tr(lang, "自律エージェント", "Agent mode"),
                 icon: Bot,
                 active: config.agentMode,
                 toggle: () => void setAgentMode(!config.agentMode),
@@ -148,7 +148,7 @@ export function PlusActionMenu({
               },
               {
                 id: "web",
-                label: tr(lang, "Web 検索", "Web Search"),
+                label: tr(lang, "Web 検索", "Web search"),
                 icon: Globe,
                 active: config.webSearchEnabled,
                 toggle: () =>

@@ -156,7 +156,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   const dateGroups: { key: string; label: string; items: SessionSummary[] }[] = [
     { key: "today", label: tr(lang, "今日", "Today"), items: [] },
     { key: "yesterday", label: tr(lang, "昨日", "Yesterday"), items: [] },
-    { key: "week", label: tr(lang, "過去 7 日", "Previous 7 Days"), items: [] },
+    { key: "week", label: tr(lang, "過去 7 日", "Previous 7 days"), items: [] },
     { key: "older", label: tr(lang, "それ以前", "Older"), items: [] },
   ];
   for (const s of regularList) {
@@ -383,7 +383,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
           >
             <span className="flex items-center gap-2.5">
               <SquarePen className="h-4 w-4 shrink-0" />
-              {tr(lang, "新規チャット", "New Chat")}
+              {tr(lang, "新規チャット", "New chat")}
             </span>
             <span
               className="font-mono text-[10px]"

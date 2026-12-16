@@ -31,23 +31,23 @@ function formatUpdateBytes(bytes: number): string {
 function updatePhaseLabel(lang: "ja" | "en", phase: string): string {
   switch (phase) {
     case "checking":
-      return tr(lang, "最新リリースを確認中...", "Checking latest release...");
+      return tr(lang, "最新リリースを確認中…", "Checking latest release…");
     case "downloading":
-      return tr(lang, "更新ファイルをダウンロード中...", "Downloading update...");
+      return tr(lang, "更新ファイルをダウンロード中…", "Downloading update…");
     case "verifying":
-      return tr(lang, "SHA-256 ハッシュを検証中...", "Verifying SHA-256 checksum...");
+      return tr(lang, "SHA-256 ハッシュを検証中…", "Verifying SHA-256 checksum…");
     case "backing_up":
       return tr(
         lang,
-        "設定と会話データを安全にバックアップ中...",
-        "Backing up settings and database...",
+        "設定と会話データを安全にバックアップ中…",
+        "Backing up settings and database…",
       );
     case "installing":
-      return tr(lang, "更新ファイルを展開中...", "Preparing update...");
+      return tr(lang, "更新ファイルを展開中…", "Preparing update…");
     case "restarting":
-      return tr(lang, "再起動して更新を適用しています...", "Restarting to apply update...");
+      return tr(lang, "再起動して更新を適用しています…", "Restarting to apply update…");
     default:
-      return tr(lang, "更新処理中...", "Updating...");
+      return tr(lang, "更新処理中…", "Updating…");
   }
 }
 
@@ -125,11 +125,11 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
 
   return (
   <>
-    <GroupSheet label={tr(lang, "言語・動作", "Language & Behavior")}>
+    <GroupSheet label={tr(lang, "言語・動作", "Language & behavior")}>
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "表示言語", "Display Language")}
+            {tr(lang, "表示言語", "Display language")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -208,7 +208,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "自動コンテキスト圧縮", "Auto-Compact Context")}
+            {tr(lang, "自動コンテキスト圧縮", "Auto-compact context")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -227,7 +227,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           ariaLabel={tr(
             lang,
             "自動コンテキスト圧縮",
-            "Auto-Compact Context",
+            "Auto-compact context",
           )}
         />
       </div>
@@ -260,7 +260,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           ariaLabel={tr(
             lang,
             "システムトレイへ常駐",
-            "Minimize to System Tray",
+            "Minimize to system tray",
           )}
         />
       </div>
@@ -270,7 +270,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "オフラインロック", "Offline Lock")}
+            {tr(lang, "オフラインロック", "Offline lock")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -288,12 +288,12 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           onChange={(v) => {
             void setOfflineMode(v).then((ok) => ok && onSavedPulse());
           }}
-          ariaLabel={tr(lang, "オフラインロック", "Offline Lock")}
+          ariaLabel={tr(lang, "オフラインロック", "Offline lock")}
         />
       </div>
     </GroupSheet>
 
-    <GroupSheet label={tr(lang, "テーマ・外観", "Theme & Appearance")}>
+    <GroupSheet label={tr(lang, "テーマ・外観", "Theme & appearance")}>
       <div className="grid grid-cols-3 gap-2.5 p-3.5">
         {THEME_OPTIONS.map((t) => {
           const active = (ui.theme ?? "dark") === t.id;
@@ -369,7 +369,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         style={hairline}
       >
         <span className="text-xs font-medium">
-          {tr(lang, "アクセント", "Accent Color")}
+          {tr(lang, "アクセント", "Accent color")}
         </span>
         <div className="flex flex-wrap gap-1.5">
           {ACCENT_OPTIONS.map((opt) => {
@@ -405,7 +405,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         style={hairline}
       >
         <span className="text-xs font-medium">
-          {tr(lang, "本文サイズ", "Text Size")}
+          {tr(lang, "本文サイズ", "Text size")}
         </span>
         <SegmentedControl
           value={ui.fontSize ?? "md"}
@@ -424,7 +424,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "下部ステータスバー", "Bottom Status Bar")}
+            {tr(lang, "下部ステータスバー", "Bottom status bar")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -449,7 +449,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "コード行番号", "Code Line Numbers")}
+            {tr(lang, "コード行番号", "Code line numbers")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -474,7 +474,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "思考ブロックを自動で閉じる", "Auto-Collapse Thinking")}
+            {tr(lang, "思考ブロックを自動で閉じる", "Auto-collapse thinking")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -525,7 +525,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
                   ? tr(
                       lang,
                       "オフラインロック中は更新を確認できません",
-                      "Disable Offline Lock to check for updates",
+                      "Disable offline lock to check for updates",
                     )
                   : undefined
               }
@@ -534,7 +534,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
                 className={`h-3 w-3 ${checkingUpdate ? "animate-spin" : ""}`}
               />
               {checkingUpdate
-                ? tr(lang, "確認中...", "Checking...")
+                ? tr(lang, "確認中…", "Checking…")
                 : tr(lang, "更新を確認", "Check for updates")}
             </button>
           </div>
@@ -598,8 +598,8 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
               >
                 <Download className="h-3.5 w-3.5" />
                 {installingUpdate
-                  ? tr(lang, "更新中...", "Updating...")
-                  : tr(lang, "更新して再起動", "Update & Restart")}
+                  ? tr(lang, "更新中…", "Updating…")
+                  : tr(lang, "更新して再起動", "Update & restart")}
               </button>
             </div>
             <div
@@ -607,17 +607,24 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
               style={{ color: "var(--text-secondary)" }}
             >
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span>
+              {/* 平易な文を見せ、方式（Ed25519 / SHA-256）はツールチップに残す */}
+              <span
+                title={
+                  updateInfo.signatureVerified
+                    ? "Ed25519 + SHA-256"
+                    : "SHA-256"
+                }
+              >
                 {updateInfo.signatureVerified
                   ? tr(
                       lang,
-                      "Ed25519 電子署名＋SHA-256 検証済。設定と会話 DB を自動バックアップ後に再起動します。",
-                      "Ed25519 signature + SHA-256 verified. Settings and database are backed up automatically before restart.",
+                      "署名を確認しました。設定と会話はバックアップしてから再起動します。",
+                      "Signature checked. Your settings and chats are backed up before restarting.",
                     )
                   : tr(
                       lang,
-                      "SHA-256 検証と設定・会話 DB の自動バックアップ後に再起動するため、設定は初期化されません。",
-                      "Verified with SHA-256 and automatic settings/database backup before restart so your settings are preserved.",
+                      "ファイルの改ざんがないことを確認しました。設定と会話はバックアップしてから再起動します。",
+                      "File integrity checked. Your settings and chats are backed up before restarting.",
                     )}
               </span>
             </div>
@@ -664,20 +671,6 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         {updateError && (
           <p className="mt-2 text-[11px] text-rose-500">{updateError}</p>
         )}
-      </div>
-      <div
-        className="flex items-center justify-between gap-4 px-4 py-3 text-xs"
-        style={hairline}
-      >
-        <span style={{ color: "var(--text-secondary)" }}>
-          Bundle ID
-        </span>
-        <span
-          className="font-mono text-[11px]"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          io.github.yumeml.noahs-ark
-        </span>
       </div>
       <div
         className="flex items-center justify-between gap-4 px-4 py-3 text-xs"

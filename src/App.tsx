@@ -63,6 +63,7 @@ import {
   formatSessionAsMarkdown,
   triggerTextDownload,
 } from "./lib/exportMarkdown";
+import { connectionStatusLabel } from "./lib/connectionLabel";
 import { resolveLanguage, tr } from "./lib/i18n";
 import { matchesCtrlShortcut } from "./lib/shortcuts";
 import { tauriApi } from "./lib/tauri";
@@ -667,8 +668,8 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
-                title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
-                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
               >
                 <Square className="h-3 w-3" />
               </button>
@@ -745,8 +746,8 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
-                title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
-                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
               >
                 <Square className="h-3 w-3" />
               </button>
@@ -853,7 +854,7 @@ export default function App() {
                     "Offline Lock on: all non-localhost traffic is blocked",
                   )}
                 >
-                  {tr(lang, "オフラインロック", "Offline Lock")}
+                  {tr(lang, "オフラインロック", "Offline lock")}
                 </span>
               )}
 
@@ -885,9 +886,7 @@ export default function App() {
                   ? serverIsSleeping
                     ? tr(lang, "スリープ中", "Sleeping")
                     : `${lastLatencyMs ?? 0}ms`
-                  : connectionStatus === "error"
-                    ? tr(lang, "未接続", "Not connected")
-                    : tr(lang, "待機", "Idle")}
+                  : connectionStatusLabel(connectionStatus, lang)}
               </button>
               )}
             </div>
@@ -956,7 +955,7 @@ export default function App() {
                       }}
                     >
                       <Command className="h-3.5 w-3.5" />
-                      {tr(lang, "コマンドパレット", "Command Palette")}
+                      {tr(lang, "コマンドパレット", "Command palette")}
                       <kbd className="ui-kbd ml-auto">Ctrl+K</kbd>
                     </button>
                   </div>
@@ -975,12 +974,12 @@ export default function App() {
                   title={tr(
                     lang,
                     "右インスペクター開閉 (Ctrl+.)",
-                    "Toggle Inspector Drawer (Ctrl+.)",
+                    "Toggle inspector (Ctrl+.)",
                   )}
                   aria-label={tr(
                     lang,
                     "右インスペクターを切り替え (Ctrl+.)",
-                    "Toggle Inspector Drawer (Ctrl+.)",
+                    "Toggle inspector (Ctrl+.)",
                   )}
                 >
                   <PanelRight className="h-4 w-4" />
@@ -1005,8 +1004,8 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
-                title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
-                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / restore")}
               >
                 <Square className="h-3 w-3" />
               </button>

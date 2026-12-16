@@ -83,7 +83,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
       ),
     },
     {
-      label: tr(lang, "コードレビュー", "Review Code"),
+      label: tr(lang, "コードレビュー", "Review code"),
       prefix: tr(
         lang,
         "以下のコードのバグ・エッジケース・改善案を簡潔に指摘してください:\n\n",
@@ -273,7 +273,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
               >
                 <Camera className="h-3 w-3" />
                 {capturing
-                  ? tr(lang, "撮影中...", "Capturing...")
+                  ? tr(lang, "撮影中…", "Capturing…")
                   : tr(lang, "画面をキャプチャ", "Capture screen")}
               </button>
               {presets.map((p) => (

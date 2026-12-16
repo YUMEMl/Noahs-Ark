@@ -127,8 +127,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-9B-Q8_0.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-Q8_0.gguf".to_string(),
             sha256: Some("2b36608c652823b014b1369a5ff7a9fdc8f2893d37bd5839049a9ec302750f6f".to_string()),
-            description_ja: "劣化ほぼゼロの最高精度版（12–24 GB GPU 向け・v4 Hybrid SLERP + Epistemic-Protected Abliteration・ネイティブ 256K 対応）".to_string(),
-            description_en: "Near-lossless v4 reference quality for 12–24 GB GPUs (native 256K context)".to_string(),
+            description_ja: "12–24 GB の GPU 向け。いちばん精度が高い版です".to_string(),
+            description_en: "For 12–24 GB GPUs. The most accurate version".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-9b-q6k".to_string(),
@@ -140,8 +140,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-9B-Q6_K.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-Q6_K.gguf".to_string(),
             sha256: Some("d14d6b9c9e98ea515c7c1de314aabb38c8df4a961713af280874abf49ccba73f".to_string()),
-            description_ja: "11–12 GB GPU で日常 32K / 開発 128K Q8_0、16 GB+ で 256K Q8_0 に最適な v4 高精度主力モデル（TruthfulQA 71.2% / MMLU-Pro 55.1% / IFEval 75.6%）".to_string(),
-            description_en: "High-precision v4 main model (32K/128K Q8_0 on 11–12 GB GPUs; TruthfulQA 71.2% / MMLU-Pro 55.1% / IFEval 75.6%)".to_string(),
+            description_ja: "11–12 GB の GPU 向けの主力モデル。16 GB 以上なら 256K の長文も扱えます".to_string(),
+            description_en: "Main model for 11–12 GB GPUs. Handles 256K context with 16 GB or more".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-9b-q5_k_m".to_string(),
@@ -153,8 +153,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-9B-Q5_K_M.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-Q5_K_M.gguf".to_string(),
             sha256: Some("98d49c9804cac8a12b1ad49c1a2a671c510a456cc90c7400c44756ee51314f1c".to_string()),
-            description_ja: "8–10 GB GPU 向けの高品質・省メモリバランス量子化（v4 imatrix 適用）".to_string(),
-            description_en: "High-precision balanced v4 imatrix quant for 8–10 GB GPUs".to_string(),
+            description_ja: "8–10 GB の GPU 向け。精度とメモリのバランス型です".to_string(),
+            description_en: "For 8–10 GB GPUs. Balances accuracy and memory".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-9b-q4_k_m".to_string(),
@@ -166,8 +166,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-9B-Q4_K_M.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-Q4_K_M.gguf".to_string(),
             sha256: Some("47638b67958731f28c088273a73b538a400fbf262e1002cc9797ba46af49e264".to_string()),
-            description_ja: "8 GB GPU や標準用途のベストバランス（v4 imatrix・TruthfulQA 69.4% / MMLU-Pro 54.5% / MMMLU-JA 70.5%）".to_string(),
-            description_en: "Best all-around v4 default for 8 GB GPUs (imatrix, TruthfulQA 69.4% / MMLU-Pro 54.5% / MMMLU-JA 70.5%)".to_string(),
+            description_ja: "8 GB の GPU 向けの標準版。迷ったらこれを選んでください".to_string(),
+            description_en: "Standard version for 8 GB GPUs. Pick this if unsure".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-9b-iq4xs".to_string(),
@@ -179,8 +179,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-9B-IQ4_XS.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-IQ4_XS.gguf".to_string(),
             sha256: Some("a392eebba4bcc95c130f1941d713772250ce20fc27079f80826326c66d688089".to_string()),
-            description_ja: "11–12 GB GPU で 256K フル長文（Q4_0 KV・ピーク 8,805 MiB）または 8 GB GPU 向け超軽量 v4 モデル".to_string(),
-            description_en: "Compact native-256K v4 quant: runs full 256K (Q4_0 KV, 8,805 MiB peak) on 11–12 GB GPUs or 32K–64K on 8 GB GPUs".to_string(),
+            description_ja: "いちばん小さい版。11–12 GB の GPU なら 256K の長文を、8 GB なら 32K–64K を扱えます".to_string(),
+            description_en: "Smallest version. 256K context on 11–12 GB GPUs, or 32K–64K on 8 GB".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-9b-mmproj".to_string(),
@@ -192,8 +192,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-9B-mmproj-F16.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-9B-GGUF/resolve/main/Noahs-Ark-9B-mmproj-F16.gguf".to_string(),
             sha256: Some("4c0026b7983e10b9b5c3c5f8b3279a57effdd2a20996bccfe624916604b7d933".to_string()),
-            description_ja: "9B モデルに画像・スクリーンショット認識を追加する Vision プロジェクター".to_string(),
-            description_en: "Vision projector enabling image & screenshot understanding on Noah's Ark 9B".to_string(),
+            description_ja: "9B モデルで画像やスクリーンショットを読めるようにする追加ファイル".to_string(),
+            description_en: "Add-on that lets the 9B model read images and screenshots".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-router-126m-q8".to_string(),
@@ -205,8 +205,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-Router-126M-Q8_0.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-Router-126M/resolve/main/Noahs-Ark-Router-126M-Q8_0.gguf".to_string(),
             sha256: Some("971a85da5f822aa1119486d67b54ce9dd0af08c35336b813c3d99032ed85aa9c".to_string()),
-            description_ja: "CPU のみ（VRAM 0 MiB）でも ~70ms で 4 クラス意図分類する超軽量ルーター".to_string(),
-            description_en: "Ultra-fast 126M intent classifier (~70ms on CPU, 0 MiB VRAM)".to_string(),
+            description_ja: "自動振り分け用の小さなモデル。CPU だけで動き、VRAM を使いません".to_string(),
+            description_en: "Small model for automatic routing. Runs on the CPU without VRAM".to_string(),
         },
         HubCatalogItem {
             id: "noahs-ark-router-126m-f16".to_string(),
@@ -218,8 +218,8 @@ pub fn default_hub_catalog() -> Vec<HubCatalogItem> {
             filename: "Noahs-Ark-Router-126M-F16.gguf".to_string(),
             url: "https://huggingface.co/y0mes/Noahs-Ark-Router-126M/resolve/main/Noahs-Ark-Router-126M-F16.gguf".to_string(),
             sha256: Some("5dde2b02900aa3133fe93b31464f602c1bd581dd3b5bce54cdd136b64fea80a3".to_string()),
-            description_ja: "最高精度（96.7%）の 126M 意図ルーター（F16 量子化なし）".to_string(),
-            description_en: "Full-precision F16 126M intent classifier (96.7% accuracy)".to_string(),
+            description_ja: "自動振り分け用モデルの高精度版（量子化なし）".to_string(),
+            description_en: "Higher-accuracy version of the routing model (not quantized)".to_string(),
         },
     ]
 }

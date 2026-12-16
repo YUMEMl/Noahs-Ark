@@ -104,7 +104,7 @@ export function CommandPalette({
     {
       id: "act-new",
       section: "Actions",
-      label: tr(lang, "新規チャットを作成", "New Chat"),
+      label: tr(lang, "新規チャットを作成", "New chat"),
       meta: "Ctrl+N",
       icon: <Plus className="h-4 w-4 text-zinc-400" />,
       run: () => {
@@ -215,7 +215,7 @@ export function CommandPalette({
     {
       id: "act-server",
       section: "Actions",
-      label: tr(lang, "インスペクターのサーバータブを開く", "Open the inspector's Server tab"),
+      label: tr(lang, "インスペクターのサーバータブを開く", "Open the inspector's server tab"),
       icon: <Cpu className="h-4 w-4 text-zinc-400" />,
       run: () => void openRightDrawerTab("server"),
     },
@@ -263,7 +263,7 @@ export function CommandPalette({
       label: tr(
         lang,
         "設定を開く",
-        "Open Settings",
+        "Open settings",
       ),
       meta: "Ctrl+,",
       icon: <Settings className="h-4 w-4 text-zinc-400" />,

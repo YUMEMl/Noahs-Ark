@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Globe } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
@@ -34,21 +34,9 @@ export function detectInitialSetupLanguage(
 const LANGUAGE_CARDS: readonly {
   id: LanguageMode;
   nativeTitle: string;
-  label: string;
-  labelEn: string;
 }[] = [
-  {
-    id: "ja",
-    nativeTitle: "日本語",
-    label: "日本語インターフェース · Japanese",
-    labelEn: "Japanese · 日本語インターフェース",
-  },
-  {
-    id: "en",
-    nativeTitle: "English",
-    label: "英語インターフェース · English",
-    labelEn: "English interface",
-  },
+  { id: "ja", nativeTitle: "日本語" },
+  { id: "en", nativeTitle: "English" },
 ];
 
 /**
@@ -103,16 +91,6 @@ export function LanguageSetupScreen() {
     >
       <div className="w-full max-w-[460px]">
         <div className="mb-7 flex flex-col items-center text-center">
-          <div
-            className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <Globe className="h-5 w-5" />
-          </div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em]">
             Welcome to Noah&apos;s Ark
           </h1>
@@ -122,8 +100,8 @@ export function LanguageSetupScreen() {
           >
             {tr(
               selected,
-              "使用する表示言語を選択してください · Choose your display language",
-              "Choose your display language · 使用する表示言語を選択してください",
+              "表示する言語を選んでください · Choose your display language",
+              "Choose your display language · 表示する言語を選んでください",
             )}
           </p>
         </div>
@@ -154,16 +132,8 @@ export function LanguageSetupScreen() {
                     : "var(--border-subtle)",
                 }}
               >
-                <div className="min-w-0">
-                  <div className="text-[15px] font-semibold tracking-[-0.01em]">
-                    {card.nativeTitle}
-                  </div>
-                  <div
-                    className="mt-1 truncate text-[11.5px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {tr(selected, card.label, card.labelEn)}
-                  </div>
+                <div className="min-w-0 text-[15px] font-semibold tracking-[-0.01em]">
+                  {card.nativeTitle}
                 </div>
                 <span
                   className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150"
@@ -207,13 +177,6 @@ export function LanguageSetupScreen() {
               selected,
               "後から「設定 → 一般」でいつでも変更できます。",
               "You can change this anytime in Settings → General.",
-            )}
-          </p>
-          <p>
-            {tr(
-              selected,
-              "個人情報や環境情報が開発者へ送信されることは一切ありません。",
-              "No personal or environment data is ever sent to the developer.",
             )}
           </p>
         </div>

@@ -31,7 +31,7 @@ export function SelectMenu({
   value,
   options,
   onChange,
-  placeholder = "Select...",
+  placeholder = "Select…",
   disabled = false,
   size = "md",
   align = "left",

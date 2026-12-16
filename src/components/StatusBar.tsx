@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sliders,
 } from "lucide-react";
+import { connectionStatusLabel } from "../lib/connectionLabel";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import { useChatStore } from "../store/chatStore";
@@ -30,7 +31,7 @@ function permissionLabel(level: PermissionLevel, lang: LanguageMode): string {
     case "auto_review":
       return tr(lang, "権限: 自動レビュー", "Perm: AutoReview");
     case "allow_all":
-      return tr(lang, "権限: すべて許可", "Perm: Allow All");
+      return tr(lang, "権限: すべて許可", "Perm: Allow all");
   }
 }
 
@@ -158,14 +159,8 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
             {connectionStatus === "connected"
               ? serverIsSleeping
                 ? tr(lang, "スリープ中 (VRAM解放)", "Sleeping (VRAM freed)")
-                : tr(
-                    lang,
-                    `接続中 ${lastLatencyMs ?? 0}ms`,
-                    `Connected ${lastLatencyMs ?? 0}ms`,
-                  )
-              : connectionStatus === "error"
-                ? tr(lang, "未接続", "Disconnected")
-                : tr(lang, "待機中", "Idle")}
+                : `${connectionStatusLabel("connected", lang)} ${lastLatencyMs ?? 0}ms`
+              : connectionStatusLabel(connectionStatus, lang)}
           </span>
         </button>
 
@@ -349,7 +344,7 @@ export function StatusBar({ onOpenPalette, onOpenSettings }: StatusBarProps) {
             )}
             <span>
               {compacting
-                ? tr(lang, "圧縮中...", "Compacting...")
+                ? tr(lang, "圧縮中…", "Compacting…")
                 : tr(lang, "圧縮", "Compact")}
             </span>
           </button>

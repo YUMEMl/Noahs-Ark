@@ -68,7 +68,7 @@ function label(lang: LanguageMode, action: ContextMenuAction): string {
     case "copyImage":
       return tr(lang, "画像をコピー", "Copy image");
     case "saveImage":
-      return tr(lang, "画像を保存...", "Save image as...");
+      return tr(lang, "画像を保存…", "Save image as…");
   }
 }
 

@@ -41,6 +41,13 @@ interface ModelHubPanelProps {
   onToast: ChatStoreToast;
 }
 
+/** VRAM 診断の判定名。おすすめ一覧と診断カードで同じ言い方にする */
+function fitStatusLabel(status: string, lang: "ja" | "en"): string {
+  if (status === "fits_comfortably") return tr(lang, "余裕で動作", "Fits comfortably");
+  if (status === "tight_fit") return tr(lang, "ギリギリ収まる", "Tight fit");
+  return tr(lang, "VRAM に収まらない", "Too big for VRAM");
+}
+
 export function ModelHubPanel({
   lang,
   gpuName,
@@ -404,7 +411,7 @@ export function ModelHubPanel({
                       className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      {tr(lang, "事前診断", "Check Fit")}
+                      {tr(lang, "事前診断", "Check fit")}
                     </button>
                     {isDownloading ? (
                       <button
@@ -463,7 +470,7 @@ export function ModelHubPanel({
                     >
                       <span>
                         {prog.phase === "verifying"
-                          ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
+                          ? tr(lang, "SHA-256 検証中…", "Verifying SHA-256…")
                           : prog.phase === "done"
                             ? tr(lang, "完了", "Done")
                             : prog.phase === "error"
@@ -554,7 +561,7 @@ export function ModelHubPanel({
             >
               <Search className="h-3.5 w-3.5" />
               {hfSearching
-                ? tr(lang, "検索中...", "Searching...")
+                ? tr(lang, "検索中…", "Searching…")
                 : tr(lang, "HF 検索", "Search HF")}
             </button>
           </div>
@@ -662,8 +669,8 @@ export function ModelHubPanel({
                                 style={{ borderColor: "var(--border-subtle)" }}
                               >
                                 {fit?.loading
-                                  ? tr(lang, "診断中...", "Checking...")
-                                  : tr(lang, "事前診断", "Check Fit")}
+                                  ? tr(lang, "診断中…", "Checking…")
+                                  : tr(lang, "事前診断", "Check fit")}
                               </button>
                               {isDownloading ? (
                                 <button
@@ -720,11 +727,7 @@ export function ModelHubPanel({
                                         : "bg-rose-500/15 text-rose-500"
                                   }`}
                                 >
-                                  {fit.report.fitStatus === "fits_comfortably"
-                                    ? tr(lang, "余裕で動作", "Fits comfortably")
-                                    : fit.report.fitStatus === "tight_fit"
-                                      ? tr(lang, "ギリギリ収まる", "Tight fit")
-                                      : tr(lang, "VRAM 超過", "Too big for VRAM")}
+                                  {fitStatusLabel(fit.report.fitStatus, lang)}
                                 </span>
                                 <span>
                                   {fit.report.totalVramGb} / {fit.report.availableVramGb} GB
@@ -760,7 +763,7 @@ export function ModelHubPanel({
                               >
                                 <span>
                                   {prog.phase === "verifying"
-                                    ? tr(lang, "SHA-256 計算中...", "Computing SHA-256...")
+                                    ? tr(lang, "SHA-256 計算中…", "Computing SHA-256…")
                                     : prog.phase === "done"
                                       ? tr(lang, "完了", "Done")
                                       : prog.phase === "error"
@@ -889,7 +892,7 @@ export function ModelHubPanel({
             >
               <Search className="h-3.5 w-3.5" />
               {inspecting
-                ? tr(lang, "解析中...", "Inspecting...")
+                ? tr(lang, "解析中…", "Inspecting…")
                 : tr(lang, "VRAM 診断", "Inspect VRAM")}
             </button>
           </div>
@@ -918,11 +921,7 @@ export function ModelHubPanel({
                         : "bg-rose-500/15 text-rose-400"
                   }`}
                 >
-                  {fitReport.fitStatus === "fits_comfortably"
-                    ? tr(lang, "余裕で動作", "Fits Comfortably")
-                    : fitReport.fitStatus === "tight_fit"
-                      ? tr(lang, "ギリギリ収まる", "Tight Fit")
-                      : tr(lang, "VRAM 超過", "VRAM Overflow")}
+                  {fitStatusLabel(fitReport.fitStatus, lang)}
                 </span>
               </div>
               <div style={{ color: "var(--text-secondary)" }}>
@@ -984,15 +983,15 @@ export function ModelHubPanel({
               ? tr(lang, "設定済み", "Configured")
               : detectedRuntime
                 ? tr(lang, "PC内で検出", "Detected on this PC")
-              : tr(lang, "未導入", "Not Installed")}
+              : tr(lang, "未導入", "Not installed")}
           </span>
         </div>
         <div className="space-y-3 p-4 text-xs">
           <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
             {tr(
               lang,
-              "GitHub 公式リリースから Windows x64 版 llama-server.exe（CUDA 時は対応 cudart DLL を含む）を安全検証・展開し、そのままサーバーパスへ自動反映します。",
-              "Downloads, SHA-256 checks, and securely extracts the official Windows x64 llama-server.exe (plus matching cudart DLLs for CUDA) from GitHub Releases and configures it automatically.",
+              "llama.cpp の公式リリースから llama-server.exe を入れ、サーバーのパスに設定します。CUDA 版は必要な DLL も入れます。",
+              "Installs llama-server.exe from the official llama.cpp release and sets it as the server path. The CUDA build includes the DLLs it needs.",
             )}
           </p>
           {detectedRuntime && !serverDraft.binaryPath.trim() && (
@@ -1028,11 +1027,11 @@ export function ModelHubPanel({
                 },
                 {
                   value: "vulkan",
-                  label: tr(lang, "Vulkan（AMD / Intel / 汎用GPU）", "Vulkan (AMD / Intel / Any GPU)"),
+                  label: tr(lang, "Vulkan（AMD / Intel / 汎用GPU）", "Vulkan (AMD / Intel / any GPU)"),
                 },
                 {
                   value: "cpu",
-                  label: tr(lang, "CPU のみ（GPU なし環境）", "CPU Only (No GPU required)"),
+                  label: tr(lang, "CPU のみ（GPU なし環境）", "CPU only (no GPU required)"),
                 },
               ]}
               ariaLabel={tr(lang, "推論ランタイム", "Inference runtime")}
@@ -1045,8 +1044,8 @@ export function ModelHubPanel({
               style={{ borderColor: "var(--border-subtle)" }}
             >
               {checkingRuntime
-                ? tr(lang, "確認中...", "Checking...")
-                : tr(lang, "最新版を確認", "Check Latest")}
+                ? tr(lang, "確認中…", "Checking…")
+                : tr(lang, "最新版を確認", "Check latest")}
             </button>
             {isInstallingRuntime ? (
               <button
@@ -1083,7 +1082,7 @@ export function ModelHubPanel({
               }}
             >
               <div>
-                {tr(lang, "最新リリース", "Latest Release")}:{" "}
+                {tr(lang, "最新リリース", "Latest release")}:{" "}
                 <strong style={{ color: "var(--text-primary)" }}>
                   {runtimeRelease.tag}
                 </strong>{" "}
@@ -1120,11 +1119,11 @@ export function ModelHubPanel({
               >
                 <span>
                   {runtimeProg.phase === "fetching"
-                    ? tr(lang, "公式リリース情報を取得中...", "Fetching official release...")
+                    ? tr(lang, "公式リリース情報を取得中…", "Fetching official release…")
                     : runtimeProg.phase === "verifying"
-                      ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
+                      ? tr(lang, "SHA-256 検証中…", "Verifying SHA-256…")
                       : runtimeProg.phase === "extracting"
-                        ? tr(lang, "安全展開中...", "Extracting securely...")
+                        ? tr(lang, "展開中…", "Extracting…")
                         : runtimeProg.phase === "done"
                           ? tr(lang, "導入完了", "Installed")
                           : runtimeProg.phase === "error"

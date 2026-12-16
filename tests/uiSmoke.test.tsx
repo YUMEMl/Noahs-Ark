@@ -294,7 +294,7 @@ describe("UI component render smoke & design-system invariants", () => {
     const activeHtml = renderStatic(<ChatView />);
     expect(activeHtml).toContain("<table>");
     expect(activeHtml).toContain("git status");
-    expect(activeHtml).toContain("Allow &amp; Run");
+    expect(activeHtml).toContain("Allow &amp; run");
     // Allow button colours come from the accent tokens via .command-approval-allow (index.css)
     expect(activeHtml).toContain('class="command-approval-allow ');
     expect(activeHtml).toContain('class="assistant-activity-card"');

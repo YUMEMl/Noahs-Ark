@@ -36,7 +36,7 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
 
   return (
   <GroupSheet
-    label={`${tr(lang, "保存済みメモリ", "Saved Memories")} (${memories.length})`}
+    label={`${tr(lang, "保存済みメモリ", "Saved memories")} (${memories.length})`}
     action={
       memories.length > 0 ? (
         <ConfirmButton
@@ -68,8 +68,8 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
         }}
         placeholder={tr(
           lang,
-          "会話で常に覚えておく内容を追加...",
-          "Add a persistent fact to remember across chats...",
+          "会話で常に覚えておく内容を追加…",
+          "Add a persistent fact to remember across chats…",
         )}
         className={`${inputCls} flex-1`}
         style={inputStyle}

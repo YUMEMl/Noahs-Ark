@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { connectionStatusLabel } from "../lib/connectionLabel";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { localizeParamPreset } from "../lib/presetLocalization";
 import {
@@ -425,7 +426,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                               className={`h-3 w-3 ${reverting ? "animate-spin" : ""}`}
                             />
                             {reverting
-                              ? tr(lang, "復元中...", "Restoring...")
+                              ? tr(lang, "復元中…", "Restoring…")
                               : tr(lang, "元に戻す", "Revert")}
                           </button>
                         )}
@@ -503,9 +504,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                     className="insp-dot"
                     data-state={connectionStatus === "connected" ? "running" : "stopped"}
                   />
-                  {connectionStatus === "connected"
-                    ? tr(lang, "接続済み", "Connected")
-                    : tr(lang, "未接続", "Offline")}
+                  {connectionStatusLabel(connectionStatus, lang)}
                 </span>
               </div>
               {gpuTelemetry && (
@@ -581,7 +580,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                     max={2}
                     step={0.01}
                     className="insp-value-input"
-                    ariaLabel={tr(lang, "Temperature を数値で入力", "Enter Temperature")}
+                    ariaLabel={tr(lang, "Temperature を数値で入力", "Enter temperature")}
                     onCommit={(value) =>
                       void updateParams({ ...params, temperature: value })
                     }
@@ -900,7 +899,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                 <ToggleSwitch
                   checked={config.rag.enabled}
                   onChange={(v) => void updateRagConfig({ ...config.rag, enabled: v })}
-                  ariaLabel={tr(lang, "ローカルRAG切替", "Toggle Local RAG")}
+                  ariaLabel={tr(lang, "ローカルRAG切替", "Toggle local RAG")}
                 />
               </div>
               <div className="insp-meta mt-1">
@@ -935,7 +934,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                       className="insp-btn is-primary"
                     >
                       <FolderPlus className="h-3 w-3" />
-                      {ragIndexing ? "..." : tr(lang, "登録", "Index")}
+                      {ragIndexing ? "…" : tr(lang, "登録", "Index")}
                     </button>
                   </div>
                 </div>
@@ -943,7 +942,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                   type="text"
                   value={ragPathInput}
                   onChange={(e) => setRagPathInput(e.target.value)}
-                  placeholder={tr(lang, "フォルダパス...", "Folder path...")}
+                  placeholder={tr(lang, "フォルダパス…", "Folder path…")}
                   className="insp-field"
                   spellCheck={false}
                 />
@@ -1187,7 +1186,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void handleRagTestSearch();
                       }}
-                      placeholder={tr(lang, "キーワード...", "Keyword...")}
+                      placeholder={tr(lang, "キーワード…", "Keyword…")}
                       className="insp-field"
                       style={{ fontFamily: "inherit" }}
                     />
@@ -1260,7 +1259,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                       setMemoryInput("");
                     }
                   }}
-                  placeholder={tr(lang, "記憶を追加...", "Add a memory...")}
+                  placeholder={tr(lang, "記憶を追加…", "Add a memory…")}
                   className="insp-field !mt-0 flex-1"
                   style={{ fontFamily: "inherit" }}
                 />
@@ -1454,7 +1453,7 @@ export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
                     onClick={() => onOpenSettings("server")}
                     className="insp-text-btn"
                   >
-                    {tr(lang, "設定で変更", "Change in Settings")}
+                    {tr(lang, "設定で変更", "Change in settings")}
                   </button>
                 </div>
               )}

@@ -189,11 +189,11 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
       },
     });
     const ja = renderStatic(<ChatView />);
-    expect(ja).toContain("検出した 35B モデルを設定して起動");
-    expect(ja).toContain("このPCで llama-server と");
-    expect(ja).toContain("有効");
-    expect(ja).toContain("3B");
-    expect(ja).toContain("総重み 35B 分が必要です");
+    // 未接続カードは 1 枚：状況 1 行 + 「設定して起動」
+    expect(ja).toContain("モデルに接続されていません");
+    expect(ja).toContain("設定して起動");
+    expect(ja).toContain("（35B・有効 3B）が見つかりました");
+    expect(ja).toContain("大きいモデルなので、動作が遅いことがあります");
 
     seedOfflineEmpty("en");
     useChatStore.setState({
@@ -205,10 +205,10 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
       },
     });
     const en = renderStatic(<ChatView />);
-    expect(en).toContain("Configure and start detected 35B model");
-    expect(en).toContain("Found llama-server and “Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4”");
-    expect(en).toContain("active per token");
-    expect(en).toContain("hold all 35B of weights");
+    expect(en).toContain("Not connected to a model");
+    expect(en).toContain("Set up and start");
+    expect(en).toContain("Found “Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q4” (35B, 3B active) on this PC.");
+    expect(en).toContain("may run slowly");
   });
 
   test("starting a detected setup synchronizes the selected model alias", async () => {
@@ -261,12 +261,12 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
     seedOfflineEmpty("ja");
     const jaOffline = renderStatic(<ChatView onOpenSettings={() => {}} />);
     expect(jaOffline).toContain("モデルを入れる");
-    expect(jaOffline).toContain("クラウド API 接続");
+    expect(jaOffline).toContain("クラウド API に接続");
 
     seedOfflineEmpty("en");
     const enOffline = renderStatic(<ChatView onOpenSettings={() => {}} />);
     expect(enOffline).toContain("Install a model");
-    expect(enOffline).toContain("Connect Cloud API");
+    expect(enOffline).toContain("Connect a cloud API");
 
     useChatStore.setState({ connectionStatus: "connected" });
     const enConnected = renderStatic(<ChatView onOpenSettings={() => {}} />);

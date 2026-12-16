@@ -20,7 +20,7 @@ export function getPermissionOptions(lang: LanguageMode): {
     },
     {
       level: "ask",
-      title: tr(lang, "毎回確認", "Ask Every Time"),
+      title: tr(lang, "毎回確認", "Ask every time"),
       desc: tr(
         lang,
         "コマンドを実行するたびに確認",
@@ -38,7 +38,7 @@ export function getPermissionOptions(lang: LanguageMode): {
     },
     {
       level: "allow_all",
-      title: tr(lang, "すべて許可", "Allow All"),
+      title: tr(lang, "すべて許可", "Allow all"),
       desc: tr(
         lang,
         "エージェントにすべてのコマンドの実行を許可",

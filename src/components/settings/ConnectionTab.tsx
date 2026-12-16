@@ -107,7 +107,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
   return (
     <>
   <GroupSheet
-    label={tr(lang, "接続先エンドポイント", "API Endpoint")}
+    label={tr(lang, "接続先エンドポイント", "API endpoint")}
     action={
       <button
         type="button"
@@ -117,8 +117,8 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
         style={{ borderColor: "var(--border-subtle)" }}
       >
         {discovering
-          ? tr(lang, "検出中...", "Scanning...")
-          : tr(lang, "ローカル自動検出", "Auto-Discover Local")}
+          ? tr(lang, "検出中…", "Scanning…")
+          : tr(lang, "ローカル自動検出", "Auto-discover local")}
       </button>
     }
   >
@@ -149,7 +149,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
             style={{ borderColor: "var(--border-subtle)" }}
           >
             {checking
-              ? tr(lang, "確認中...", "Testing...")
+              ? tr(lang, "確認中…", "Testing…")
               : tr(lang, "接続テスト", "Test")}
           </button>
         </div>
@@ -258,7 +258,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-xs font-medium">
-            {tr(lang, "API キー（外部 API 用）", "API Key (External APIs)")}
+            {tr(lang, "API キー（外部 API 用）", "API key (external APIs)")}
           </label>
           <div className="flex gap-1.5">
             <input
@@ -310,7 +310,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium">
-            {tr(lang, "デフォルトモデル", "Default Model")}
+            {tr(lang, "デフォルトモデル", "Default model")}
           </label>
           <input
             type="text"
@@ -336,13 +336,13 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
     </div>
   </GroupSheet>
 
-  <GroupSheet label={tr(lang, "接続プロファイル", "Connection Profiles")}>
+  <GroupSheet label={tr(lang, "接続プロファイル", "Connection profiles")}>
     <div className="flex gap-2 p-3.5">
       <input
         type="text"
         value={newProfileName}
         onChange={(e) => setNewProfileName(e.target.value)}
-        placeholder={tr(lang, "プロファイル名...", "Profile name...")}
+        placeholder={tr(lang, "プロファイル名…", "Profile name…")}
         className={`${inputCls} flex-1`}
         style={inputStyle}
       />

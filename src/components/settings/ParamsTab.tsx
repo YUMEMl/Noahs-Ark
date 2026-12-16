@@ -119,7 +119,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
   const modelQuickPresets: ParamPreset[] = [
     {
       id: "preset-noahs-ark-recommended",
-      name: tr(lang, "Noah’s Ark 9B · 推奨", "Noah’s Ark 9B · Recommended"),
+      name: tr(lang, "Noah’s Ark 9B · 推奨", "Noah’s Ark 9B · recommended"),
       description: tr(
         lang,
         "Temperature 0.60 · Top-P 0.95 · Thinking 有効",
@@ -134,7 +134,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     },
     {
       id: "preset-noahs-ark-fast",
-      name: tr(lang, "Noah’s Ark 9B · 高速", "Noah’s Ark 9B · Fast"),
+      name: tr(lang, "Noah’s Ark 9B · 高速", "Noah’s Ark 9B · fast"),
       description: tr(
         lang,
         "Temperature 0.60 · Top-P 0.95 · Thinking 無効",
@@ -317,8 +317,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             onChange={(e) => setNewParamPresetName(e.target.value)}
             placeholder={tr(
               lang,
-              "現在の設定を新規プリセット名で保存...",
-              "Save current settings as a new preset...",
+              "現在の設定を新規プリセット名で保存…",
+              "Save current settings as a new preset…",
             )}
             className={`${inputCls} flex-1`}
             style={inputStyle}
@@ -351,7 +351,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
               ariaLabel={tr(
                 lang,
                 "Temperature を数値で入力",
-                "Enter Temperature",
+                "Enter temperature",
               )}
               onPreview={setTempDraft}
               onCommit={(value) => {
@@ -728,7 +728,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                     {tr(
                       lang,
                       "Stop Sequences (1行1件)",
-                      "Stop Sequences (one per line)",
+                      "Stop sequences (one per line)",
                     )}
                   </label>
                   <textarea
@@ -772,7 +772,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                     {tr(
                       lang,
                       "Structured Outputs JSON Schema（ローカル・クラウド両対応）",
-                      "Structured Outputs JSON Schema (Local & Cloud)",
+                      "Structured outputs JSON schema (local & Cloud)",
                     )}
                   </label>
                   <textarea
@@ -834,7 +834,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
       </div>
     </GroupSheet>
 
-    <GroupSheet label={tr(lang, "システムプロンプト", "System Prompt")}>
+    <GroupSheet label={tr(lang, "システムプロンプト", "System prompt")}>
       <div className="system-prompt-editor space-y-3 p-4">
         <textarea
           rows={4}
@@ -855,8 +855,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             onChange={(e) => setNewPresetName(e.target.value)}
             placeholder={tr(
               lang,
-              "テンプレート名で保存...",
-              "Save as template name...",
+              "テンプレート名で保存…",
+              "Save as template name…",
             )}
             className={`${inputCls} flex-1`}
             style={inputStyle}

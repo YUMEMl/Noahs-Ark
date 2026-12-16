@@ -116,7 +116,7 @@ export function McpServersPanel({
           {tr(
             lang,
             "MCP 外部ツールサーバー（stdio JSON-RPC 2.0）",
-            "MCP External Tool Servers (stdio JSON-RPC 2.0)",
+            "MCP tool servers (stdio JSON-RPC 2.0)",
           )}
         </span>
         <span
@@ -212,7 +212,7 @@ export function McpServersPanel({
                         <RefreshCw
                           className={`h-3 w-3 ${discoveringId === srv.id ? "animate-spin" : ""}`}
                         />
-                        {tr(lang, "ツール確認", "List Tools")}
+                        {tr(lang, "ツール確認", "List tools")}
                       </button>
                       <ToggleSwitch
                         checked={srv.enabled}

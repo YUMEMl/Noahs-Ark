@@ -182,11 +182,11 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
 
   return (
   <>
-    <GroupSheet label={tr(lang, "ツール連携", "Tools & Integrations")}>
+    <GroupSheet label={tr(lang, "ツール連携", "Tools & integrations")}>
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "自律エージェント", "Agent Mode")}
+            {tr(lang, "自律エージェント", "Agent mode")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -204,7 +204,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
           onChange={(v) => {
             void setAgentMode(v).then((ok) => ok && onSavedPulse());
           }}
-          ariaLabel={tr(lang, "自律エージェント", "Agent Mode")}
+          ariaLabel={tr(lang, "自律エージェント", "Agent mode")}
         />
       </div>
       <div
@@ -240,7 +240,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "Web 検索", "Web Search")}
+            {tr(lang, "Web 検索", "Web search")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -258,13 +258,13 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
           onChange={(v) => {
             void setWebSearchEnabled(v).then((ok) => ok && onSavedPulse());
           }}
-          ariaLabel={tr(lang, "Web検索", "Web Search")}
+          ariaLabel={tr(lang, "Web検索", "Web search")}
         />
       </div>
     </GroupSheet>
 
     <GroupSheet
-      label={tr(lang, "コマンド実行権限", "Command Execution Policy")}
+      label={tr(lang, "コマンド実行権限", "Command execution policy")}
     >
       <div
         role="radiogroup"
@@ -312,12 +312,12 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
 
     {(config.permissionLevel ?? "off") === "auto_review" && (
       <GroupSheet
-        label={tr(lang, "自動レビュー設定", "Auto-Review Configuration")}
+        label={tr(lang, "自動レビュー設定", "Auto-Review configuration")}
       >
         <div className="space-y-2 p-4">
           <div className="flex items-center justify-between">
             <label className="text-xs font-medium">
-              {tr(lang, "カスタム指針", "Custom Guidelines")}
+              {tr(lang, "カスタム指針", "Custom guidelines")}
             </label>
             <span
               className="font-mono text-[10.5px]"
@@ -333,8 +333,8 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             onBlur={() => void handleCommitAutoReviewPrompt()}
             placeholder={tr(
               lang,
-              "自動レビュー時に適用する追加指示を入力...",
-              "Additional review instructions for Auto-Review...",
+              "自動レビュー時に適用する追加指示を入力…",
+              "Additional review instructions for Auto-Review…",
             )}
             className={inputCls}
             style={inputStyle}
@@ -346,7 +346,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             {tr(
               lang,
               "追加の読み取り専用コマンド",
-              "Extra Read-Only Command Prefixes",
+              "Extra read-only command prefixes",
             )}
           </p>
           <div className="flex gap-2">
@@ -479,7 +479,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium">
-                  {tr(lang, "ルーターモデル", "Router Model")}
+                  {tr(lang, "ルーターモデル", "Router model")}
                 </label>
                 <input
                   type="text"
@@ -512,7 +512,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium">
-                  {tr(lang, "code 判定時 DRY", "DRY Multiplier on code")}
+                  {tr(lang, "code 判定時 DRY", "DRY multiplier on code")}
                 </label>
                 <input
                   type="number"
@@ -540,7 +540,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               {tr(
                 lang,
                 "rag 判定時にローカル RAG を自動実行",
-                "Auto-enable Local RAG when routed to rag",
+                "Auto-enable local RAG when routed to rag",
               )}
             </span>
             <ToggleSwitch
@@ -557,13 +557,13 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               {tr(
                 lang,
                 "agent 判定時に Agent を自動有効化",
-                "Auto-enable Agent Mode when routed to agent",
+                "Auto-enable agent mode when routed to agent",
               )}
             </span>
             <ToggleSwitch
               checked={routerCfg.autoEnableAgent}
               onChange={(v) => void patchRouter({ autoEnableAgent: v })}
-              ariaLabel={tr(lang, "agent判定時の自動Agent", "Auto-Agent on agent route")}
+              ariaLabel={tr(lang, "agent判定時の自動Agent", "Auto-agent on agent route")}
             />
           </div>
 
@@ -585,8 +585,8 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
                 style={{ borderColor: "var(--border-subtle)" }}
               >
                 {routerTesting
-                  ? tr(lang, "分類中...", "Routing...")
-                  : tr(lang, "分類テスト", "Test Route")}
+                  ? tr(lang, "分類中…", "Routing…")
+                  : tr(lang, "分類テスト", "Test route")}
               </button>
             </div>
             {routerTestResult && (

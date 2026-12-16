@@ -51,7 +51,7 @@ export function KeybindingsTab({ onSavedPulse }: SettingsTabProps) {
   return (
   <>
     <GroupSheet
-      label={tr(lang, "グローバルショートカット", "Global Shortcuts")}
+      label={tr(lang, "アプリ内のショートカット", "In-app shortcuts")}
       action={
         <button
           type="button"
@@ -66,17 +66,17 @@ export function KeybindingsTab({ onSavedPulse }: SettingsTabProps) {
           }}
         >
           <RotateCcw className="h-3 w-3" />
-          {tr(lang, "既定に戻す", "Reset Defaults")}
+          {tr(lang, "既定に戻す", "Reset defaults")}
         </button>
       }
     >
       {(
         [
-          { key: "palette", label: tr(lang, "コマンドパレット", "Command Palette") },
-          { key: "newChat", label: tr(lang, "新規チャット", "New Chat") },
-          { key: "toggleSidebar", label: tr(lang, "左サイドバー開閉", "Toggle Sidebar") },
-          { key: "toggleInspector", label: tr(lang, "右インスペクター開閉", "Toggle Inspector") },
-          { key: "openSettings", label: tr(lang, "設定を開く", "Open Settings") },
+          { key: "palette", label: tr(lang, "コマンドパレット", "Command palette") },
+          { key: "newChat", label: tr(lang, "新規チャット", "New chat") },
+          { key: "toggleSidebar", label: tr(lang, "左サイドバー開閉", "Toggle sidebar") },
+          { key: "toggleInspector", label: tr(lang, "右インスペクター開閉", "Toggle inspector") },
+          { key: "openSettings", label: tr(lang, "設定を開く", "Open settings") },
         ] as const
       ).map((row) => (
         <div
@@ -110,29 +110,43 @@ export function KeybindingsTab({ onSavedPulse }: SettingsTabProps) {
       )}
     </GroupSheet>
 
-    <GroupSheet label={tr(lang, "入力欄操作", "Composer Shortcuts")}>
+    {/* OS のどこからでも効くのはこれだけ（変更不可） */}
+    <GroupSheet label={tr(lang, "どこからでも使えるショートカット", "System-wide shortcut")}>
+      <div className="flex items-center justify-between px-4 py-2.5 text-xs">
+        <span>{tr(lang, "クイック質問を開く", "Open Quick Ask")}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="ui-kbd">Alt</span>
+          <span style={{ color: "var(--text-muted)" }}>+</span>
+          <span className="ui-kbd">Shift</span>
+          <span style={{ color: "var(--text-muted)" }}>+</span>
+          <span className="ui-kbd">Space</span>
+        </span>
+      </div>
+    </GroupSheet>
+
+    <GroupSheet label={tr(lang, "入力欄", "Composer")}>
       <div className="grid grid-cols-2 gap-x-6 gap-y-2 px-4 py-3 text-xs">
         <div className="flex items-center justify-between">
           <span style={{ color: "var(--text-secondary)" }}>
-            {tr(lang, "ファイル参照", "Mention File")}
+            {tr(lang, "ファイル参照", "Mention file")}
           </span>
           <span className="ui-kbd">@</span>
         </div>
         <div className="flex items-center justify-between">
           <span style={{ color: "var(--text-secondary)" }}>
-            {tr(lang, "コマンド実行", "Slash Command")}
+            {tr(lang, "コマンド実行", "Slash command")}
           </span>
           <span className="ui-kbd">/</span>
         </div>
         <div className="flex items-center justify-between">
           <span style={{ color: "var(--text-secondary)" }}>
-            {tr(lang, "入力履歴", "Prompt History")}
+            {tr(lang, "入力履歴", "Prompt history")}
           </span>
           <span className="ui-kbd">↑ / ↓</span>
         </div>
         <div className="flex items-center justify-between">
           <span style={{ color: "var(--text-secondary)" }}>
-            {tr(lang, "停止 / 戻る", "Stop / Back")}
+            {tr(lang, "停止 / 戻る", "Stop / back")}
           </span>
           <span className="ui-kbd">Esc</span>
         </div>

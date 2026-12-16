@@ -534,7 +534,7 @@ function CodeBlock({
                       }
                 }
               >
-                {tr(lang, "承認して実行", "Approve & Run")}
+                {tr(lang, "承認して実行", "Approve & run")}
               </button>
             </div>
           </div>
@@ -735,7 +735,7 @@ function MessageBubbleInner({
     typeof effectiveThinkingMs === "number" && effectiveThinkingMs >= 0
       ? effectiveThinkingMs < 1000 && !isStreaming
         ? tr(lang, "一瞬", "a moment")
-        : `${(effectiveThinkingMs / 1000).toFixed(1)}${tr(lang, "秒", "s")}`
+        : `${(effectiveThinkingMs / 1000).toFixed(1)}${tr(lang, " 秒", "s")}`
       : null;
 
   useEffect(() => {
@@ -846,7 +846,7 @@ function MessageBubbleInner({
                     color: "var(--accent-fg)",
                   }}
                 >
-                  {tr(lang, "分岐して再送信", "Branch & Resend")}
+                  {tr(lang, "送信", "Send")}
                 </button>
             </div>
           </div>
@@ -1178,11 +1178,11 @@ function MessageBubbleInner({
             />
             <span>
               {isStreaming && parsed.isThinkingOpen
-                ? tr(lang, "思考中...", "Thinking...")
+                ? tr(lang, "思考中…", "Thinking…")
                 : thinkingDurationLabel
                   ? tr(
                       lang,
-                      `思考プロセス · ${thinkingDurationLabel}`,
+                      `${thinkingDurationLabel}考えました`,
                       `Thought for ${thinkingDurationLabel}`,
                     )
                   : tr(lang, "思考プロセス", "Thinking")}
@@ -1254,7 +1254,7 @@ function MessageBubbleInner({
                         )}
                       >
                         {revertingId === tc.checkpointId
-                          ? tr(lang, "復元中...", "Reverting...")
+                          ? tr(lang, "復元中…", "Reverting…")
                           : tr(lang, "元に戻す", "Revert")}
                       </button>
                     ))}
@@ -1452,7 +1452,7 @@ function MessageBubbleInner({
                       : tr(
                           lang,
                           "音声で読み上げ (Web Speech TTS)",
-                          "Read aloud (Web Speech TTS)",
+                          "Read aloud (web speech TTS)",
                         )
                   }
                   aria-label={tr(lang, "読み上げ", "Read aloud")}
@@ -1476,8 +1476,8 @@ function MessageBubbleInner({
                   }`}
                   title={tr(
                     lang,
-                    "再生成（新しい分岐を作成）",
-                    "Regenerate (creates new branch)",
+                    "再生成（前の回答は 1/2 の切り替えで見られます）",
+                    "Regenerate (the previous reply stays available)",
                   )}
                   aria-label={tr(lang, "再生成", "Regenerate")}
                 >

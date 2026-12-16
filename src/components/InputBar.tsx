@@ -326,7 +326,7 @@ export function InputBar({ centered = false }: InputBarProps) {
       desc: tr(
         lang,
         "右インスペクターの長期記憶 (Memory) タブを開く",
-        "Open Long-Term Memory tab in Inspector",
+        "Open long-term memory tab in inspector",
       ),
       run: () => openRightDrawerTab("memory"),
     },
@@ -340,7 +340,7 @@ export function InputBar({ centered = false }: InputBarProps) {
       desc: tr(
         lang,
         "並列比較モード (Compare) を切替",
-        "Toggle side-by-side Compare Mode",
+        "Toggle side-by-side compare mode",
       ),
       run: () => setCompareMode(!compareMode),
     },
@@ -386,7 +386,7 @@ export function InputBar({ centered = false }: InputBarProps) {
       desc: tr(
         lang,
         "右インスペクターの Server タブを開く",
-        "Open Server tab in Inspector",
+        "Open server tab in inspector",
       ),
       run: () => openRightDrawerTab("server"),
     },
@@ -449,7 +449,7 @@ export function InputBar({ centered = false }: InputBarProps) {
         desc: tr(
           lang,
           "System Prompt プリセットを適用",
-          "Apply System Prompt preset",
+          "Apply system prompt preset",
         ),
         run: async () => {
           await setSystemPrompt(p.content);
@@ -1488,7 +1488,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       )}
                     >
                       <Plane className="h-3 w-3" />
-                      {tr(lang, "オフラインロック", "Offline Lock")}
+                      {tr(lang, "オフラインロック", "Offline lock")}
                     </span>
                   )}
                   {config.webSearchEnabled && !config.offlineMode && (
@@ -1631,7 +1631,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                 )}
               >
                 {compacting
-                  ? tr(lang, "圧縮中...", "Compacting...")
+                  ? tr(lang, "圧縮中…", "Compacting…")
                   : tr(lang, "圧縮", "Compact")}
               </button>
             )}

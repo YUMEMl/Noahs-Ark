@@ -13,7 +13,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatCommandForApproval } from "../lib/commandDisplay";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
@@ -258,8 +258,8 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
       setDiscoverHint(
         tr(
           lang,
-          "稼働中サーバー未検出 (1235/8080/1234/11434) — Server タブから起動できます",
-          "No active server detected (1235/8080/1234/11434) — start one from the Server tab",
+          "動いているサーバーは見つかりませんでした",
+          "No running server found",
         ),
       );
     }
@@ -301,265 +301,164 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
           >
             {pickWelcomeMessage(currentSession.id, lang)}
           </h1>
-          {isServerStarting && (
-            <p
-              className="mt-2 text-xs"
-              style={{ color: "var(--text-muted)" }}
-            >
-              {tr(lang, "ローカルサーバー起動中...", "Starting local server...")}
-            </p>
-          )}
         </div>
 
-        {/* 3-Tier 自動起動中の静かな 1 行ステータス */}
+        {/* 起動中は 1 行だけ */}
         {isServerStarting && (
-          <div className="mb-3 w-full max-w-[768px] px-4">
-            <div
-              className="flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              <span className="truncate">
-                {tr(
-                  lang,
-                  "ローカルサーバーを起動しています…",
-                  "Starting the local server…",
-                )}
-              </span>
-              <span
-                className="shrink-0 font-mono text-[11px]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                {serverStatus.url ?? config?.apiUrl}
-              </span>
-            </div>
-          </div>
+          <p className="mb-3 text-xs" style={{ color: "var(--text-muted)" }}>
+            {tr(lang, "ローカルサーバーを起動しています…", "Starting the local server…")}
+          </p>
         )}
 
-        {/* 未接続時のみ表示する 1 行の静かな再接続バー */}
-        {showOfflineBanner && (
-          <div className="mb-3 w-full max-w-[768px] px-4">
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              <span className="truncate">
-                {discoverHint ??
-                  (discoveredServers.length > 0
-                    ? `${discoveredServers[0].label} (${discoveredServers[0].apiUrl})`
-                    : tr(
-                        lang,
-                        `接続先に応答がありません (${config?.apiUrl ?? "127.0.0.1:8080"})`,
-                        `No response from endpoint (${config?.apiUrl ?? "127.0.0.1:8080"})`,
-                      ))}
-              </span>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {discoveredServers.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const srv = discoveredServers[0];
-                      void (async () => {
-                        await setApiUrl(srv.apiUrl);
-                        if (srv.models[0]) await setModel(srv.models[0]);
-                      })();
-                    }}
-                    className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
-                    style={{
-                      backgroundColor: "var(--accent)",
-                      color: "var(--accent-fg)",
-                    }}
-                  >
-                    <Radar className="h-3 w-3" />
-                    {tr(lang, "接続", "Connect")}
-                  </button>
-                ) : hasConfiguredServer ? (
-                  <button
-                    type="button"
-                    onClick={() => void startLocalServer()}
-                    className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
-                    style={{
-                      backgroundColor: "var(--accent)",
-                      color: "var(--accent-fg)",
-                    }}
-                  >
-                    <Cpu className="h-3 w-3" />
-                    {tr(lang, "サーバー起動", "Start Server")}
-                  </button>
-                ) : threeTierPreset ? (
-                  <button
-                    type="button"
-                    onClick={() => void applyThreeTierPresetAndStart()}
-                    className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90"
-                    style={{
-                      backgroundColor: "var(--accent)",
-                      color: "var(--accent-fg)",
-                    }}
-                  >
-                    <Cpu className="h-3 w-3" />
-                    {detectedModelSize
-                      ? tr(
-                          lang,
-                          `検出した ${detectedModelSize} モデルを設定して起動`,
-                          `Configure and start detected ${detectedModelSize} model`,
-                        )
-                      : tr(
-                          lang,
-                          "検出したモデルを設定して起動",
-                          "Configure and start detected model",
-                        )}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleAutoDiscover()}
-                    disabled={discovering}
-                    className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90 disabled:opacity-50"
-                    style={{
-                      backgroundColor: "var(--accent)",
-                      color: "var(--accent-fg)",
-                    }}
-                  >
-                    <Radar className="h-3 w-3" />
-                    {discovering
-                      ? tr(lang, "検出中...", "Scanning...")
-                      : tr(lang, "自動検出", "Auto-Discover")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void openRightDrawerTab("server")}
-                  className="flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors duration-75 hover:bg-white/[0.04]"
-                  style={{
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  <Cpu className="h-3 w-3" />
-                  {tr(lang, "サーバー設定", "Server settings")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBannerDismissed(true)}
-                  className="rounded p-0.5 opacity-60 transition-opacity duration-75 hover:opacity-100"
-                  aria-label={tr(lang, "閉じる", "Close")}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-            {threeTierPreset && !hasConfiguredServer && (
+        {/* 未接続のときは、状況 1 行と主・副 2 つのボタンだけのカード 1 枚 */}
+        {showOfflineBanner && (() => {
+          const firstRun = Boolean(
+            onOpenSettings &&
+              shouldShowFirstRunSetup({
+                connectionStatus,
+                isServerStarting,
+                bannerDismissed,
+                hasConfiguredServer,
+                hasDiscoveredServer: discoveredServers.length > 0,
+                hasThreeTierPreset: Boolean(threeTierPreset),
+                hasMessages: false,
+              }),
+          );
+          const srv = discoveredServers[0];
+          let detail: string;
+          let primary: { label: string; icon: ReactNode; run: () => void; disabled?: boolean };
+          if (srv) {
+            detail = tr(lang, `${srv.label} が見つかりました`, `Found ${srv.label}`);
+            primary = {
+              label: tr(lang, "接続", "Connect"),
+              icon: <Radar className="h-3 w-3" />,
+              run: () =>
+                void (async () => {
+                  await setApiUrl(srv.apiUrl);
+                  if (srv.models[0]) await setModel(srv.models[0]);
+                })(),
+            };
+          } else if (hasConfiguredServer) {
+            detail = tr(lang, "ローカルサーバーが止まっています", "The local server isn't running");
+            primary = {
+              label: tr(lang, "サーバーを起動", "Start server"),
+              icon: <Cpu className="h-3 w-3" />,
+              run: () => void startLocalServer(),
+            };
+          } else if (threeTierPreset) {
+            const activeNote = detectedActiveSize
+              ? tr(lang, `・有効 ${detectedActiveSize}`, `, ${detectedActiveSize} active`)
+              : "";
+            const size = detectedModelSize
+              ? tr(lang, `（${detectedModelSize}${activeNote}）`, ` (${detectedModelSize}${activeNote})`)
+              : "";
+            detail =
+              tr(
+                lang,
+                `このPCで「${detectedModelAlias}」${size}が見つかりました。`,
+                `Found “${detectedModelAlias}”${size} on this PC.`,
+              ) +
+              (detectedLargeModel
+                ? tr(
+                    lang,
+                    "大きいモデルなので、動作が遅いことがあります。",
+                    " It's a large model and may run slowly.",
+                  )
+                : "");
+            primary = {
+              label: tr(lang, "設定して起動", "Set up and start"),
+              icon: <Cpu className="h-3 w-3" />,
+              run: () => void applyThreeTierPresetAndStart(),
+            };
+          } else if (firstRun && onOpenSettings) {
+            detail = tr(
+              lang,
+              "このPCにモデルを入れるか、クラウド API に接続してください",
+              "Install a model on this PC, or connect a cloud API",
+            );
+            primary = {
+              label: tr(lang, "モデルを入れる", "Install a model"),
+              icon: <Download className="h-3 w-3" />,
+              run: () => onOpenSettings("runtime"),
+            };
+          } else {
+            detail =
+              discoverHint ??
+              tr(
+                lang,
+                `${config?.apiUrl ?? "127.0.0.1:8080"} から応答がありません`,
+                `No response from ${config?.apiUrl ?? "127.0.0.1:8080"}`,
+              );
+            primary = {
+              label: discovering ? tr(lang, "探しています…", "Searching…") : tr(lang, "サーバーを探す", "Find a server"),
+              icon: <Radar className="h-3 w-3" />,
+              run: () => void handleAutoDiscover(),
+              disabled: discovering,
+            };
+          }
+          const secondary =
+            firstRun && onOpenSettings
+              ? {
+                  label: tr(lang, "クラウド API に接続", "Connect a cloud API"),
+                  icon: <Cloud className="h-3 w-3" />,
+                  run: () => onOpenSettings("connection"),
+                }
+              : {
+                  label: tr(lang, "サーバー設定", "Server settings"),
+                  icon: <Cpu className="h-3 w-3" />,
+                  run: () =>
+                    onOpenSettings ? onOpenSettings("server") : void openRightDrawerTab("server"),
+                };
+          return (
+            <div className="mb-3 w-full max-w-[768px] px-4">
               <div
-                className="mt-2 rounded-xl border px-3 py-2 text-[11px] leading-relaxed"
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border px-4 py-3 text-xs"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
                 }}
               >
-                <>
-                  <span>
-                    {tr(
-                      lang,
-                      `このPCで llama-server と「${detectedModelAlias}」を検出しました。`,
-                      `Found llama-server and “${detectedModelAlias}” on this PC.`,
-                    )}
-                  </span>
-                  {detectedModelSize && (
-                    <span className="ml-2 inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold">
-                      {detectedModelSize}
-                      {detectedActiveSize && (
-                        <>
-                          {" · "}
-                          {tr(lang, "有効", "active")} {detectedActiveSize}
-                        </>
-                      )}
-                    </span>
-                  )}
-                  <span className="ml-1">
-                    {tr(
-                      lang,
-                      "上のボタンで設定を適用して起動できます。",
-                      "Use the button above to apply the setup and start it.",
-                    )}
-                  </span>
-                  {detectedLargeModel && (
-                    <p
-                      className="mt-1"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {tr(
-                        lang,
-                        `大規模${detectedActiveSize ? " MoE" : ""}モデルです。${detectedActiveSize ? `1トークンの推論で動く規模は約${detectedActiveSize}ですが、VRAMには総重み ${detectedModelSize} 分が必要です。` : `総重み ${detectedModelSize} 分のVRAMが必要です。`} 9B級より動作が遅くなる場合があります。`,
-                        `This is a large${detectedActiveSize ? " MoE" : ""} model. ${detectedActiveSize ? `About ${detectedActiveSize} are active per token, but VRAM still needs to hold all ${detectedModelSize} of weights.` : `VRAM needs to hold all ${detectedModelSize} of weights.`} It may run slower than a 9B model.`,
-                      )}
-                    </p>
-                  )}
-                </>
-              </div>
-            )}
-            {shouldShowFirstRunSetup({
-              connectionStatus,
-              isServerStarting,
-              bannerDismissed,
-              hasConfiguredServer,
-              hasDiscoveredServer: discoveredServers.length > 0,
-              hasThreeTierPreset: Boolean(threeTierPreset),
-              hasMessages: false,
-            }) &&
-              onOpenSettings && (
-                <div
-                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11.5px]"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  <span>
-                    {tr(
-                      lang,
-                      "はじめに：このPCにモデルを入れるか、クラウド API に接続してください",
-                      "Getting started: install a model on this PC, or connect a cloud API",
-                    )}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenSettings("runtime")}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                      style={{
-                        borderColor: "var(--border-strong)",
-                        color: "var(--text-primary)",
-                      }}
-                    >
-                      <Download className="h-3 w-3" />
-                      {tr(lang, "モデルを入れる", "Install a model")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenSettings("connection")}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                      style={{
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      <Cloud className="h-3 w-3" />
-                      {tr(lang, "クラウド API 接続", "Connect Cloud API")}
-                    </button>
-                  </div>
+                <div className="min-w-0 flex-1 text-left">
+                  <p className="font-medium" style={{ color: "var(--text-primary)" }}>
+                    {tr(lang, "モデルに接続されていません", "Not connected to a model")}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed">{detail}</p>
                 </div>
-              )}
-          </div>
-        )}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={primary.run}
+                    disabled={primary.disabled}
+                    className="flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-opacity duration-75 hover:opacity-90 disabled:opacity-50"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                  >
+                    {primary.icon}
+                    {primary.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={secondary.run}
+                    className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                  >
+                    {secondary.icon}
+                    {secondary.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBannerDismissed(true)}
+                    className="rounded p-0.5 opacity-60 transition-opacity duration-75 hover:opacity-100"
+                    aria-label={tr(lang, "閉じる", "Close")}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <InputBar centered />
 
@@ -659,7 +558,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                 );
               }
             }}
-            placeholder={tr(lang, "この会話内を検索...", "Find in conversation...")}
+            placeholder={tr(lang, "この会話内を検索…", "Find in conversation…")}
             className="w-40 bg-transparent text-xs outline-none sm:w-52"
             style={{ color: "var(--text-primary)" }}
           />
@@ -1036,7 +935,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   onClick={() => void respondCommandApproval(true)}
                   className={`command-approval-allow ${pendingCommandApproval.risk === "high_risk" ? "is-danger" : ""}`}
                 >
-                  {tr(lang, "許可して実行", "Allow & Run")}
+                  {tr(lang, "許可して実行", "Allow & run")}
                 </button>
               </div>
             </div>

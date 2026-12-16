@@ -317,7 +317,7 @@ export function ModelProfileUsagePicker({
               ) : (
                 <p className="px-2.5 py-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
                   {modelsLoading
-                    ? tr(lang, "モデル読込中...", "Loading models...")
+                    ? tr(lang, "モデル読込中…", "Loading models…")
                     : tr(lang, "モデルがありません。接続先を確認してください。", "No models found. Check the active server.")}
                 </p>
               )}
@@ -524,7 +524,7 @@ export function ModelProfileUsagePicker({
             >
               <span className="flex items-center gap-2">
                 <Gauge className="h-3.5 w-3.5" />
-                {tr(lang, "使用状況を表示", "View Usage")}
+                {tr(lang, "使用状況を表示", "View usage")}
               </span>
               <ChevronRight
                 className="h-3.5 w-3.5"
@@ -590,7 +590,7 @@ export function ModelProfileUsagePicker({
                         className="text-[11.5px]"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        {tr(lang, "VRAM 空き", "VRAM Free")}
+                        {tr(lang, "VRAM 空き", "VRAM free")}
                       </div>
                       <div
                         className="font-mono text-[10.5px] tabular-nums"

@@ -207,7 +207,7 @@ export function LocalServerSection({
     label={tr(
       lang,
       "ローカルサーバー (llama-server)",
-      "Local Server (llama-server)",
+      "Local server (llama-server)",
     )}
     action={
       <div className="flex items-center gap-1.5">
@@ -232,7 +232,7 @@ export function LocalServerSection({
             className={secondaryBtnCls}
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            {tr(lang, "3-Tier 自動構成", "Auto-Configure 3-Tier")}
+            {tr(lang, "3-Tier 自動構成", "Auto-configure 3-Tier")}
           </button>
         )}
         {serverStatus.running || serverStatus.phase === "starting" ? (
@@ -277,7 +277,7 @@ export function LocalServerSection({
           />
           {tr(lang, "主力", "Main")}:{" "}
           {serverStatus.phase === "starting"
-            ? tr(lang, "起動中...", "Starting...")
+            ? tr(lang, "起動中…", "Starting…")
             : serverStatus.running
               ? serverStatus.mainExternal
                 ? tr(lang, "外部稼働中", "External")
@@ -335,7 +335,7 @@ export function LocalServerSection({
           style={{ borderColor: "var(--border-strong)" }}
         >
           {serverBusy
-            ? tr(lang, "再起動中...", "Restarting...")
+            ? tr(lang, "再起動中…", "Restarting…")
             : tr(lang, "再起動", "Restart")}
         </button>
       </div>
@@ -413,7 +413,7 @@ export function LocalServerSection({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-[11px] font-medium">
-            {tr(lang, "llama-server パス", "llama-server Binary Path")}
+            {tr(lang, "llama-server パス", "llama-server binary path")}
           </label>
           <div className="flex gap-1.5">
             <input
@@ -451,7 +451,7 @@ export function LocalServerSection({
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-medium">
-            {tr(lang, "主力 GGUF モデルパス", "Main GGUF Model Path")}
+            {tr(lang, "主力 GGUF モデルパス", "Main GGUF model path")}
           </label>
           <div className="flex gap-1.5">
             <input
@@ -507,7 +507,7 @@ export function LocalServerSection({
             {tr(
               lang,
               "アイドル時 VRAM 自動解放 (--sleep-idle-seconds)",
-              "Idle VRAM Auto-Unload (--sleep-idle-seconds)",
+              "Idle VRAM auto-unload (--sleep-idle-seconds)",
             )}
           </p>
           <p
@@ -532,7 +532,7 @@ export function LocalServerSection({
             }}
             className="w-full font-mono"
             options={[
-              { value: "0", label: tr(lang, "オフ（常時保持）", "Off (Always loaded)") },
+              { value: "0", label: tr(lang, "オフ（常時保持）", "Off (always loaded)") },
               { value: "300", label: tr(lang, "5 分", "5 min") },
               { value: "900", label: tr(lang, "15 分", "15 min") },
               { value: "1800", label: tr(lang, "30 分", "30 min") },
@@ -657,7 +657,7 @@ export function LocalServerSection({
           <div className="space-y-2.5">
             <div>
               <label className="mb-1 block text-[11px] font-medium">
-                {tr(lang, "ルーター GGUF パス", "Router GGUF Path")}
+                {tr(lang, "ルーター GGUF パス", "Router GGUF path")}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -699,7 +699,7 @@ export function LocalServerSection({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-[11px] font-medium">
-                  {tr(lang, "ルーター Port", "Router Port")}
+                  {tr(lang, "ルーター Port", "Router port")}
                 </label>
                 <input
                   type="number"
@@ -731,7 +731,7 @@ export function LocalServerSection({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-medium">
-                  {tr(lang, "ルーター Alias", "Router Alias")}
+                  {tr(lang, "ルーター Alias", "Router alias")}
                 </label>
                 <input
                   type="text"
@@ -780,7 +780,7 @@ export function LocalServerSection({
                 ariaLabel={tr(
                   lang,
                   "ルーターをCPU専用で実行",
-                  "Run Router on CPU only",
+                  "Run router on CPU only",
                 )}
               />
             </div>
@@ -908,7 +908,7 @@ export function LocalServerSection({
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-medium">
-                {tr(lang, "モデル Alias", "Model Alias")}
+                {tr(lang, "モデル Alias", "Model alias")}
               </label>
               <input
                 type="text"
@@ -968,7 +968,7 @@ export function LocalServerSection({
                   {tr(
                     lang,
                     "生成高速化・投機デコード (--spec-type / -md)",
-                    "Inference Acceleration · Speculative Decoding (--spec-type / -md)",
+                    "Speculative decoding (--spec-type / -md)",
                   )}
                 </p>
                 <p
@@ -995,14 +995,14 @@ export function LocalServerSection({
                   options={[
                     {
                       value: "off",
-                      label: tr(lang, "オフ（標準）", "Off (Standard)"),
+                      label: tr(lang, "オフ（標準）", "Off (standard)"),
                     },
                     {
                       value: "ngram",
                       label: tr(
                         lang,
                         "N-gram 高速編集 (+0 MiB VRAM)",
-                        "N-gram Fast Edit (+0 MiB VRAM)",
+                        "N-gram fast edit (+0 MiB VRAM)",
                       ),
                     },
                     {
@@ -1010,7 +1010,7 @@ export function LocalServerSection({
                       label: tr(
                         lang,
                         "DFlash ドラフト (-md · Block Diffusion)",
-                        "DFlash Draft (-md · Block Diffusion)",
+                        "DFlash draft (-md · block diffusion)",
                       ),
                     },
                     {
@@ -1018,7 +1018,7 @@ export function LocalServerSection({
                       label: tr(
                         lang,
                         "DFlash + N-gram 併用 (-md)",
-                        "DFlash + N-gram Stacked (-md)",
+                        "DFlash + N-gram stacked (-md)",
                       ),
                     },
                     {
@@ -1026,7 +1026,7 @@ export function LocalServerSection({
                       label: tr(
                         lang,
                         "標準ドラフト (-md · draft-simple)",
-                        "Standard Draft (-md · draft-simple)",
+                        "Standard draft (-md · draft-simple)",
                       ),
                     },
                   ]}
@@ -1061,7 +1061,7 @@ export function LocalServerSection({
                       {tr(
                         lang,
                         "ドラフトモデル GGUF (-md)",
-                        "Draft Model GGUF (-md)",
+                        "Draft model GGUF (-md)",
                       )}
                     </label>
                     <div className="flex gap-1.5">
@@ -1107,7 +1107,7 @@ export function LocalServerSection({
                       {tr(
                         lang,
                         "最大ドラフト長 (--spec-draft-n-max)",
-                        "Max Draft (--spec-draft-n-max)",
+                        "Max draft (--spec-draft-n-max)",
                       )}
                     </label>
                     <SelectMenu
@@ -1160,7 +1160,7 @@ export function LocalServerSection({
                   {tr(
                     lang,
                     "KV キャッシュシフト再利用 (--cache-reuse)",
-                    "KV Cache Shift Reuse (--cache-reuse)",
+                    "KV cache shift reuse (--cache-reuse)",
                   )}
                 </p>
                 <p
@@ -1186,7 +1186,7 @@ export function LocalServerSection({
                   className="w-full font-mono"
                   options={[
                     { value: "0", label: tr(lang, "オフ", "Off") },
-                    { value: "256", label: tr(lang, "256 tok（推奨）", "256 tok (Rec.)") },
+                    { value: "256", label: tr(lang, "256 tok（推奨）", "256 tok (recommended)") },
                     { value: "512", label: "512 tok" },
                     { value: "1024", label: "1024 tok" },
                   ]}
@@ -1211,7 +1211,7 @@ export function LocalServerSection({
                   {tr(
                     lang,
                     "llama-server 公式ルーターモード（--models-dir 自動切替）",
-                    "llama-server Official Router Mode (--models-dir auto-switching)",
+                    "llama-server official router mode (--models-dir auto-switching)",
                   )}
                 </p>
                 <p
@@ -1235,7 +1235,7 @@ export function LocalServerSection({
                 ariaLabel={tr(
                   lang,
                   "公式ルーターモード",
-                  "Official Router Mode",
+                  "Official router mode",
                 )}
               />
             </div>
@@ -1243,7 +1243,7 @@ export function LocalServerSection({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-[11px] font-medium">
-                    {tr(lang, "モデルフォルダ (--models-dir)", "Models Folder (--models-dir)")}
+                    {tr(lang, "モデルフォルダ (--models-dir)", "Models folder (--models-dir)")}
                   </label>
                   <input
                     type="text"
@@ -1261,7 +1261,7 @@ export function LocalServerSection({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium">
-                    {tr(lang, "同時ロード上限 (--models-max)", "Max Loaded (--models-max)")}
+                    {tr(lang, "同時ロード上限 (--models-max)", "Max loaded (--models-max)")}
                   </label>
                   <input
                     type="number"
@@ -1496,7 +1496,7 @@ export function LocalServerSection({
               {tr(
                 lang,
                 "CLI 1 コマンド起動（noahs-ark-cli launch）",
-                "One-Command CLI Launcher (noahs-ark-cli launch)",
+                "One-command CLI launcher (noahs-ark-cli launch)",
               )}
             </p>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">

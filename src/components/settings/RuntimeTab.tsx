@@ -162,7 +162,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
             }}
           >
             <Play className="h-3 w-3" />
-            {tr(lang, "サーバーを起動", "Start Server")}
+            {tr(lang, "サーバーを起動", "Start server")}
           </button>
         )}
       </div>
@@ -217,7 +217,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
             style={{ borderColor: "var(--border-subtle)" }}
           >
             {scanningGguf
-              ? tr(lang, "探索中...", "Scanning...")
+              ? tr(lang, "探索中…", "Scanning…")
               : tr(lang, "スキャン", "Scan")}
           </button>
         </div>

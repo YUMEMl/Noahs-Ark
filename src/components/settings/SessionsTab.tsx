@@ -1,6 +1,7 @@
 import { RefreshCw, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
+import { formatBytes } from "../../lib/attachments";
 import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
 import { ConfirmButton } from "../ui/ConfirmButton";
@@ -40,7 +41,11 @@ export function SessionsTab() {
     try {
       const next = await tauriApi.vacuumDb();
       setDbStats(next);
-      showToast(tr(lang, "データベースを最適化しました", "Database vacuumed"));
+      showToast(tr(lang, "ストレージを最適化しました", "Storage optimized"));
+    } catch (err) {
+      useChatStore
+        .getState()
+        .showError("ストレージを最適化できませんでした", "Couldn't optimize storage", err);
     } finally {
       setVacuuming(false);
     }
@@ -80,7 +85,7 @@ export function SessionsTab() {
       }}
     />
     <GroupSheet
-      label={`${tr(lang, "アーカイブ済みチャット", "Archived Chats")} (${archivedSessions.length})`}
+      label={`${tr(lang, "アーカイブ済みチャット", "Archived chats")} (${archivedSessions.length})`}
       action={
         <button
           type="button"
@@ -169,7 +174,7 @@ export function SessionsTab() {
     </GroupSheet>
 
     <GroupSheet
-      label={tr(lang, "データ管理", "Data Management")}
+      label={tr(lang, "データ管理", "Data management")}
       action={
         <button
           type="button"
@@ -179,15 +184,15 @@ export function SessionsTab() {
           style={{ borderColor: "var(--border-subtle)" }}
         >
           {vacuuming
-            ? tr(lang, "最適化中...", "Vacuuming...")
-            : tr(lang, "DB 最適化", "Vacuum DB")}
+            ? tr(lang, "最適化中…", "Optimizing…")
+            : tr(lang, "ストレージを最適化", "Optimize storage")}
         </button>
       }
     >
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
           <p className="text-xs font-medium">
-            {tr(lang, "会話を JSON からインポート", "Import Chat from JSON")}
+            {tr(lang, "会話を JSON からインポート", "Import chat from JSON")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -242,7 +247,7 @@ export function SessionsTab() {
               className="text-[11px]"
               style={{ color: "var(--text-secondary)" }}
             >
-              {tr(lang, "RAG チャンク", "RAG Chunks")}
+              {tr(lang, "RAG チャンク", "RAG chunks")}
             </p>
             <p className="mt-0.5 font-mono text-sm font-medium">
               {dbStats.ragChunkCount}
@@ -253,10 +258,10 @@ export function SessionsTab() {
               className="text-[11px]"
               style={{ color: "var(--text-secondary)" }}
             >
-              {tr(lang, "DB サイズ", "DB Size")}
+              {tr(lang, "使用している容量", "Storage used")}
             </p>
             <p className="mt-0.5 font-mono text-sm font-medium">
-              {Math.max(1, Math.round(dbStats.dbSizeBytes / 1024))} KB
+              {formatBytes(dbStats.dbSizeBytes)}
             </p>
           </div>
         </div>

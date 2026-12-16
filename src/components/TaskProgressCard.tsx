@@ -87,7 +87,7 @@ export function TaskProgressCard({
   const titleText =
     localizedFocus.trim() ||
     (isStreaming
-      ? tr(lang, "処理中...", "Working...")
+      ? tr(lang, "処理中…", "Working…")
       : hasSteps
         ? tr(lang, "作業完了", "Completed")
         : "");
