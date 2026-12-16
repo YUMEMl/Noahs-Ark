@@ -11,9 +11,11 @@ import {
 import { useChatStore } from "../../store/chatStore";
 import type { ServerLaunchConfig, SpeculativeMode } from "../../types/llm";
 import { ToggleSwitch } from "../ToggleSwitch";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { SelectMenu } from "../ui/SelectMenu";
 import {
   DEFAULT_SERVER_CONFIG,
+  Disclosure,
   GroupSheet,
   HAIRLINE_STYLE as hairline,
   INPUT_CLS as inputCls,
@@ -22,7 +24,13 @@ import {
   type SettingsTabProps,
 } from "./shared";
 
-export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
+export function LocalServerSection({
+  onSavedPulse,
+  defaultAdvancedOpen = false,
+}: SettingsTabProps & {
+  /** 「詳細設定」を最初から開いておく（テストや、詳細設定へ直接案内するとき用） */
+  defaultAdvancedOpen?: boolean;
+}) {
   const config = useChatStore((s) => s.config);
   const serverStatus = useChatStore((s) => s.serverStatus);
   const threeTierPreset = useChatStore((s) => s.threeTierPreset);
@@ -414,156 +422,6 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
           </div>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div>
-          <label className="mb-1 block text-[11px] font-medium">
-            {tr(lang, "ポート", "Port")}
-          </label>
-          <input
-            type="number"
-            min={1}
-            max={65535}
-            value={portInput}
-            onChange={(e) => {
-              const raw = e.target.value;
-              setPortInput(raw);
-              const parsed = Number.parseInt(raw, 10);
-              if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
-                setServerDraft((s) => ({ ...s, port: parsed }));
-              }
-            }}
-            onBlur={() => {
-              const parsed = Number.parseInt(portInput.trim(), 10);
-              const valid =
-                Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
-                  ? parsed
-                  : serverDraft.port || 1235;
-              const next = { ...serverDraft, port: valid };
-              setPortInput(String(valid));
-              setServerDraft(next);
-              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-            }}
-            className={`${inputCls} font-mono`}
-            style={inputStyle}
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-medium">
-            {tr(lang, "コンテキスト長 (-c)", "Context length (-c)")}
-          </label>
-          <input
-            type="number"
-            min={256}
-            step={1024}
-            value={ctxInput}
-            onChange={(e) => {
-              const raw = e.target.value;
-              setCtxInput(raw);
-              const parsed = Number.parseInt(raw, 10);
-              if (Number.isFinite(parsed) && parsed >= 256 && parsed <= 2097152) {
-                setServerDraft((s) => ({ ...s, ctxSize: parsed }));
-              }
-            }}
-            onBlur={() => {
-              const parsed = Number.parseInt(ctxInput.trim(), 10);
-              const valid =
-                Number.isFinite(parsed) && parsed >= 256
-                  ? Math.min(2097152, parsed)
-                  : serverDraft.ctxSize || 32768;
-              const next = { ...serverDraft, ctxSize: valid };
-              setCtxInput(String(valid));
-              setServerDraft(next);
-              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-            }}
-            className={`${inputCls} font-mono`}
-            style={inputStyle}
-          />
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {[
-              { label: "32K", value: 32768 },
-              { label: "64K", value: 65536 },
-              { label: "128K", value: 131072 },
-              { label: "256K", value: 262144 },
-            ].map((preset) => {
-              const active = serverDraft.ctxSize === preset.value;
-              return (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => {
-                    const next = {
-                      ...serverDraft,
-                      ctxSize: preset.value,
-                    };
-                    setCtxInput(String(preset.value));
-                    setServerDraft(next);
-                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-                  }}
-                  className="rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition-colors duration-100"
-                  style={{
-                    backgroundColor: active
-                      ? "var(--accent)"
-                      : "transparent",
-                    color: active
-                      ? "var(--accent-fg)"
-                      : "var(--text-secondary)",
-                    borderColor: active
-                      ? "transparent"
-                      : "var(--border-subtle)",
-                  }}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-medium">
-            {tr(lang, "KV キャッシュ", "KV cache")}
-          </label>
-          <SelectMenu
-            value={serverDraft.kvCacheType}
-            onChange={(val) => {
-              const next = {
-                ...serverDraft,
-                kvCacheType: val,
-              };
-              setServerDraft(next);
-              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-            }}
-            className="w-full font-mono"
-            options={[
-              { value: "f16", label: "f16" },
-              { value: "q8_0", label: "q8_0" },
-              { value: "q4_0", label: "q4_0" },
-            ]}
-            ariaLabel="KV cache quantization"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-medium">
-            {tr(lang, "モデル Alias", "Model Alias")}
-          </label>
-          <input
-            type="text"
-            value={serverDraft.modelAlias ?? ""}
-            onChange={(e) =>
-              setServerDraft((s) => ({
-                ...s,
-                modelAlias: e.target.value,
-              }))
-            }
-            onBlur={() => {
-              void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
-            }}
-            placeholder="noahs-ark-9b"
-            className={`${inputCls} font-mono`}
-            style={inputStyle}
-          />
-        </div>
-      </div>
-
       {/* アイドル時 VRAM 自動解放 (--sleep-idle-seconds) */}
       <div
         className="flex items-center justify-between gap-4 border-t pt-3"
@@ -610,249 +468,6 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               "Idle VRAM auto-unload timeout",
             )}
           />
-        </div>
-      </div>
-
-      {/* 生成高速化（投機デコード --spec-type / -md ＋ --cache-reuse） */}
-      <div
-        className="space-y-3 border-t pt-3"
-        style={hairline}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium">
-              {tr(
-                lang,
-                "生成高速化・投機デコード (--spec-type / -md)",
-                "Inference Acceleration · Speculative Decoding (--spec-type / -md)",
-              )}
-            </p>
-            <p
-              className="mt-0.5 text-[11px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {tr(
-                lang,
-                "N-gram は VRAM +0 MiB でコード編集・要約を高速化します。DFlash / ドラフト (-md) は対応 GGUF と併用して通常生成も加速します（再起動で反映）",
-                "N-gram speeds up code editing and summaries with +0 MiB VRAM. DFlash / Draft (-md) accelerates general generation using a compatible draft GGUF (restart to apply)",
-              )}
-            </p>
-          </div>
-          <div className="w-60 shrink-0">
-            <SelectMenu
-              value={serverDraft.specMode || "off"}
-              onChange={(val) => {
-                const mode = val as SpeculativeMode;
-                const next = { ...serverDraft, specMode: mode };
-                setServerDraft(next);
-                void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-              }}
-              className="w-full"
-              options={[
-                {
-                  value: "off",
-                  label: tr(lang, "オフ（標準）", "Off (Standard)"),
-                },
-                {
-                  value: "ngram",
-                  label: tr(
-                    lang,
-                    "N-gram 高速編集 (+0 MiB VRAM)",
-                    "N-gram Fast Edit (+0 MiB VRAM)",
-                  ),
-                },
-                {
-                  value: "dflash",
-                  label: tr(
-                    lang,
-                    "DFlash ドラフト (-md · Block Diffusion)",
-                    "DFlash Draft (-md · Block Diffusion)",
-                  ),
-                },
-                {
-                  value: "dflash_ngram",
-                  label: tr(
-                    lang,
-                    "DFlash + N-gram 併用 (-md)",
-                    "DFlash + N-gram Stacked (-md)",
-                  ),
-                },
-                {
-                  value: "draft",
-                  label: tr(
-                    lang,
-                    "標準ドラフト (-md · draft-simple)",
-                    "Standard Draft (-md · draft-simple)",
-                  ),
-                },
-              ]}
-              ariaLabel={tr(
-                lang,
-                "投機デコード方式",
-                "Speculative decoding mode",
-              )}
-            />
-          </div>
-        </div>
-
-        {(serverDraft.specMode === "dflash" ||
-          serverDraft.specMode === "dflash_ngram" ||
-          serverDraft.specMode === "draft") && (
-          <div className="space-y-2 rounded-xl border p-2.5" style={hairline}>
-            {serverDraft.routerMode && (
-              <p
-                className="text-[11px]"
-                style={{ color: "var(--warning, #f59e0b)" }}
-              >
-                {tr(
-                  lang,
-                  "公式ルーターモード (--models-dir) 有効時は単一モデル用 -md が無効になります（N-gram モードのみ利用可能）",
-                  "Single-model -md draft is disabled while Official Router Mode (--models-dir) is active (use N-gram mode instead)",
-                )}
-              </p>
-            )}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_11rem]">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium">
-                  {tr(
-                    lang,
-                    "ドラフトモデル GGUF (-md)",
-                    "Draft Model GGUF (-md)",
-                  )}
-                </label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={serverDraft.specDraftModelPath ?? ""}
-                    onChange={(e) =>
-                      setServerDraft((s) => ({
-                        ...s,
-                        specDraftModelPath: e.target.value,
-                      }))
-                    }
-                    onBlur={() => {
-                      void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
-                    }}
-                    placeholder={
-                      serverDraft.specMode === "draft"
-                        ? "draft-model.gguf"
-                        : "Qwen3.5-9B-DFlash.gguf"
-                    }
-                    className={`${inputCls} flex-1 font-mono`}
-                    style={inputStyle}
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handlePickServerFile("specDraftModelPath", "gguf")
-                    }
-                    className={secondaryBtnCls}
-                    style={{ borderColor: "var(--border-subtle)" }}
-                    aria-label={tr(
-                      lang,
-                      "ドラフトモデル GGUF を選択",
-                      "Browse draft model GGUF",
-                    )}
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-medium">
-                  {tr(
-                    lang,
-                    "最大ドラフト長 (--spec-draft-n-max)",
-                    "Max Draft (--spec-draft-n-max)",
-                  )}
-                </label>
-                <SelectMenu
-                  value={String(serverDraft.specDraftNMax ?? 0)}
-                  onChange={(val) => {
-                    const nMax = Math.max(0, Math.min(32, Number(val) || 0));
-                    const next = { ...serverDraft, specDraftNMax: nMax };
-                    setServerDraft(next);
-                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-                  }}
-                  className="w-full font-mono"
-                  options={[
-                    {
-                      value: "0",
-                      label: tr(
-                        lang,
-                        "自動 (DFlash: 8)",
-                        "Auto (DFlash: 8)",
-                      ),
-                    },
-                    { value: "4", label: "4" },
-                    { value: "8", label: "8" },
-                    { value: "12", label: "12" },
-                    { value: "15", label: "15" },
-                  ]}
-                  ariaLabel={tr(
-                    lang,
-                    "最大ドラフトトークン数",
-                    "Maximum draft tokens",
-                  )}
-                />
-              </div>
-            </div>
-            <p
-              className="text-[11px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {tr(
-                lang,
-                "DFlash / ドラフトは追加 VRAM を使用します。11–12 GB GPU では Q4_K_M / IQ4_XS と 32K 以下のコンテキストを推奨します",
-                "Draft models require extra VRAM. On 11-12 GB GPUs, Q4_K_M / IQ4_XS with <=32K context is recommended",
-              )}
-            </p>
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-4 pt-1">
-          <div>
-            <p className="text-xs font-medium">
-              {tr(
-                lang,
-                "KV キャッシュシフト再利用 (--cache-reuse)",
-                "KV Cache Shift Reuse (--cache-reuse)",
-              )}
-            </p>
-            <p
-              className="mt-0.5 text-[11px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {tr(
-                lang,
-                "システムプロンプト変更や履歴圧縮後の再評価を短縮します（標準 Transformer 向け。Qwen3.5 等のハイブリッド構造では自動無効化）",
-                "Reuses shifted KV chunks after prompt edits (standard Transformer models only; turned off automatically for hybrid models like Qwen3.5)",
-              )}
-            </p>
-          </div>
-          <div className="w-36 shrink-0">
-            <SelectMenu
-              value={String(serverDraft.cacheReuse ?? 0)}
-              onChange={(val) => {
-                const chunk = Math.max(0, Math.min(65536, Number(val) || 0));
-                const next = { ...serverDraft, cacheReuse: chunk };
-                setServerDraft(next);
-                void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-              }}
-              className="w-full font-mono"
-              options={[
-                { value: "0", label: tr(lang, "オフ", "Off") },
-                { value: "256", label: tr(lang, "256 tok（推奨）", "256 tok (Rec.)") },
-                { value: "512", label: "512 tok" },
-                { value: "1024", label: "1024 tok" },
-              ]}
-              ariaLabel={tr(
-                lang,
-                "KV キャッシュ再利用チャンク長",
-                "KV cache reuse chunk size",
-              )}
-            />
-          </div>
         </div>
       </div>
 
@@ -920,88 +535,6 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             >
               <FolderOpen className="h-3.5 w-3.5" />
             </button>
-          </div>
-        )}
-      </div>
-
-      {/* llama-server 公式ルーターモード (--models-dir) */}
-      <div
-        className="space-y-2.5 border-t pt-3"
-        style={hairline}
-      >
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium">
-              {tr(
-                lang,
-                "llama-server 公式ルーターモード（--models-dir 自動切替）",
-                "llama-server Official Router Mode (--models-dir auto-switching)",
-              )}
-            </p>
-            <p
-              className="mt-0.5 text-[11px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {tr(
-                lang,
-                "フォルダ内の複数 GGUF を単一 GPU のまま LRU で自動ロード・アンロードします",
-                "On-demand LRU multi-GGUF switching on a single GPU without external proxies",
-              )}
-            </p>
-          </div>
-          <ToggleSwitch
-            checked={Boolean(serverDraft.routerMode)}
-            onChange={(v) => {
-              const next = { ...serverDraft, routerMode: v };
-              setServerDraft(next);
-              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-            }}
-            ariaLabel={tr(
-              lang,
-              "公式ルーターモード",
-              "Official Router Mode",
-            )}
-          />
-        </div>
-        {serverDraft.routerMode && (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-medium">
-                {tr(lang, "モデルフォルダ (--models-dir)", "Models Folder (--models-dir)")}
-              </label>
-              <input
-                type="text"
-                value={serverDraft.modelsDir ?? ""}
-                onChange={(e) =>
-                  setServerDraft((s) => ({ ...s, modelsDir: e.target.value }))
-                }
-                onBlur={() => {
-                  void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
-                }}
-                placeholder="C:\models"
-                className={`${inputCls} font-mono`}
-                style={inputStyle}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium">
-                {tr(lang, "同時ロード上限 (--models-max)", "Max Loaded (--models-max)")}
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={16}
-                value={serverDraft.modelsMax ?? 1}
-                onChange={(e) => {
-                  const val = Math.max(1, Math.min(16, Number(e.target.value) || 1));
-                  const next = { ...serverDraft, modelsMax: val };
-                  setServerDraft(next);
-                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-                }}
-                className={`${inputCls} font-mono`}
-                style={inputStyle}
-              />
-            </div>
           </div>
         )}
       </div>
@@ -1180,6 +713,502 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         )}
       </div>
 
+      <div className="border-t pt-3" style={hairline}>
+        <Disclosure
+          defaultOpen={defaultAdvancedOpen}
+          summary={tr(lang, "詳細設定", "Advanced")}
+          hint={tr(
+            lang,
+            "ポート・コンテキスト長・KV キャッシュ・投機デコード・ルーターモード",
+            "Port, context length, KV cache, speculative decoding, router mode",
+          )}
+        >
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "ポート", "Port")}
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={portInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setPortInput(raw);
+                  const parsed = Number.parseInt(raw, 10);
+                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
+                    setServerDraft((s) => ({ ...s, port: parsed }));
+                  }
+                }}
+                onBlur={() => {
+                  const parsed = Number.parseInt(portInput.trim(), 10);
+                  const valid =
+                    Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
+                      ? parsed
+                      : serverDraft.port || 1235;
+                  const next = { ...serverDraft, port: valid };
+                  setPortInput(String(valid));
+                  setServerDraft(next);
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                }}
+                className={`${inputCls} font-mono`}
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "コンテキスト長 (-c)", "Context length (-c)")}
+              </label>
+              <input
+                type="number"
+                min={256}
+                step={1024}
+                value={ctxInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setCtxInput(raw);
+                  const parsed = Number.parseInt(raw, 10);
+                  if (Number.isFinite(parsed) && parsed >= 256 && parsed <= 2097152) {
+                    setServerDraft((s) => ({ ...s, ctxSize: parsed }));
+                  }
+                }}
+                onBlur={() => {
+                  const parsed = Number.parseInt(ctxInput.trim(), 10);
+                  const valid =
+                    Number.isFinite(parsed) && parsed >= 256
+                      ? Math.min(2097152, parsed)
+                      : serverDraft.ctxSize || 32768;
+                  const next = { ...serverDraft, ctxSize: valid };
+                  setCtxInput(String(valid));
+                  setServerDraft(next);
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                }}
+                className={`${inputCls} font-mono`}
+                style={inputStyle}
+              />
+              <div className="mt-1.5">
+                <SegmentedControl
+                  size="sm"
+                  mono
+                  value={serverDraft.ctxSize}
+                  ariaLabel={tr(lang, "コンテキスト長のプリセット", "Context length presets")}
+                  onChange={(value) => {
+                    const next = { ...serverDraft, ctxSize: value };
+                    setCtxInput(String(value));
+                    setServerDraft(next);
+                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                  }}
+                  options={[
+                    { label: "32K", value: 32768 },
+                    { label: "64K", value: 65536 },
+                    { label: "128K", value: 131072 },
+                    { label: "256K", value: 262144 },
+                  ]}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "KV キャッシュ", "KV cache")}
+              </label>
+              <SelectMenu
+                value={serverDraft.kvCacheType}
+                onChange={(val) => {
+                  const next = {
+                    ...serverDraft,
+                    kvCacheType: val,
+                  };
+                  setServerDraft(next);
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                }}
+                className="w-full font-mono"
+                options={[
+                  { value: "f16", label: "f16" },
+                  { value: "q8_0", label: "q8_0" },
+                  { value: "q4_0", label: "q4_0" },
+                ]}
+                ariaLabel="KV cache quantization"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-medium">
+                {tr(lang, "モデル Alias", "Model Alias")}
+              </label>
+              <input
+                type="text"
+                value={serverDraft.modelAlias ?? ""}
+                onChange={(e) =>
+                  setServerDraft((s) => ({
+                    ...s,
+                    modelAlias: e.target.value,
+                  }))
+                }
+                onBlur={() => {
+                  void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
+                }}
+                placeholder="noahs-ark-9b"
+                className={`${inputCls} font-mono`}
+                style={inputStyle}
+              />
+            </div>
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-4 border-t pt-3"
+            style={hairline}
+          >
+            <div>
+              <p className="text-xs font-medium">Flash attention (-fa)</p>
+              <p
+                className="mt-0.5 text-[11px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {tr(
+                  lang,
+                  "対応 GPU で長い文脈の処理を速くし、VRAM も節約します（再起動で反映）",
+                  "Speeds up long contexts and saves VRAM on supported GPUs (applies on restart)",
+                )}
+              </p>
+            </div>
+            <ToggleSwitch
+              checked={serverDraft.flashAttn}
+              onChange={(v) => {
+                const next = { ...serverDraft, flashAttn: v };
+                setServerDraft(next);
+                void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+              }}
+              ariaLabel="Flash attention"
+            />
+          </div>
+
+          {/* 生成高速化（投機デコード --spec-type / -md ＋ --cache-reuse） */}
+          <div
+            className="space-y-3 border-t pt-3"
+            style={hairline}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium">
+                  {tr(
+                    lang,
+                    "生成高速化・投機デコード (--spec-type / -md)",
+                    "Inference Acceleration · Speculative Decoding (--spec-type / -md)",
+                  )}
+                </p>
+                <p
+                  className="mt-0.5 text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "N-gram は VRAM +0 MiB でコード編集・要約を高速化します。DFlash / ドラフト (-md) は対応 GGUF と併用して通常生成も加速します（再起動で反映）",
+                    "N-gram speeds up code editing and summaries with +0 MiB VRAM. DFlash / Draft (-md) accelerates general generation using a compatible draft GGUF (restart to apply)",
+                  )}
+                </p>
+              </div>
+              <div className="w-60 shrink-0">
+                <SelectMenu
+                  value={serverDraft.specMode || "off"}
+                  onChange={(val) => {
+                    const mode = val as SpeculativeMode;
+                    const next = { ...serverDraft, specMode: mode };
+                    setServerDraft(next);
+                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                  }}
+                  className="w-full"
+                  options={[
+                    {
+                      value: "off",
+                      label: tr(lang, "オフ（標準）", "Off (Standard)"),
+                    },
+                    {
+                      value: "ngram",
+                      label: tr(
+                        lang,
+                        "N-gram 高速編集 (+0 MiB VRAM)",
+                        "N-gram Fast Edit (+0 MiB VRAM)",
+                      ),
+                    },
+                    {
+                      value: "dflash",
+                      label: tr(
+                        lang,
+                        "DFlash ドラフト (-md · Block Diffusion)",
+                        "DFlash Draft (-md · Block Diffusion)",
+                      ),
+                    },
+                    {
+                      value: "dflash_ngram",
+                      label: tr(
+                        lang,
+                        "DFlash + N-gram 併用 (-md)",
+                        "DFlash + N-gram Stacked (-md)",
+                      ),
+                    },
+                    {
+                      value: "draft",
+                      label: tr(
+                        lang,
+                        "標準ドラフト (-md · draft-simple)",
+                        "Standard Draft (-md · draft-simple)",
+                      ),
+                    },
+                  ]}
+                  ariaLabel={tr(
+                    lang,
+                    "投機デコード方式",
+                    "Speculative decoding mode",
+                  )}
+                />
+              </div>
+            </div>
+
+            {(serverDraft.specMode === "dflash" ||
+              serverDraft.specMode === "dflash_ngram" ||
+              serverDraft.specMode === "draft") && (
+              <div className="space-y-2 rounded-xl border p-2.5" style={hairline}>
+                {serverDraft.routerMode && (
+                  <p
+                    className="text-[11px]"
+                    style={{ color: "var(--warning, #f59e0b)" }}
+                  >
+                    {tr(
+                      lang,
+                      "公式ルーターモード (--models-dir) 有効時は単一モデル用 -md が無効になります（N-gram モードのみ利用可能）",
+                      "Single-model -md draft is disabled while Official Router Mode (--models-dir) is active (use N-gram mode instead)",
+                    )}
+                  </p>
+                )}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_11rem]">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium">
+                      {tr(
+                        lang,
+                        "ドラフトモデル GGUF (-md)",
+                        "Draft Model GGUF (-md)",
+                      )}
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={serverDraft.specDraftModelPath ?? ""}
+                        onChange={(e) =>
+                          setServerDraft((s) => ({
+                            ...s,
+                            specDraftModelPath: e.target.value,
+                          }))
+                        }
+                        onBlur={() => {
+                          void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
+                        }}
+                        placeholder={
+                          serverDraft.specMode === "draft"
+                            ? "draft-model.gguf"
+                            : "Qwen3.5-9B-DFlash.gguf"
+                        }
+                        className={`${inputCls} flex-1 font-mono`}
+                        style={inputStyle}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handlePickServerFile("specDraftModelPath", "gguf")
+                        }
+                        className={secondaryBtnCls}
+                        style={{ borderColor: "var(--border-subtle)" }}
+                        aria-label={tr(
+                          lang,
+                          "ドラフトモデル GGUF を選択",
+                          "Browse draft model GGUF",
+                        )}
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium">
+                      {tr(
+                        lang,
+                        "最大ドラフト長 (--spec-draft-n-max)",
+                        "Max Draft (--spec-draft-n-max)",
+                      )}
+                    </label>
+                    <SelectMenu
+                      value={String(serverDraft.specDraftNMax ?? 0)}
+                      onChange={(val) => {
+                        const nMax = Math.max(0, Math.min(32, Number(val) || 0));
+                        const next = { ...serverDraft, specDraftNMax: nMax };
+                        setServerDraft(next);
+                        void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                      }}
+                      className="w-full font-mono"
+                      options={[
+                        {
+                          value: "0",
+                          label: tr(
+                            lang,
+                            "自動 (DFlash: 8)",
+                            "Auto (DFlash: 8)",
+                          ),
+                        },
+                        { value: "4", label: "4" },
+                        { value: "8", label: "8" },
+                        { value: "12", label: "12" },
+                        { value: "15", label: "15" },
+                      ]}
+                      ariaLabel={tr(
+                        lang,
+                        "最大ドラフトトークン数",
+                        "Maximum draft tokens",
+                      )}
+                    />
+                  </div>
+                </div>
+                <p
+                  className="text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "DFlash / ドラフトは追加 VRAM を使用します。11–12 GB GPU では Q4_K_M / IQ4_XS と 32K 以下のコンテキストを推奨します",
+                    "Draft models require extra VRAM. On 11-12 GB GPUs, Q4_K_M / IQ4_XS with <=32K context is recommended",
+                  )}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <div>
+                <p className="text-xs font-medium">
+                  {tr(
+                    lang,
+                    "KV キャッシュシフト再利用 (--cache-reuse)",
+                    "KV Cache Shift Reuse (--cache-reuse)",
+                  )}
+                </p>
+                <p
+                  className="mt-0.5 text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "システムプロンプト変更や履歴圧縮後の再評価を短縮します（標準 Transformer 向け。Qwen3.5 等のハイブリッド構造では自動無効化）",
+                    "Reuses shifted KV chunks after prompt edits (standard Transformer models only; turned off automatically for hybrid models like Qwen3.5)",
+                  )}
+                </p>
+              </div>
+              <div className="w-36 shrink-0">
+                <SelectMenu
+                  value={String(serverDraft.cacheReuse ?? 0)}
+                  onChange={(val) => {
+                    const chunk = Math.max(0, Math.min(65536, Number(val) || 0));
+                    const next = { ...serverDraft, cacheReuse: chunk };
+                    setServerDraft(next);
+                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                  }}
+                  className="w-full font-mono"
+                  options={[
+                    { value: "0", label: tr(lang, "オフ", "Off") },
+                    { value: "256", label: tr(lang, "256 tok（推奨）", "256 tok (Rec.)") },
+                    { value: "512", label: "512 tok" },
+                    { value: "1024", label: "1024 tok" },
+                  ]}
+                  ariaLabel={tr(
+                    lang,
+                    "KV キャッシュ再利用チャンク長",
+                    "KV cache reuse chunk size",
+                  )}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* llama-server 公式ルーターモード (--models-dir) */}
+          <div
+            className="space-y-2.5 border-t pt-3"
+            style={hairline}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium">
+                  {tr(
+                    lang,
+                    "llama-server 公式ルーターモード（--models-dir 自動切替）",
+                    "llama-server Official Router Mode (--models-dir auto-switching)",
+                  )}
+                </p>
+                <p
+                  className="mt-0.5 text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "フォルダ内の複数 GGUF を単一 GPU のまま LRU で自動ロード・アンロードします",
+                    "On-demand LRU multi-GGUF switching on a single GPU without external proxies",
+                  )}
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(serverDraft.routerMode)}
+                onChange={(v) => {
+                  const next = { ...serverDraft, routerMode: v };
+                  setServerDraft(next);
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                }}
+                ariaLabel={tr(
+                  lang,
+                  "公式ルーターモード",
+                  "Official Router Mode",
+                )}
+              />
+            </div>
+            {serverDraft.routerMode && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-medium">
+                    {tr(lang, "モデルフォルダ (--models-dir)", "Models Folder (--models-dir)")}
+                  </label>
+                  <input
+                    type="text"
+                    value={serverDraft.modelsDir ?? ""}
+                    onChange={(e) =>
+                      setServerDraft((s) => ({ ...s, modelsDir: e.target.value }))
+                    }
+                    onBlur={() => {
+                      void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
+                    }}
+                    placeholder="C:\models"
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium">
+                    {tr(lang, "同時ロード上限 (--models-max)", "Max Loaded (--models-max)")}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={16}
+                    value={serverDraft.modelsMax ?? 1}
+                    onChange={(e) => {
+                      const val = Math.max(1, Math.min(16, Number(e.target.value) || 1));
+                      const next = { ...serverDraft, modelsMax: val };
+                      setServerDraft(next);
+                      void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                    }}
+                    className={`${inputCls} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </Disclosure>
+      </div>
+
       {(serverErr || serverStatus.lastError) && (
         <p className="text-xs text-rose-400">
           {serverErr ?? serverStatus.lastError}
@@ -1187,10 +1216,16 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
       )}
     </div>
 
-    <div
-      className="flex items-center justify-between gap-4 px-4 py-2.5"
-      style={hairline}
+    <div className="px-4 py-2.5" style={hairline}>
+    <Disclosure
+      summary={tr(lang, "サーバーログ", "Server logs")}
+      hint={
+        displayedLogs.length > 0
+          ? tr(lang, `${displayedLogs.length} 行`, `${displayedLogs.length} lines`)
+          : undefined
+      }
     >
+    <div className="flex items-center justify-between gap-4">
       <span className="text-xs">
         {tr(
           lang,
@@ -1218,10 +1253,20 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         </button>
       </div>
     </div>
-    <div className="p-3" style={hairline}>
-      <div className="h-52 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0b0b0d] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+    <div>
+      <div
+        className="h-52 overflow-y-auto rounded-lg border p-3 font-mono text-[11px] leading-relaxed"
+        style={{
+          backgroundColor: "var(--bg-app)",
+          borderColor: "var(--border-subtle)",
+          color: "var(--text-secondary)",
+        }}
+      >
         {displayedLogs.length === 0 ? (
-          <div className="flex h-full items-center justify-center gap-1.5 text-zinc-500">
+          <div
+            className="flex h-full items-center justify-center gap-1.5"
+            style={{ color: "var(--text-muted)" }}
+          >
             <Terminal className="h-3.5 w-3.5" />
             <span>
               {tr(lang, "ログ出力はありません", "No server logs yet")}
@@ -1235,6 +1280,8 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
           ))
         )}
       </div>
+    </div>
+    </Disclosure>
     </div>
   </GroupSheet>
 
@@ -1280,11 +1327,15 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
       <GroupSheet
         label={tr(
           lang,
-          "外部エージェント接続（Claude Code / Anthropic /v1/messages）",
-          "External Agent Bridge (Claude Code / Anthropic /v1/messages)",
+          "外部ツールから使う（Claude Code など）",
+          "Use from other tools (Claude Code and more)",
         )}
       >
-        <div className="space-y-3 p-4 text-xs">
+        <div className="p-4 text-xs">
+        <Disclosure
+          summary={tr(lang, "接続コマンドを表示", "Show connection commands")}
+          hint={`${bridgeBaseUrl}/v1`}
+        >
           <p
             className="text-[11px] leading-relaxed"
             style={{ color: "var(--text-secondary)" }}
@@ -1417,10 +1468,11 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             {tr(
               lang,
               "OpenAI 互換ツール向けベース URL: " +
-                `${bridgeBaseUrl}/v1（アプリ終了後も常駐させたい場合は上の「アプリ終了時に VRAM を自動解放」を OFF にしてください）`,
-              `OpenAI-compatible base URL: ${bridgeBaseUrl}/v1 (turn OFF "Release VRAM on exit" above to keep llama-server running after closing this window).`,
+                `${bridgeBaseUrl}/v1（アプリを閉じたあとも使うときは、上の「アプリ終了時に VRAM を自動解放」をオフにしてください）`,
+              `OpenAI-compatible base URL: ${bridgeBaseUrl}/v1 (to keep using it after closing the app, turn off "Release VRAM automatically on exit" above).`,
             )}
           </p>
+        </Disclosure>
         </div>
       </GroupSheet>
     );

@@ -11,7 +11,6 @@ import {
   X,
   Play,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Sliders,
@@ -23,12 +22,14 @@ import { resolveLanguage, tr } from "../lib/i18n";
 import { localizeParamPreset } from "../lib/presetLocalization";
 import {
   applyDownloadedModelToServerConfig,
-  isRunnableMainGgufName,
+  findMatchingParamPreset,
   maskServerLogLine,
   withSyncedModelPath,
 } from "../lib/settingsUtils";
 import { type RightDrawerTab, useChatStore } from "../store/chatStore";
 import { ConfirmButton } from "./ui/ConfirmButton";
+import type { SettingsTab } from "../lib/settingsNav";
+import { Disclosure } from "./settings/shared";
 import {
   GBNF_PRESETS,
   type RagIndexReport,
@@ -43,7 +44,12 @@ type DrawerTab = RightDrawerTab;
 /**
  * Flat native right inspector drawer.
  */
-export function RightDrawer() {
+interface RightDrawerProps {
+  /** 設定画面の該当ページを開く（サーバーの値の変更は設定画面で行う） */
+  onOpenSettings?: (tab: SettingsTab) => void;
+}
+
+export function RightDrawer({ onOpenSettings }: RightDrawerProps = {}) {
   const tab = useChatStore((s) => s.rightDrawerTab);
   const setTab = useChatStore((s) => s.setRightDrawerTab);
   const toggleRightDrawer = useChatStore((s) => s.toggleRightDrawer);
@@ -58,10 +64,8 @@ export function RightDrawer() {
   const serverStatus = useChatStore((s) => s.serverStatus);
   const threeTierPreset = useChatStore((s) => s.threeTierPreset);
   const gpuTelemetry = useChatStore((s) => s.gpuTelemetry);
-  const ggufModels = useChatStore((s) => s.ggufModels);
 
   const refreshGpuTelemetry = useChatStore((s) => s.refreshGpuTelemetry);
-  const scanGgufModels = useChatStore((s) => s.scanGgufModels);
   const addMemory = useChatStore((s) => s.addMemory);
   const deleteMemory = useChatStore((s) => s.deleteMemory);
   const clearMemories = useChatStore((s) => s.clearMemories);
@@ -73,7 +77,6 @@ export function RightDrawer() {
   const ragDeleteSource = useChatStore((s) => s.ragDeleteSource);
   const ragClearIndex = useChatStore((s) => s.ragClearIndex);
   const ragSearch = useChatStore((s) => s.ragSearch);
-  const updateServerConfig = useChatStore((s) => s.updateServerConfig);
   const startLocalServer = useChatStore((s) => s.startLocalServer);
   const stopLocalServer = useChatStore((s) => s.stopLocalServer);
   const applyThreeTierPresetAndStart = useChatStore(
@@ -99,9 +102,7 @@ export function RightDrawer() {
   const [binPath, setBinPath] = useState("");
   const [modelPath, setModelPath] = useState("");
   const [port, setPort] = useState(1235);
-  const [portInput, setPortInput] = useState("1235");
   const [ctxSize, setCtxSize] = useState(32768);
-  const [ctxInput, setCtxInput] = useState("32768");
   const [gpuLayers, setGpuLayers] = useState(99);
   const [kvType, setKvType] = useState("q8_0");
   const [flashAttn, setFlashAttn] = useState(true);
@@ -126,9 +127,7 @@ export function RightDrawer() {
     setBinPath(config.server.binaryPath);
     setModelPath(config.server.modelPath);
     setPort(config.server.port);
-    setPortInput(String(config.server.port));
     setCtxSize(config.server.ctxSize);
-    setCtxInput(String(config.server.ctxSize));
     setGpuLayers(config.server.gpuLayers);
     setKvType(config.server.kvCacheType);
     setFlashAttn(config.server.flashAttn);
@@ -174,36 +173,6 @@ export function RightDrawer() {
     }
   };
 
-  const handlePickBinary = async () => {
-    try {
-      const selected = await openDialog({
-        multiple: false,
-        filters: [{ name: "Executable", extensions: ["exe"] }],
-      });
-      if (typeof selected === "string" && selected) {
-        setBinPath(selected);
-        void updateServerConfig({ ...buildServerCfg(), binaryPath: selected });
-      }
-    } catch (err) {
-      setServerErr(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handlePickGguf = async () => {
-    try {
-      const selected = await openDialog({
-        multiple: false,
-        filters: [{ name: "GGUF Model", extensions: ["gguf"] }],
-      });
-      if (typeof selected === "string" && selected) {
-        setModelPath(selected);
-        void updateServerConfig(buildServerCfg(selected));
-      }
-    } catch (err) {
-      setServerErr(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const handleIndexPath = async () => {
     const p = ragPathInput.trim();
     if (!p) return;
@@ -229,10 +198,6 @@ export function RightDrawer() {
       setRagErr(err instanceof Error ? err.message : String(err));
     }
   };
-
-  const runnableGgufModels = ggufModels.filter((m) =>
-    isRunnableMainGgufName(m.name),
-  );
 
   const buildServerCfg = (overrideModelPath?: string) => {
     const nextModelPath = (overrideModelPath ?? modelPath).trim();
@@ -579,14 +544,17 @@ export function RightDrawer() {
                 <div className="insp-row">
                   <span className="insp-label">{tr(lang, "プリセット", "Preset")}</span>
                   <SelectMenu
-                    value=""
+                    value={
+                      findMatchingParamPreset(params, config.paramPresets ?? [])
+                        ?.id ?? ""
+                    }
                     onChange={(val) => {
                       const found = (config.paramPresets ?? []).find(
                         (p) => p.id === val,
                       );
                       if (found) void updateParams(found.params);
                     }}
-                    placeholder={tr(lang, "適用する…", "Apply…")}
+                    placeholder={tr(lang, "カスタム", "Custom")}
                     size="sm"
                     className="w-40"
                     align="right"
@@ -809,7 +777,7 @@ export function RightDrawer() {
                             { value: "medium", label: tr(lang, "中", "Medium") },
                             { value: "high", label: tr(lang, "高", "High") },
                           ]}
-                          ariaLabel="Reasoning effort"
+                          ariaLabel={tr(lang, "推論の深さ", "Reasoning effort")}
                         />
                       </div>
                     </div>
@@ -945,43 +913,6 @@ export function RightDrawer() {
             </div>
 
             <div className="insp-list">
-              <div className="insp-row">
-                <span className="insp-label">Top K</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={config.rag.topK}
-                  onChange={(e) => {
-                    const n = Number.parseInt(e.target.value, 10);
-                    if (Number.isFinite(n) && n >= 1 && n <= 20) {
-                      void updateRagConfig({ ...config.rag, topK: n });
-                    }
-                  }}
-                  className="insp-value-input"
-                  aria-label="RAG Top K"
-                />
-              </div>
-
-              <div className="insp-row">
-                <span className="insp-label">{tr(lang, "最小スコア", "Min score")}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  step={0.05}
-                  value={config.rag.minScore}
-                  onChange={(e) => {
-                    const n = Number.parseFloat(e.target.value);
-                    if (Number.isFinite(n) && n >= 0) {
-                      void updateRagConfig({ ...config.rag, minScore: n });
-                    }
-                  }}
-                  className="insp-value-input"
-                  aria-label="RAG Min score"
-                />
-              </div>
-
               <div className="insp-stack">
                 <div className="flex items-center justify-between gap-2">
                   <span className="insp-label">
@@ -1035,58 +966,6 @@ export function RightDrawer() {
                   >
                     {ragErr}
                   </p>
-                )}
-              </div>
-
-              <div className="insp-stack">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="insp-label">
-                    {tr(lang, "検索テスト", "Test search")}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRagTestSearch()}
-                    className="insp-icon-btn"
-                    title={tr(lang, "検索", "Search")}
-                    aria-label={tr(lang, "検索", "Search")}
-                  >
-                    <Search className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={ragTestQuery}
-                  onChange={(e) => setRagTestQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleRagTestSearch();
-                  }}
-                  placeholder={tr(lang, "キーワード...", "Keyword...")}
-                  className="insp-field"
-                  style={{ fontFamily: "inherit" }}
-                />
-                {ragHits.length > 0 && (
-                  <div className="mt-2 divide-y text-[11px]" style={hairline}>
-                    {ragHits.map((h) => (
-                      <div
-                        key={`${h.docPath}#${h.chunkIndex}`}
-                        className="py-1.5"
-                        style={hairline}
-                      >
-                        <div className="flex justify-between gap-2 font-medium">
-                          <span className="truncate">{h.docName}</span>
-                          <span className="insp-meta shrink-0">
-                            {h.score.toFixed(2)}
-                          </span>
-                        </div>
-                        <p
-                          className="mt-0.5 line-clamp-2"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          {h.snippet}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
                 )}
               </div>
 
@@ -1245,6 +1124,100 @@ export function RightDrawer() {
                     })()
                   )}
                 </div>
+
+              <div className="insp-stack">
+                <Disclosure
+                  summary={tr(lang, "詳細", "Advanced")}
+                  hint={tr(lang, `Top K ${config.rag.topK} · 検索テスト`, `Top K ${config.rag.topK} · test search`)}
+                >
+                  <div className="insp-row">
+                    <span className="insp-label">Top K</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={config.rag.topK}
+                      onChange={(e) => {
+                        const n = Number.parseInt(e.target.value, 10);
+                        if (Number.isFinite(n) && n >= 1 && n <= 20) {
+                          void updateRagConfig({ ...config.rag, topK: n });
+                        }
+                      }}
+                      className="insp-value-input"
+                      aria-label="RAG Top K"
+                    />
+                  </div>
+                  <div className="insp-row">
+                    <span className="insp-label">{tr(lang, "最小スコア", "Min score")}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.05}
+                      value={config.rag.minScore}
+                      onChange={(e) => {
+                        const n = Number.parseFloat(e.target.value);
+                        if (Number.isFinite(n) && n >= 0) {
+                          void updateRagConfig({ ...config.rag, minScore: n });
+                        }
+                      }}
+                      className="insp-value-input"
+                      aria-label="RAG Min score"
+                    />
+                  </div>
+                  <div className="insp-stack">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="insp-label">
+                        {tr(lang, "検索テスト", "Test search")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRagTestSearch()}
+                        className="insp-icon-btn"
+                        title={tr(lang, "検索", "Search")}
+                        aria-label={tr(lang, "検索", "Search")}
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={ragTestQuery}
+                      onChange={(e) => setRagTestQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleRagTestSearch();
+                      }}
+                      placeholder={tr(lang, "キーワード...", "Keyword...")}
+                      className="insp-field"
+                      style={{ fontFamily: "inherit" }}
+                    />
+                    {ragHits.length > 0 && (
+                      <div className="mt-2 divide-y text-[11px]" style={hairline}>
+                        {ragHits.map((h) => (
+                          <div
+                            key={`${h.docPath}#${h.chunkIndex}`}
+                            className="py-1.5"
+                            style={hairline}
+                          >
+                            <div className="flex justify-between gap-2 font-medium">
+                              <span className="truncate">{h.docName}</span>
+                              <span className="insp-meta shrink-0">
+                                {h.score.toFixed(2)}
+                              </span>
+                            </div>
+                            <p
+                              className="mt-0.5 line-clamp-2"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              {h.snippet}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </Disclosure>
+              </div>
               </div>
             </div>
           </>
@@ -1450,190 +1423,41 @@ export function RightDrawer() {
             </div>
 
             <div className="insp-list">
-              <div className="insp-stack">
-                <div className="flex items-center justify-between">
-                  <span className="insp-label">
-                    {tr(lang, "サーバープログラム", "Server program")}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handlePickBinary()}
-                    className="insp-icon-btn"
-                    title={tr(lang, "ファイルを選択", "Browse")}
-                    aria-label={tr(lang, "バイナリを選択", "Browse binary")}
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={binPath}
-                  onChange={(e) => setBinPath(e.target.value)}
-                  onBlur={() => void updateServerConfig(buildServerCfg())}
-                  placeholder="llama-server.exe"
-                  className="insp-field"
-                  spellCheck={false}
-                />
+              {/* 値の変更は設定画面（設定 > ローカルサーバー）に一本化し、ここでは今の値だけを見せる */}
+              <div className="insp-row">
+                <span className="insp-label">{tr(lang, "モデル", "Model")}</span>
+                <span
+                  className="insp-meta min-w-0 truncate text-right"
+                  title={modelPath || undefined}
+                >
+                  {modelPath
+                    ? modelPath.split(/[\\/]/).pop()
+                    : tr(lang, "未設定", "Not set")}
+                </span>
               </div>
-
-              <div className="insp-stack">
-                <div className="flex items-center justify-between">
-                  <span className="insp-label">
-                    {tr(lang, "モデルファイル", "Model file")}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => void scanGgufModels()}
-                      className="insp-icon-btn"
-                      title={tr(lang, "GGUF をスキャン", "Scan for GGUF files")}
-                      aria-label={tr(lang, "GGUF をスキャン", "Scan for GGUF files")}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handlePickGguf()}
-                      className="insp-icon-btn"
-                      title={tr(lang, "ファイルを選択", "Browse")}
-                      aria-label={tr(lang, "GGUFを選択", "Browse GGUF")}
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  value={modelPath}
-                  onChange={(e) => setModelPath(e.target.value)}
-                  onBlur={() => void updateServerConfig(buildServerCfg())}
-                  placeholder="model.gguf"
-                  className="insp-field"
-                  spellCheck={false}
-                />
-                {runnableGgufModels.length > 0 && (
-                  <SelectMenu
-                    value={modelPath}
-                    onChange={(nextPath) => {
-                      setModelPath(nextPath);
-                      void updateServerConfig(buildServerCfg(nextPath));
-                    }}
-                    placeholder={tr(
-                      lang,
-                      `検出したモデルから選ぶ (${runnableGgufModels.length})`,
-                      `Choose a detected model (${runnableGgufModels.length})`,
-                    )}
-                    size="sm"
-                    className="mt-1.5 w-full"
-                    options={runnableGgufModels.map((m) => ({
-                      value: m.path,
-                      label: m.name,
-                      badge: `${(m.sizeMb / 1024).toFixed(1)} GB`,
-                    }))}
-                    ariaLabel={tr(lang, "見つかった GGUF モデル", "Detected GGUF models")}
-                  />
-                )}
-              </div>
-
               <div className="insp-row">
                 <span className="insp-label">{tr(lang, "ポート", "Port")}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={portInput}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setPortInput(raw);
-                    const parsed = Number.parseInt(raw, 10);
-                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
-                      setPort(parsed);
-                    }
-                  }}
-                  onBlur={() => {
-                    const parsed = Number.parseInt(portInput.trim(), 10);
-                    const valid =
-                      Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
-                        ? parsed
-                        : port || 1235;
-                    setPort(valid);
-                    setPortInput(String(valid));
-                    void updateServerConfig({ ...buildServerCfg(), port: valid });
-                  }}
-                  className="insp-value-input"
-                  aria-label={tr(lang, "ポート", "Port")}
-                />
+                <span className="insp-meta tabular-nums">{port}</span>
               </div>
-
-              <div className="insp-stack">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="insp-label">
-                    {tr(lang, "コンテキスト長", "Context length")}
-                  </span>
-                  <input
-                    type="number"
-                    min={256}
-                    step={1024}
-                    value={ctxInput}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setCtxInput(raw);
-                      const parsed = Number.parseInt(raw, 10);
-                      if (Number.isFinite(parsed) && parsed >= 256 && parsed <= 2097152) {
-                        setCtxSize(parsed);
-                      }
-                    }}
-                    onBlur={() => {
-                      const parsed = Number.parseInt(ctxInput.trim(), 10);
-                      const valid =
-                        Number.isFinite(parsed) && parsed >= 256
-                          ? Math.min(2097152, parsed)
-                          : ctxSize || 32768;
-                      setCtxSize(valid);
-                      setCtxInput(String(valid));
-                      void updateServerConfig({ ...buildServerCfg(), ctxSize: valid });
-                    }}
-                    className="insp-value-input"
-                    aria-label={tr(lang, "コンテキスト長", "Context length")}
-                  />
-                </div>
-                <div className="mt-1 flex justify-end gap-3 pr-1.5">
-                  {[
-                    { label: "32K", value: 32768 },
-                    { label: "128K", value: 131072 },
-                    { label: "256K", value: 262144 },
-                  ].map((preset) => (
-                    <button
-                      key={preset.value}
-                      type="button"
-                      aria-pressed={ctxSize === preset.value}
-                      onClick={() => {
-                        setCtxSize(preset.value);
-                        setCtxInput(String(preset.value));
-                        void updateServerConfig({
-                          ...buildServerCfg(),
-                          ctxSize: preset.value,
-                        });
-                      }}
-                      className="insp-text-btn"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <div className="insp-row">
-                <span className="insp-label">Flash attention</span>
-                <ToggleSwitch
-                  checked={flashAttn}
-                  onChange={(v) => {
-                    setFlashAttn(v);
-                    void updateServerConfig({ ...buildServerCfg(), flashAttn: v });
-                  }}
-                  ariaLabel="Flash Attention"
-                />
+                <span className="insp-label">
+                  {tr(lang, "コンテキスト長", "Context length")}
+                </span>
+                <span className="insp-meta tabular-nums">
+                  {ctxSize.toLocaleString()}
+                </span>
               </div>
+              {onOpenSettings && (
+                <div className="insp-row">
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings("server")}
+                    className="insp-text-btn"
+                  >
+                    {tr(lang, "設定で変更", "Change in Settings")}
+                  </button>
+                </div>
+              )}
 
               <div>
                 <button

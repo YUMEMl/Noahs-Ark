@@ -8,7 +8,6 @@ import type {
   ConnectionCheckResult,
   DiscoveredServer,
 } from "../../types/llm";
-import { LocalServerSection } from "./LocalServerSection";
 import {
   GroupSheet,
   HAIRLINE_STYLE as hairline,
@@ -430,7 +429,6 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
     })}
   </GroupSheet>
 
-      <LocalServerSection onSavedPulse={onSavedPulse} />
     </>
   );
 }

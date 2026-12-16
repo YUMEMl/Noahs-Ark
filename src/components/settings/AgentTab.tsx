@@ -1,4 +1,4 @@
-import { Check, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import { tauriApi } from "../../lib/tauri";
@@ -10,7 +10,9 @@ import {
 import { McpServersPanel } from "../McpServersPanel";
 import { ToggleSwitch } from "../ToggleSwitch";
 import {
+  Disclosure,
   GroupSheet,
+  RadioRow,
   HAIRLINE_STYLE as hairline,
   INPUT_CLS as inputCls,
   INPUT_STYLE as inputStyle,
@@ -180,180 +182,6 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
 
   return (
   <>
-    <GroupSheet
-      label={tr(
-        lang,
-        "自動振り分け（Auto-Router・126M 意図分類モデル）",
-        "Auto routing (Auto-Router, 126M intent model)",
-      )}
-    >
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <div>
-          <p className="text-xs font-medium">
-            {tr(lang, "Auto-Router を有効化", "Enable Auto-Router")}
-          </p>
-          <p
-            className="mt-0.5 text-[11px]"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            {tr(
-              lang,
-              "入力に応じて DRY・RAG・Agent をターン単位で自動切替します",
-              "Automatically tune DRY, RAG, and Agent mode per turn",
-            )}
-          </p>
-        </div>
-        <ToggleSwitch
-          checked={routerCfg.enabled}
-          onChange={(v) => void patchRouter({ enabled: v })}
-          ariaLabel={tr(lang, "Auto-Routerを有効化", "Enable Auto-Router")}
-        />
-      </div>
-
-      <div className="space-y-3 p-4" style={hairline}>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              {tr(lang, "ルーター URL", "Router URL")}
-            </label>
-            <input
-              type="text"
-              value={routerUrlDraft}
-              onChange={(e) => setRouterUrlDraft(e.target.value)}
-              onBlur={() => void commitRouterTextFields()}
-              placeholder="http://127.0.0.1:1236"
-              className={`${inputCls} font-mono`}
-              style={inputStyle}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              {tr(lang, "ルーターモデル", "Router Model")}
-            </label>
-            <input
-              type="text"
-              value={routerModelDraft}
-              onChange={(e) => setRouterModelDraft(e.target.value)}
-              onBlur={() => void commitRouterTextFields()}
-              placeholder="noahs-ark-router-126m"
-              className={`${inputCls} font-mono`}
-              style={inputStyle}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              {tr(lang, "タイムアウト (ms)", "Timeout (ms)")}
-            </label>
-            <input
-              type="number"
-              min={200}
-              max={10000}
-              step={100}
-              value={routerTimeoutDraft}
-              onChange={(e) => setRouterTimeoutDraft(e.target.value)}
-              onBlur={() => void commitRouterTextFields()}
-              className={`${inputCls} font-mono tabular-nums`}
-              style={inputStyle}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              {tr(lang, "code 判定時 DRY", "DRY Multiplier on code")}
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={5}
-              step={0.1}
-              value={routerDryDraft}
-              onChange={(e) => setRouterDryDraft(e.target.value)}
-              onBlur={() => void commitRouterTextFields()}
-              className={`${inputCls} font-mono tabular-nums`}
-              style={inputStyle}
-            />
-          </div>
-        </div>
-        {routerErr && (
-          <p className="text-xs text-rose-400">{routerErr}</p>
-        )}
-      </div>
-
-      <div
-        className="flex items-center justify-between gap-4 px-4 py-2.5"
-        style={hairline}
-      >
-        <span className="text-xs">
-          {tr(
-            lang,
-            "rag 判定時にローカル RAG を自動実行",
-            "Auto-enable Local RAG when routed to rag",
-          )}
-        </span>
-        <ToggleSwitch
-          checked={routerCfg.autoEnableRag}
-          onChange={(v) => void patchRouter({ autoEnableRag: v })}
-          ariaLabel={tr(lang, "rag判定時の自動RAG", "Auto-RAG on rag route")}
-        />
-      </div>
-      <div
-        className="flex items-center justify-between gap-4 px-4 py-2.5"
-        style={hairline}
-      >
-        <span className="text-xs">
-          {tr(
-            lang,
-            "agent 判定時に Agent を自動有効化",
-            "Auto-enable Agent Mode when routed to agent",
-          )}
-        </span>
-        <ToggleSwitch
-          checked={routerCfg.autoEnableAgent}
-          onChange={(v) => void patchRouter({ autoEnableAgent: v })}
-          ariaLabel={tr(lang, "agent判定時の自動Agent", "Auto-Agent on agent route")}
-        />
-      </div>
-
-      <div className="space-y-2 p-4" style={hairline}>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={routerSamplePrompt}
-            onChange={(e) => setRouterSamplePrompt(e.target.value)}
-            placeholder={tr(lang, "分類テスト入力", "Sample prompt to classify")}
-            className={`${inputCls} flex-1`}
-            style={inputStyle}
-          />
-          <button
-            type="button"
-            onClick={() => void handleTestRouter()}
-            disabled={routerTesting}
-            className={secondaryBtnCls}
-            style={{ borderColor: "var(--border-subtle)" }}
-          >
-            {routerTesting
-              ? tr(lang, "分類中...", "Routing...")
-              : tr(lang, "分類テスト", "Test Route")}
-          </button>
-        </div>
-        {routerTestResult && (
-          <p
-            className={`font-mono text-xs tabular-nums ${
-              routerTestResult.ok
-                ? "text-emerald-400"
-                : "text-rose-400"
-            }`}
-          >
-            {routerTestResult.ok
-              ? `route=${routerTestResult.route} · ${routerTestResult.latencyMs}ms`
-              : `${tr(lang, "フォールバック", "Fallback")}: ${routerTestResult.error ?? "error"} (${routerTestResult.latencyMs}ms)`}
-          </p>
-        )}
-      </div>
-    </GroupSheet>
-
     <GroupSheet label={tr(lang, "ツール連携", "Tools & Integrations")}>
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
@@ -438,14 +266,18 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
     <GroupSheet
       label={tr(lang, "コマンド実行権限", "Command Execution Policy")}
     >
+      <div
+        role="radiogroup"
+        aria-label={tr(lang, "コマンド実行権限", "Command permissions")}
+      >
       {PERMISSION_ROWS.map((row) => {
         const selected =
           (config.permissionLevel ?? "off") === row.level;
         return (
-          <button
+          <RadioRow
             key={row.level}
-            type="button"
-            onClick={() => {
+            selected={selected}
+            onSelect={() => {
               if (row.level === "allow_all" && !selected && !confirmAllowAll) {
                 setConfirmAllowAll(true);
                 return;
@@ -456,146 +288,124 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             onBlur={() => {
               if (row.level === "allow_all") setConfirmAllowAll(false);
             }}
-            className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors duration-100 hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
-            style={hairline}
-          >
-            <div>
-              <p className="text-xs font-medium">
-                {lang === "en" ? row.titleEn : row.title}
-              </p>
-              {row.level === "allow_all" && confirmAllowAll ? (
-                <p
-                  className="mt-0.5 text-[11px] font-medium"
-                  style={{ color: "var(--status-error)" }}
-                >
+            title={lang === "en" ? row.titleEn : row.title}
+            description={
+              row.level === "allow_all" && confirmAllowAll ? (
+                <span className="font-medium" style={{ color: "var(--status-error)" }}>
                   {tr(
                     lang,
                     "もう一度押すと、確認なしですべてのコマンドを実行します",
                     "Click again to run every command without asking",
                   )}
-                </p>
+                </span>
               ) : (
-                <p
-                  className="mt-0.5 text-[11px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
+                <span style={{ color: "var(--text-secondary)" }}>
                   {lang === "en" ? row.descEn : row.desc}
-                </p>
-              )}
-            </div>
-            <span
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
-              style={{
-                borderColor: selected
-                  ? "var(--accent)"
-                  : "var(--border-strong)",
-                backgroundColor: selected
-                  ? "var(--accent)"
-                  : "transparent",
-                color: "var(--accent-fg)",
-              }}
-            >
-              {selected && <Check className="h-2.5 w-2.5" />}
-            </span>
-          </button>
+                </span>
+              )
+            }
+          />
         );
       })}
+      </div>
     </GroupSheet>
 
-    <GroupSheet
-      label={tr(lang, "自動レビュー設定", "Auto-Review Configuration")}
-    >
-      <div className="space-y-2 p-4">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-medium">
-            {tr(lang, "カスタム指針", "Custom Guidelines")}
-          </label>
-          <span
-            className="font-mono text-[10.5px]"
-            style={{ color: "var(--text-muted)" }}
-          >
-            {autoReviewPromptDraft.length} / 2000
-          </span>
-        </div>
-        <textarea
-          rows={3}
-          value={autoReviewPromptDraft}
-          onChange={(e) => setAutoReviewPromptDraft(e.target.value)}
-          onBlur={() => void handleCommitAutoReviewPrompt()}
-          placeholder={tr(
-            lang,
-            "自動レビュー時に適用する追加指示を入力...",
-            "Additional review instructions for Auto-Review...",
-          )}
-          className={inputCls}
-          style={inputStyle}
-        />
-      </div>
-
-      <div className="space-y-2.5 p-4" style={hairline}>
-        <p className="text-xs font-medium">
-          {tr(
-            lang,
-            "追加の読み取り専用コマンド",
-            "Extra Read-Only Command Prefixes",
-          )}
-        </p>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={newPrefixInput}
-            onChange={(e) => setNewPrefixInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void handleAddPrefix();
-              }
-            }}
-            placeholder={tr(lang, "例: fd, wc, tree, jq", "e.g. fd, wc, tree, jq")}
-            className={`${inputCls} flex-1 font-mono`}
+    {(config.permissionLevel ?? "off") === "auto_review" && (
+      <GroupSheet
+        label={tr(lang, "自動レビュー設定", "Auto-Review Configuration")}
+      >
+        <div className="space-y-2 p-4">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-medium">
+              {tr(lang, "カスタム指針", "Custom Guidelines")}
+            </label>
+            <span
+              className="font-mono text-[10.5px]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {autoReviewPromptDraft.length} / 2000
+            </span>
+          </div>
+          <textarea
+            rows={3}
+            value={autoReviewPromptDraft}
+            onChange={(e) => setAutoReviewPromptDraft(e.target.value)}
+            onBlur={() => void handleCommitAutoReviewPrompt()}
+            placeholder={tr(
+              lang,
+              "自動レビュー時に適用する追加指示を入力...",
+              "Additional review instructions for Auto-Review...",
+            )}
+            className={inputCls}
             style={inputStyle}
           />
-          <button
-            type="button"
-            onClick={() => void handleAddPrefix()}
-            disabled={!newPrefixInput.trim()}
-            className={secondaryBtnCls}
-            style={{ borderColor: "var(--border-subtle)" }}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {tr(lang, "追加", "Add")}
-          </button>
         </div>
-        {extraPrefixes.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {extraPrefixes.map((prefix) => (
-              <span
-                key={prefix}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px]"
-                style={{
-                  borderColor: "var(--border-strong)",
-                  backgroundColor: "var(--bg-input)",
-                }}
-              >
-                {prefix}
-                <button
-                  type="button"
-                  onClick={() => void handleRemovePrefix(prefix)}
-                  className="opacity-60 hover:text-rose-400 hover:opacity-100"
-                  aria-label={tr(
-                    lang,
-                    `${prefix} を削除`,
-                    `Remove ${prefix}`,
-                  )}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
+
+        <div className="space-y-2.5 p-4" style={hairline}>
+          <p className="text-xs font-medium">
+            {tr(
+              lang,
+              "追加の読み取り専用コマンド",
+              "Extra Read-Only Command Prefixes",
+            )}
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newPrefixInput}
+              onChange={(e) => setNewPrefixInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleAddPrefix();
+                }
+              }}
+              placeholder={tr(lang, "例: fd, wc, tree, jq", "e.g. fd, wc, tree, jq")}
+              className={`${inputCls} flex-1 font-mono`}
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              onClick={() => void handleAddPrefix()}
+              disabled={!newPrefixInput.trim()}
+              className={secondaryBtnCls}
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {tr(lang, "追加", "Add")}
+            </button>
           </div>
-        )}
-      </div>
-    </GroupSheet>
+          {extraPrefixes.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {extraPrefixes.map((prefix) => (
+                <span
+                  key={prefix}
+                  className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px]"
+                  style={{
+                    borderColor: "var(--border-strong)",
+                    backgroundColor: "var(--bg-input)",
+                  }}
+                >
+                  {prefix}
+                  <button
+                    type="button"
+                    onClick={() => void handleRemovePrefix(prefix)}
+                    className="opacity-60 hover:text-rose-400 hover:opacity-100"
+                    aria-label={tr(
+                      lang,
+                      `${prefix} を削除`,
+                      `Remove ${prefix}`,
+                    )}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </GroupSheet>
+    )}
 
     <McpServersPanel
       lang={lang}
@@ -615,6 +425,187 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
       }}
       onToast={showToast}
     />
+
+    <GroupSheet
+      label={tr(
+        lang,
+        "自動振り分け（Auto-Router・126M 意図分類モデル）",
+        "Auto routing (Auto-Router, 126M intent model)",
+      )}
+    >
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <div>
+          <p className="text-xs font-medium">
+            {tr(lang, "Auto-Router を有効化", "Enable Auto-Router")}
+          </p>
+          <p
+            className="mt-0.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {tr(
+              lang,
+              "入力に応じて DRY・RAG・Agent をターン単位で自動切替します",
+              "Automatically tune DRY, RAG, and Agent mode per turn",
+            )}
+          </p>
+        </div>
+        <ToggleSwitch
+          checked={routerCfg.enabled}
+          onChange={(v) => void patchRouter({ enabled: v })}
+          ariaLabel={tr(lang, "Auto-Routerを有効化", "Enable Auto-Router")}
+        />
+      </div>
+
+      <div className="px-4 py-3" style={hairline}>
+        <Disclosure
+          summary={tr(lang, "詳細設定", "Advanced")}
+          hint={tr(lang, "接続先・タイムアウト・振り分け後の調整", "Endpoint, timeout, tuning after routing")}
+        >
+          <div className="space-y-3 p-4" style={hairline}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  {tr(lang, "ルーター URL", "Router URL")}
+                </label>
+                <input
+                  type="text"
+                  value={routerUrlDraft}
+                  onChange={(e) => setRouterUrlDraft(e.target.value)}
+                  onBlur={() => void commitRouterTextFields()}
+                  placeholder="http://127.0.0.1:1236"
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  {tr(lang, "ルーターモデル", "Router Model")}
+                </label>
+                <input
+                  type="text"
+                  value={routerModelDraft}
+                  onChange={(e) => setRouterModelDraft(e.target.value)}
+                  onBlur={() => void commitRouterTextFields()}
+                  placeholder="noahs-ark-router-126m"
+                  className={`${inputCls} font-mono`}
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  {tr(lang, "タイムアウト (ms)", "Timeout (ms)")}
+                </label>
+                <input
+                  type="number"
+                  min={200}
+                  max={10000}
+                  step={100}
+                  value={routerTimeoutDraft}
+                  onChange={(e) => setRouterTimeoutDraft(e.target.value)}
+                  onBlur={() => void commitRouterTextFields()}
+                  className={`${inputCls} font-mono tabular-nums`}
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  {tr(lang, "code 判定時 DRY", "DRY Multiplier on code")}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  step={0.1}
+                  value={routerDryDraft}
+                  onChange={(e) => setRouterDryDraft(e.target.value)}
+                  onBlur={() => void commitRouterTextFields()}
+                  className={`${inputCls} font-mono tabular-nums`}
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+            {routerErr && (
+              <p className="text-xs text-rose-400">{routerErr}</p>
+            )}
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-4 px-4 py-2.5"
+            style={hairline}
+          >
+            <span className="text-xs">
+              {tr(
+                lang,
+                "rag 判定時にローカル RAG を自動実行",
+                "Auto-enable Local RAG when routed to rag",
+              )}
+            </span>
+            <ToggleSwitch
+              checked={routerCfg.autoEnableRag}
+              onChange={(v) => void patchRouter({ autoEnableRag: v })}
+              ariaLabel={tr(lang, "rag判定時の自動RAG", "Auto-RAG on rag route")}
+            />
+          </div>
+          <div
+            className="flex items-center justify-between gap-4 px-4 py-2.5"
+            style={hairline}
+          >
+            <span className="text-xs">
+              {tr(
+                lang,
+                "agent 判定時に Agent を自動有効化",
+                "Auto-enable Agent Mode when routed to agent",
+              )}
+            </span>
+            <ToggleSwitch
+              checked={routerCfg.autoEnableAgent}
+              onChange={(v) => void patchRouter({ autoEnableAgent: v })}
+              ariaLabel={tr(lang, "agent判定時の自動Agent", "Auto-Agent on agent route")}
+            />
+          </div>
+
+          <div className="space-y-2 p-4" style={hairline}>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={routerSamplePrompt}
+                onChange={(e) => setRouterSamplePrompt(e.target.value)}
+                placeholder={tr(lang, "分類テスト入力", "Sample prompt to classify")}
+                className={`${inputCls} flex-1`}
+                style={inputStyle}
+              />
+              <button
+                type="button"
+                onClick={() => void handleTestRouter()}
+                disabled={routerTesting}
+                className={secondaryBtnCls}
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                {routerTesting
+                  ? tr(lang, "分類中...", "Routing...")
+                  : tr(lang, "分類テスト", "Test Route")}
+              </button>
+            </div>
+            {routerTestResult && (
+              <p
+                className={`font-mono text-xs tabular-nums ${
+                  routerTestResult.ok
+                    ? "text-emerald-400"
+                    : "text-rose-400"
+                }`}
+              >
+                {routerTestResult.ok
+                  ? `route=${routerTestResult.route} · ${routerTestResult.latencyMs}ms`
+                  : `${tr(lang, "フォールバック", "Fallback")}: ${routerTestResult.error ?? "error"} (${routerTestResult.latencyMs}ms)`}
+              </p>
+            )}
+          </div>
+        </Disclosure>
+      </div>
+    </GroupSheet>
   </>
   );
 }

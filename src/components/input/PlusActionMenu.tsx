@@ -5,7 +5,6 @@ import {
   Check,
   FileText,
   Globe,
-  Image as ImageIcon,
   Plus,
   Route,
 } from "lucide-react";
@@ -23,7 +22,6 @@ interface PlusActionMenuProps {
   setPermMenuOpen: (v: boolean) => void;
   plusMenuRef: RefObject<HTMLDivElement | null>;
   fileInputRef: RefObject<HTMLInputElement | null>;
-  mediaInputRef: RefObject<HTMLInputElement | null>;
   onCaptureScreen?: () => void;
 }
 
@@ -36,7 +34,6 @@ export function PlusActionMenu({
   setPermMenuOpen,
   plusMenuRef,
   fileInputRef,
-  mediaInputRef,
   onCaptureScreen,
 }: PlusActionMenuProps) {
   const config = useChatStore((s) => s.config);
@@ -84,23 +81,7 @@ export function PlusActionMenu({
             style={{ color: "var(--text-muted)" }}
           />
           <span>
-            {tr(lang, "ファイルを添付", "Attach files")}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPlusMenuOpen(false);
-            mediaInputRef.current?.click();
-          }}
-          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
-        >
-          <ImageIcon
-            className="h-3.5 w-3.5 shrink-0"
-            style={{ color: "var(--text-muted)" }}
-          />
-          <span>
-            {tr(lang, "画像・動画を添付", "Attach images / video")}
+            {tr(lang, "ファイル・画像を添付", "Attach files or images")}
           </span>
         </button>
         {onCaptureScreen && (

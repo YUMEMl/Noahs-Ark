@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Check, ChevronRight } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 import type {
   AccentMode,
   ModelParams,
@@ -253,5 +254,103 @@ export function GroupSheet({
         {children}
       </div>
     </section>
+  );
+}
+
+/**
+ * 「詳細設定 ▸」のような開閉式のまとまり。閉じているあいだは中身を描画しない
+ * （値は親の state にあるので、閉じても失われない）。
+ */
+export function Disclosure({
+  summary,
+  hint,
+  defaultOpen = false,
+  children,
+}: {
+  summary: string;
+  hint?: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const panelId = useId();
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium transition-colors hover:text-[var(--text-primary)]"
+        style={{ color: "var(--text-secondary)" }}
+      >
+        <ChevronRight
+          className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
+        />
+        <span>{summary}</span>
+        {hint && !open && (
+          <span
+            className="truncate font-normal"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {hint}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div id={panelId} className="mt-3 space-y-3">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 1 つだけ選べる行（コマンド実行権限・VRAM の使い方など）。親を role="radiogroup" で包んで使う。
+ */
+export function RadioRow({
+  selected,
+  onSelect,
+  onBlur,
+  title,
+  meta,
+  description,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  onBlur?: () => void;
+  title: ReactNode;
+  meta?: ReactNode;
+  description?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      onBlur={onBlur}
+      className="radio-row flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors duration-100"
+      style={HAIRLINE_STYLE}
+    >
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium">{title}</span>
+          {meta && (
+            <span
+              className="font-mono text-[10.5px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {meta}
+            </span>
+          )}
+        </div>
+        {description && <div className="mt-0.5 text-[11px]">{description}</div>}
+      </div>
+      <span className="radio-dot" aria-hidden="true">
+        {selected && <Check className="h-2.5 w-2.5" />}
+      </span>
+    </button>
   );
 }

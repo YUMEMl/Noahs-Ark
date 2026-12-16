@@ -549,7 +549,7 @@ export function ModelProfileUsagePicker({
 
               <div className="mb-3">
                 <div className="mb-1.5 text-[12.5px] font-semibold">
-                  {tr(lang, "コンテキスト", "Context Window")}
+                  {tr(lang, "コンテキスト使用量", "Context used")}
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <div>

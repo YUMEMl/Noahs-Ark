@@ -4,49 +4,19 @@ import {
   applyDownloadedModelToServerConfig,
   areCompanionGgufPathsCompatible,
   buildExternalToolLaunchSnippets,
-  createSettingsHistory,
   deriveModelAliasFromPath,
   extractModelFamilyTag,
   formatCompactCtx,
   formatSamplingValue,
-  goBackSettingsHistory,
-  goForwardSettingsHistory,
   isRunnableMainGgufName,
   maskServerLogLine,
   notifyTurnCompletedIfBackground,
   parseClampedFloat,
-  pushSettingsHistory,
   withSyncedModelPath,
 } from "../src/lib/settingsUtils";
 import { useChatStore } from "../src/store/chatStore";
 
 describe("v2.7.0 settings utilities & native features", () => {
-  test("settings history supports push, back, forward, and branch truncation", () => {
-    let h = createSettingsHistory("general");
-    h = pushSettingsHistory(h, "appearance");
-    h = pushSettingsHistory(h, "agent");
-    // 同じタブへの連続遷移は重複追加しない
-    h = pushSettingsHistory(h, "agent");
-    expect(h.stack).toEqual(["general", "appearance", "agent"]);
-    expect(h.index).toBe(2);
-
-    h = goBackSettingsHistory(h);
-    expect(h.stack[h.index]).toBe("appearance");
-
-    // 戻った先から別タブへ遷移すると前方履歴を切り捨てる
-    h = pushSettingsHistory(h, "runtime");
-    expect(h.stack).toEqual(["general", "appearance", "runtime"]);
-    expect(h.index).toBe(2);
-
-    // 境界外移動は安全にクランプ
-    expect(goForwardSettingsHistory(h).index).toBe(2);
-    h = goBackSettingsHistory(goBackSettingsHistory(goBackSettingsHistory(h)));
-    expect(h.index).toBe(0);
-    expect(h.stack[h.index]).toBe("general");
-    h = goForwardSettingsHistory(h);
-    expect(h.stack[h.index]).toBe("appearance");
-  });
-
   test("maskServerLogLine masks Bearer tokens, API keys, and prompt JSON payloads", () => {
     const authLine = "POST /v1/chat/completions Authorization: Bearer sk-secret-123456";
     const maskedAuth = maskServerLogLine(authLine);

@@ -105,7 +105,6 @@ export function InputBar({ centered = false }: InputBarProps) {
   const [slashFeedback, setSlashFeedback] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const permMenuRef = useRef<HTMLDivElement | null>(null);
@@ -723,6 +722,15 @@ export function InputBar({ centered = false }: InputBarProps) {
   );
 
   // 生成が終わったら入力欄に戻る（ほかの入力欄やボタンにフォーカスがあるときは奪わない）
+  // 空のチャットで最初に送信すると、中央の入力欄が下の入力欄（別のマウント）に替わり、
+  // フォーカスが body に落ちる。どこにもフォーカスが無いときだけ、新しい入力欄で受け直す。
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) {
+      textareaRef.current?.focus();
+    }
+  }, []);
+
   const wasStreamingRef = useRef(isStreaming);
   useEffect(() => {
     const finished = wasStreamingRef.current && !isStreaming;
@@ -1107,17 +1115,6 @@ export function InputBar({ centered = false }: InputBarProps) {
             e.target.value = "";
           }}
         />
-        <input
-          ref={mediaInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,video/*"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files?.length) void addFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
 
         <div
           className={`ui-composer-shell relative ${
@@ -1168,14 +1165,7 @@ export function InputBar({ centered = false }: InputBarProps) {
             </div>
           )}
           {isMentionMode && (
-            <div
-              className="animate-popover-in absolute bottom-full left-0 right-0 z-40 mb-1.5 overflow-hidden rounded-lg border p-1"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-strong)",
-                color: "var(--text-primary)",
-              }}
-            >
+            <div className="ui-popover animate-popover-in absolute bottom-full left-0 right-0 z-40 mb-2 overflow-hidden p-1.5">
               <div
                 className="px-2.5 py-1 text-[10px] font-medium"
                 style={{ color: "var(--text-muted)" }}
@@ -1380,7 +1370,6 @@ export function InputBar({ centered = false }: InputBarProps) {
                 setPermMenuOpen={setPermMenuOpen}
                 plusMenuRef={plusMenuRef}
                 fileInputRef={fileInputRef}
-                mediaInputRef={mediaInputRef}
                 onCaptureScreen={() => void handleCaptureScreen()}
               />
 
@@ -1399,16 +1388,20 @@ export function InputBar({ centered = false }: InputBarProps) {
                 modelMenuRef={modelMenuRef}
               />
 
-              <PermissionPicker
-                lang={lang}
-                permissionLevel={permissionLevel}
-                permBtnCls={permBtnCls}
-                permMenuOpen={permMenuOpen}
-                setPermMenuOpen={setPermMenuOpen}
-                setPlusMenuOpen={setPlusMenuOpen}
-                permMenuRef={permMenuRef}
-                updatePermissionLevel={updatePermissionLevel}
-              />
+              {/* コマンドを実行できる場面（エージェント、または作業フォルダ＋自動振り分け）でだけ出す */}
+              {(config?.agentMode ||
+                (routerCfg.enabled && Boolean(config?.workspaceDir))) && (
+                <PermissionPicker
+                  lang={lang}
+                  permissionLevel={permissionLevel}
+                  permBtnCls={permBtnCls}
+                  permMenuOpen={permMenuOpen}
+                  setPermMenuOpen={setPermMenuOpen}
+                  setPlusMenuOpen={setPlusMenuOpen}
+                  permMenuRef={permMenuRef}
+                  updatePermissionLevel={updatePermissionLevel}
+                />
+              )}
 
               {/* 有効化中モードのみの極小インジケーター */}
               {config && (
@@ -1432,6 +1425,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     >
                       <Route className="h-3 w-3" />
                       {tr(lang, "自動", "Auto")}
+                      <X className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
                     </button>
                   )}
                   {config.agentMode && (
@@ -1451,6 +1445,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     >
                       <Bot className="h-3 w-3" />
                       {tr(lang, "エージェント", "Agent")}
+                      <X className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
                     </button>
                   )}
                   {ragEnabled && (
@@ -1472,6 +1467,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     >
                       <BookOpen className="h-3 w-3" />
                       RAG
+                      <X className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
                     </button>
                   )}
                   {config.offlineMode && (
@@ -1507,6 +1503,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                     >
                       <Globe className="h-3 w-3" />
                       Web
+                      <X className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
                     </button>
                   )}
                   {hasGrammar && (
@@ -1603,8 +1600,8 @@ export function InputBar({ centered = false }: InputBarProps) {
           </div>
         </div>
 
-        {/* ステータスバーがオフのときだけ、会話中に限って入力欄の下にコンテキスト量を出す */}
-        {!centered && config?.ui.showStatusBar !== true && (
+        {/* ステータスバーがオフで、コンテキストが 65% を超えたときだけ、入力欄の下に使用量と「圧縮」を出す */}
+        {!centered && config?.ui.showStatusBar !== true && ctxPct >= 65 && (
           <div
             className="mt-2 flex items-center justify-center gap-3 px-2 font-mono text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}
@@ -1647,7 +1644,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                   : ""
               }`}
             >
-              {tr(lang, "コンテキスト長", "Context")} :{" "}
+              {tr(lang, "コンテキスト使用量", "Context used")}:{" "}
               {estTokens.toLocaleString()} / {formatCompactCtx(ctxLimit)}
             </span>
           </div>

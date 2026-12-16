@@ -3,8 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Command,
   Copy,
   Download,
@@ -66,13 +64,6 @@ import {
   triggerTextDownload,
 } from "./lib/exportMarkdown";
 import { resolveLanguage, tr } from "./lib/i18n";
-import {
-  createSettingsHistory,
-  goBackSettingsHistory,
-  goForwardSettingsHistory,
-  pushSettingsHistory,
-  type SettingsHistoryState,
-} from "./lib/settingsUtils";
 import { matchesCtrlShortcut } from "./lib/shortcuts";
 import { tauriApi } from "./lib/tauri";
 import { useChatStore } from "./store/chatStore";
@@ -198,9 +189,8 @@ function ResizeHandle({
 
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsHistory, setSettingsHistory] = useState<
-    SettingsHistoryState<SettingsTab>
-  >(() => createSettingsHistory("general"));
+  const [activeSettingsTab, setActiveSettingsTab] =
+    useState<SettingsTab>("general");
   const [savedIndicator, setSavedIndicator] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -229,16 +219,9 @@ export default function App() {
     if (headerMoreRef.current) headerMoreRef.current.open = false;
   };
 
-  const activeSettingsTab =
-    settingsHistory.stack[settingsHistory.index] ?? "general";
-
   const openSettingsAt = useCallback((tab: SettingsTab = "general") => {
-    setSettingsHistory(createSettingsHistory(tab));
+    setActiveSettingsTab(tab);
     setSettingsOpen(true);
-  }, []);
-
-  const navigateSettings = useCallback((next: SettingsTab) => {
-    setSettingsHistory((prev) => pushSettingsHistory(prev, next));
   }, []);
 
   const triggerSavedPulse = useCallback(() => {
@@ -525,7 +508,7 @@ export default function App() {
         if (matchesCtrlShortcut(e, shortcuts.openSettings)) {
           e.preventDefault();
           setSettingsOpen((prev) => {
-            if (!prev) setSettingsHistory(createSettingsHistory("general"));
+            if (!prev) setActiveSettingsTab("general");
             return !prev;
           });
           return;
@@ -635,9 +618,6 @@ export default function App() {
   const currentSettingsNav =
     SETTINGS_NAV_ENTRIES.find((n) => n.id === activeSettingsTab) ??
     SETTINGS_NAV_ENTRIES[0];
-  const canGoBack = settingsHistory.index > 0;
-  const canGoForward =
-    settingsHistory.index < settingsHistory.stack.length - 1;
 
   return (
     <div
@@ -719,10 +699,10 @@ export default function App() {
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-primary)",
                 }}
-                title={tr(lang, "アプリに戻る (Esc)", "Back to App (Esc)")}
+                title={tr(lang, "設定を閉じる (Esc)", "Close settings (Esc)")}
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                {tr(lang, "アプリに戻る", "Back to App")}
+                {tr(lang, "設定", "Settings")}
               </button>
             </div>
 
@@ -730,34 +710,9 @@ export default function App() {
               data-tauri-drag-region
               className="flex min-w-0 flex-1 items-center gap-1.5 px-4"
             >
-              <button
-                type="button"
-                onClick={() =>
-                  setSettingsHistory((prev) => goBackSettingsHistory(prev))
-                }
-                disabled={!canGoBack}
-                className="rounded-md p-1 transition-colors duration-100 hover:bg-black/[0.05] disabled:opacity-25 dark:hover:bg-white/[0.06]"
-                style={{ color: "var(--text-secondary)" }}
-                aria-label={tr(lang, "前のページに戻る", "Go back")}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSettingsHistory((prev) => goForwardSettingsHistory(prev))
-                }
-                disabled={!canGoForward}
-                className="rounded-md p-1 transition-colors duration-100 hover:bg-black/[0.05] disabled:opacity-25 dark:hover:bg-white/[0.06]"
-                style={{ color: "var(--text-secondary)" }}
-                aria-label={tr(lang, "次のページに進む", "Go forward")}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-
               <span
                 data-tauri-drag-region
-                className="ml-1 truncate text-[13px] font-semibold tracking-tight"
+                className="truncate text-[13px] font-semibold tracking-tight"
               >
                 {lang === "en"
                   ? currentSettingsNav.labelEn
@@ -902,6 +857,8 @@ export default function App() {
                 </span>
               )}
 
+              {/* 接続が正常なときは何も出さない（応答時間はステータスバーとインスペクターにある） */}
+              {(connectionStatus !== "connected" || serverIsSleeping) && (
               <button
                 type="button"
                 onClick={() => void refreshModels()}
@@ -932,6 +889,7 @@ export default function App() {
                     ? tr(lang, "未接続", "Not connected")
                     : tr(lang, "待機", "Idle")}
               </button>
+              )}
             </div>
 
               <div className="flex h-full shrink-0 items-center">
@@ -1074,14 +1032,14 @@ export default function App() {
           <Suspense fallback={<SettingsFallback />}>
             <SettingsModal
               tab={activeSettingsTab}
-              onNavigate={navigateSettings}
+              onNavigate={setActiveSettingsTab}
               onSavedPulse={triggerSavedPulse}
             />
           </Suspense>
         </div>
       ) : (
         <>
-          <div className="workspace-layout animate-view-in flex min-h-0 flex-1 overflow-hidden select-text">
+          <div className="workspace-layout flex min-h-0 flex-1 overflow-hidden select-text">
             <div
               ref={sidebarShellRef}
               className={`app-sidebar-shell${sidebarCollapsed ? " is-collapsed" : ""}`}
@@ -1183,7 +1141,7 @@ export default function App() {
             >
               {inspectorMounted && (
                 <Suspense fallback={<DrawerFallback />}>
-                  <RightDrawer />
+                  <RightDrawer onOpenSettings={openSettingsAt} />
                 </Suspense>
               )}
               {rightDrawerOpen && (
@@ -1235,6 +1193,7 @@ export default function App() {
                 t === "params" ||
                 t === "agent" ||
                 t === "runtime" ||
+                t === "server" ||
                 t === "sessions" ||
                 t === "memory" ||
                 t === "keybindings"

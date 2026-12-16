@@ -28,6 +28,7 @@ import { ToggleSwitch } from "../src/components/ToggleSwitch";
 import { SelectMenu } from "../src/components/ui/SelectMenu";
 import { APP_VERSION } from "../src/lib/i18n";
 import { SETTINGS_NAV_ENTRIES } from "../src/lib/settingsNav";
+import { LocalServerSection } from "../src/components/settings/LocalServerSection";
 import {
   getWelcomePromptPool,
   pickWelcomeMessage,
@@ -350,7 +351,7 @@ describe("UI component render smoke & design-system invariants", () => {
     }
   });
 
-  test("SettingsModal renders all 8 tabs in JA & EN with 240px rail, 256K presets, and zero native <select>", () => {
+  test("SettingsModal renders every tab in JA & EN with 240px rail, 256K presets, and zero native <select>", () => {
     for (const lang of ["ja", "en"] as const) {
       seedStore(lang, false);
       for (const entry of SETTINGS_NAV_ENTRIES) {
@@ -371,11 +372,18 @@ describe("UI component render smoke & design-system invariants", () => {
         if (entry.id === "params") {
           expect(html).toContain("sampling-slider-input");
         }
-        if (entry.id === "connection") {
-          expect(html).toContain("256K");
-          expect(html).toContain("128K");
-          expect(html).toContain("--spec-type");
-          expect(html).toContain("--cache-reuse");
+        if (entry.id === "server") {
+          // CLI フラグ相当の項目は「詳細設定」に畳まれている
+          expect(html).toContain(lang === "ja" ? "詳細設定" : "Advanced");
+          expect(html).not.toContain("--spec-type");
+          const advanced = renderStatic(
+            <LocalServerSection onSavedPulse={() => {}} defaultAdvancedOpen />,
+          );
+          expect(advanced).toContain("256K");
+          expect(advanced).toContain("128K");
+          expect(advanced).toContain("--spec-type");
+          expect(advanced).toContain("--cache-reuse");
+          expect(advanced).toContain("Flash attention");
         }
         if (entry.id === "runtime") {
           expect(html).toContain("llama-server.exe");
@@ -403,7 +411,8 @@ describe("UI component render smoke & design-system invariants", () => {
       const html = renderStatic(<RightDrawer />);
       expect(html).not.toMatch(/<select\b/i);
       if (tab === "server") {
-        expect(html).toContain("256K");
+        // 値は表示のみ。変更は設定画面に一本化している
+        expect(html).toContain("Context length");
         expect(html).not.toContain("TOP_SECRET_USER_PROMPT");
       }
       if (tab === "changes") {
@@ -438,11 +447,7 @@ describe("UI component render smoke & design-system invariants", () => {
         },
       });
       const html = renderStatic(
-        <SettingsModal
-          tab="connection"
-          onNavigate={() => {}}
-          onSavedPulse={() => {}}
-        />,
+        <LocalServerSection onSavedPulse={() => {}} defaultAdvancedOpen />,
       );
       expect(html).toContain("Qwen3.5-9B-DFlash.gguf");
       expect(html).toContain("--spec-draft-n-max");
@@ -529,9 +534,7 @@ describe("UI component render smoke & design-system invariants", () => {
         />,
       );
       expect(runtimeHtml).toContain(
-        lang === "ja"
-          ? "Hugging Face GGUF モデル検索・直接導入"
-          : "Search &amp; Install Hugging Face GGUF Models",
+        lang === "ja" ? "Hugging Face で探す" : "Search Hugging Face",
       );
 
       useChatStore.setState({ rightDrawerTab: "rag" });
@@ -551,7 +554,6 @@ describe("UI component render smoke & design-system invariants", () => {
           setPermMenuOpen={() => {}}
           plusMenuRef={React.createRef<HTMLDivElement>()}
           fileInputRef={React.createRef<HTMLInputElement>()}
-          mediaInputRef={React.createRef<HTMLInputElement>()}
           onCaptureScreen={() => {}}
         />,
       );
@@ -654,17 +656,8 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(renderStatic(<SettingsFallback />)).toContain('aria-busy="true"');
     expect(renderStatic(<DrawerFallback />)).toContain('aria-busy="true"');
 
-    // 5) RightDrawer Server tab counts only runnable main GGUFs (1, excluding mmproj & DFlash)
-    useChatStore.setState({
-      rightDrawerTab: "server",
-      ggufModels: [
-        { name: "Noahs-Ark-9B-Q4_K_M.gguf", path: "C:/m/Noahs-Ark-9B-Q4_K_M.gguf", sizeMb: 5600 },
-        { name: "Noahs-Ark-9B-mmproj-F16.gguf", path: "C:/m/Noahs-Ark-9B-mmproj-F16.gguf", sizeMb: 900 },
-        { name: "Qwen3.5-9B-DFlash-Q4_K_M.gguf", path: "C:/m/Qwen3.5-9B-DFlash-Q4_K_M.gguf", sizeMb: 600 },
-      ],
-    });
-    const serverDrawerEn = renderStatic(<RightDrawer />);
-    expect(serverDrawerEn).toContain("Choose a detected model (1)");
+    // 5) モデルの切り替えは入力欄のモデルメニューに一本化した（mmproj と DFlash を除いた件数は
+    //    「このPCのモデル (1)」として別のテストで確認している）
   });
 
   test("compact tool-call rows, standalone file diffs, revert states, and spoof escaping render cleanly", () => {

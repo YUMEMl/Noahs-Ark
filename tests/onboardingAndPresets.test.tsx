@@ -260,17 +260,17 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
   test("ChatView renders First-Run Quick Setup actions in JA & EN when offline and hides them when connected", () => {
     seedOfflineEmpty("ja");
     const jaOffline = renderStatic(<ChatView onOpenSettings={() => {}} />);
-    expect(jaOffline).toContain("ランタイム＆モデル導入");
+    expect(jaOffline).toContain("モデルを入れる");
     expect(jaOffline).toContain("クラウド API 接続");
 
     seedOfflineEmpty("en");
     const enOffline = renderStatic(<ChatView onOpenSettings={() => {}} />);
-    expect(enOffline).toContain("Install Runtime &amp; Model");
+    expect(enOffline).toContain("Install a model");
     expect(enOffline).toContain("Connect Cloud API");
 
     useChatStore.setState({ connectionStatus: "connected" });
     const enConnected = renderStatic(<ChatView onOpenSettings={() => {}} />);
-    expect(enConnected).not.toContain("Install Runtime &amp; Model");
+    expect(enConnected).not.toContain("Install a model");
   });
 
   test("ConnectionTab renders all 1-click Local & Cloud Provider preset buttons without native <select>", () => {

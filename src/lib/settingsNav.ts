@@ -1,10 +1,11 @@
 import {
   Archive,
   Bot,
+  Boxes,
   Brain,
-  Gauge,
   Keyboard,
   Plug,
+  Server,
   Settings,
   Sliders,
 } from "lucide-react";
@@ -12,22 +13,24 @@ import {
 export type SettingsTab =
   | "general"
   | "keybindings"
-  | "agent"
-  | "params"
-  | "memory"
   | "sessions"
-  | "connection"
-  | "runtime";
+  | "params"
+  | "agent"
+  | "memory"
+  | "runtime"
+  | "server"
+  | "connection";
 
 export interface SettingsNavEntry {
   id: SettingsTab;
-  group: "アプリ" | "アシスタント" | "システム" | "ローカルモデル";
-  groupEn: "App" | "Assistant" | "System" | "Local Models";
+  group: "アプリ" | "アシスタント" | "モデル";
+  groupEn: "App" | "Assistant" | "Models";
   label: string;
   labelEn: string;
   icon: typeof Settings;
 }
 
+// 上から「よく使う順」。モデルの入手（runtime）を先に、サーバーの細かい設定と接続先を後に置く
 export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
   {
     id: "general",
@@ -46,20 +49,28 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
     icon: Keyboard,
   },
   {
+    id: "sessions",
+    group: "アプリ",
+    groupEn: "App",
+    label: "チャットとデータ",
+    labelEn: "Chats & data",
+    icon: Archive,
+  },
+  {
+    id: "params",
+    group: "アシスタント",
+    groupEn: "Assistant",
+    label: "応答の設定",
+    labelEn: "Responses",
+    icon: Sliders,
+  },
+  {
     id: "agent",
     group: "アシスタント",
     groupEn: "Assistant",
     label: "エージェント",
     labelEn: "Agent",
     icon: Bot,
-  },
-  {
-    id: "params",
-    group: "アシスタント",
-    groupEn: "Assistant",
-    label: "モデル・推論",
-    labelEn: "Model & Sampling",
-    icon: Sliders,
   },
   {
     id: "memory",
@@ -70,28 +81,28 @@ export const SETTINGS_NAV_ENTRIES: SettingsNavEntry[] = [
     icon: Brain,
   },
   {
-    id: "sessions",
-    group: "システム",
-    groupEn: "System",
-    label: "セッション",
-    labelEn: "Sessions",
-    icon: Archive,
+    id: "runtime",
+    group: "モデル",
+    groupEn: "Models",
+    label: "モデル",
+    labelEn: "Models",
+    icon: Boxes,
+  },
+  {
+    id: "server",
+    group: "モデル",
+    groupEn: "Models",
+    label: "ローカルサーバー",
+    labelEn: "Local server",
+    icon: Server,
   },
   {
     id: "connection",
-    group: "ローカルモデル",
-    groupEn: "Local Models",
+    group: "モデル",
+    groupEn: "Models",
     label: "接続・API",
     labelEn: "Connection & API",
     icon: Plug,
-  },
-  {
-    id: "runtime",
-    group: "ローカルモデル",
-    groupEn: "Local Models",
-    label: "ランタイム",
-    labelEn: "Runtime",
-    icon: Gauge,
   },
 ];
 
@@ -101,6 +112,5 @@ export const SETTINGS_NAV_GROUPS: {
 }[] = [
   { ja: "アプリ", en: "App" },
   { ja: "アシスタント", en: "Assistant" },
-  { ja: "システム", en: "System" },
-  { ja: "ローカルモデル", en: "Local Models" },
+  { ja: "モデル", en: "Models" },
 ];

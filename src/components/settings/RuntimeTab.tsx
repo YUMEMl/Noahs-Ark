@@ -1,4 +1,4 @@
-import { Check, Cpu, Play, RefreshCw, Square } from "lucide-react";
+import { Cpu, Play, RefreshCw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import {
@@ -11,6 +11,7 @@ import { ModelHubPanel } from "../ModelHubPanel";
 import {
   DEFAULT_SERVER_CONFIG,
   GroupSheet,
+  RadioRow,
   HAIRLINE_STYLE as hairline,
   INPUT_CLS as inputCls,
   INPUT_STYLE as inputStyle,
@@ -167,62 +168,120 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
       </div>
     )}
 
+    <ModelHubPanel
+      lang={lang}
+      gpuName={gpuTelemetry?.name}
+      gpuVramGb={
+        gpuTelemetry && gpuTelemetry.vramTotalMb > 0
+          ? gpuTelemetry.vramTotalMb / 1024
+          : undefined
+      }
+      serverDraft={serverDraft}
+      detectedRuntime={Boolean(threeTierPreset?.binaryPath)}
+      detectedModelAlias={threeTierPreset?.modelAlias}
+      onApplyDownloadedModel={(role, savedPath) => {
+        const next = applyDownloadedModelToServerConfig(
+          latestDraftRef.current,
+          role,
+          savedPath,
+        );
+        latestDraftRef.current = next;
+        setServerDraft(next);
+        void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+      }}
+      onToast={showToast}
+    />
+
     <GroupSheet
-      label={tr(lang, "VRAM 保護プリセット", "VRAM Protection Presets")}
+      label={tr(lang, "このPCにあるモデル", "Models on this PC")}
     >
-      {VRAM_PRESETS.map((preset) => {
-        const selected = activeVram === preset.level;
-        return (
+      <div className="space-y-3 p-4">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={ggufScanDir}
+            onChange={(e) => setGgufScanDir(e.target.value)}
+            placeholder={tr(
+              lang,
+              "探索フォルダ（空欄で既定パス）",
+              "Scan folder (leave empty for defaults)",
+            )}
+            className={`${inputCls} flex-1 font-mono`}
+            style={inputStyle}
+          />
           <button
-            key={preset.level}
             type="button"
-            onClick={() => {
-              void setVramProtection(preset.level).then((ok) => ok && onSavedPulse());
-            }}
-            className="runtime-vram-option flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-100 hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
-            data-selected={selected}
-            style={hairline}
+            onClick={() => void handleScanGguf()}
+            disabled={scanningGguf}
+            className={secondaryBtnCls}
+            style={{ borderColor: "var(--border-subtle)" }}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium">
-                  {lang === "en" ? preset.labelEn : preset.label}
+            {scanningGguf
+              ? tr(lang, "探索中...", "Scanning...")
+              : tr(lang, "スキャン", "Scan")}
+          </button>
+        </div>
+        {ggufModels.length > 0 && (
+          <div
+            className="gguf-model-results max-h-48 divide-y overflow-y-auto rounded-xl border text-xs"
+            style={{
+              backgroundColor: "var(--bg-input)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            {ggufModels.map((entry) => (
+              <button
+                key={entry.path}
+                type="button"
+                onClick={() => {
+                  const next = withSyncedModelPath(serverDraft, entry.path);
+                  setServerDraft(next);
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
+                }}
+                className="gguf-model-row flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+                style={hairline}
+              >
+                <span className="truncate font-mono text-[11px]">
+                  {entry.name}
                 </span>
                 <span
-                  className="font-mono text-[10.5px]"
+                  className="shrink-0 font-mono text-[10.5px]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  {lang === "en" ? preset.ctxLabelEn : preset.ctxLabel}
+                  {(entry.sizeMb / 1024).toFixed(2)} GB
                 </span>
-              </div>
-              <p
-                className="mt-0.5 text-[11px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {lang === "en" ? preset.descEn : preset.desc}
-              </p>
-            </div>
-            <span
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
-              style={{
-                borderColor: selected
-                  ? "var(--accent)"
-                  : "var(--border-strong)",
-                backgroundColor: selected
-                  ? "var(--accent)"
-                  : "transparent",
-                color: "var(--accent-fg)",
-              }}
-            >
-              {selected && <Check className="h-2.5 w-2.5" />}
-            </span>
-          </button>
-        );
-      })}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </GroupSheet>
 
     <GroupSheet
-      label={tr(lang, "GPU 状態", "GPU Telemetry")}
+      label={tr(lang, "VRAM の使い方", "VRAM usage")}
+    >
+      <div role="radiogroup" aria-label={tr(lang, "VRAM の使い方", "VRAM usage")}>
+      {VRAM_PRESETS.map((preset) => (
+        <RadioRow
+          key={preset.level}
+          selected={activeVram === preset.level}
+          onSelect={() => {
+            void setVramProtection(preset.level).then((ok) => ok && onSavedPulse());
+          }}
+          title={lang === "en" ? preset.labelEn : preset.label}
+          meta={lang === "en" ? preset.ctxLabelEn : preset.ctxLabel}
+          description={
+            <span style={{ color: "var(--text-secondary)" }}>
+              {lang === "en" ? preset.descEn : preset.desc}
+            </span>
+          }
+        />
+      ))}
+      </div>
+    </GroupSheet>
+
+    <GroupSheet
+      label={tr(lang, "GPU の状態", "GPU status")}
       action={
         <button
           type="button"
@@ -296,94 +355,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
       </div>
     </GroupSheet>
 
-    <GroupSheet
-      label={tr(lang, "ローカル GGUF モデル探索", "Local GGUF Model Scanner")}
-    >
-      <div className="space-y-3 p-4">
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={ggufScanDir}
-            onChange={(e) => setGgufScanDir(e.target.value)}
-            placeholder={tr(
-              lang,
-              "探索フォルダ（空欄で既定パス）",
-              "Scan folder (leave empty for defaults)",
-            )}
-            className={`${inputCls} flex-1 font-mono`}
-            style={inputStyle}
-          />
-          <button
-            type="button"
-            onClick={() => void handleScanGguf()}
-            disabled={scanningGguf}
-            className={secondaryBtnCls}
-            style={{ borderColor: "var(--border-subtle)" }}
-          >
-            {scanningGguf
-              ? tr(lang, "探索中...", "Scanning...")
-              : tr(lang, "スキャン", "Scan")}
-          </button>
-        </div>
-        {ggufModels.length > 0 && (
-          <div
-            className="gguf-model-results max-h-48 divide-y overflow-y-auto rounded-xl border text-xs"
-            style={{
-              backgroundColor: "var(--bg-input)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            {ggufModels.map((entry) => (
-              <button
-                key={entry.path}
-                type="button"
-                onClick={() => {
-                  const next = withSyncedModelPath(serverDraft, entry.path);
-                  setServerDraft(next);
-                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-                }}
-                className="gguf-model-row flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
-                style={hairline}
-              >
-                <span className="truncate font-mono text-[11px]">
-                  {entry.name}
-                </span>
-                <span
-                  className="shrink-0 font-mono text-[10.5px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {(entry.sizeMb / 1024).toFixed(2)} GB
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </GroupSheet>
 
-    <ModelHubPanel
-      lang={lang}
-      gpuName={gpuTelemetry?.name}
-      gpuVramGb={
-        gpuTelemetry && gpuTelemetry.vramTotalMb > 0
-          ? gpuTelemetry.vramTotalMb / 1024
-          : undefined
-      }
-      serverDraft={serverDraft}
-      detectedRuntime={Boolean(threeTierPreset?.binaryPath)}
-      detectedModelAlias={threeTierPreset?.modelAlias}
-      onApplyDownloadedModel={(role, savedPath) => {
-        const next = applyDownloadedModelToServerConfig(
-          latestDraftRef.current,
-          role,
-          savedPath,
-        );
-        latestDraftRef.current = next;
-        setServerDraft(next);
-        void updateServerConfig(next).then((ok) => ok && onSavedPulse());
-      }}
-      onToast={showToast}
-    />
   </>
   );
 }

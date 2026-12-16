@@ -10,6 +10,7 @@ import { AgentTab } from "./settings/AgentTab";
 import { ConnectionTab } from "./settings/ConnectionTab";
 import { GeneralTab } from "./settings/GeneralTab";
 import { KeybindingsTab } from "./settings/KeybindingsTab";
+import { LocalServerSection } from "./settings/LocalServerSection";
 import { MemoryTab } from "./settings/MemoryTab";
 import { ParamsTab } from "./settings/ParamsTab";
 import { RuntimeTab } from "./settings/RuntimeTab";
@@ -39,7 +40,7 @@ export function SettingsModal({
 
   return (
     <div
-      className="animate-view-in flex min-h-0 flex-1 overflow-hidden text-sm"
+      className="flex min-h-0 flex-1 overflow-hidden text-sm"
       style={{
         backgroundColor: "var(--bg-app)",
         color: "var(--text-primary)",
@@ -135,6 +136,9 @@ export function SettingsModal({
             <ConnectionTab onSavedPulse={onSavedPulse} />
           )}
           {tab === "runtime" && <RuntimeTab onSavedPulse={onSavedPulse} />}
+          {tab === "server" && (
+            <LocalServerSection onSavedPulse={onSavedPulse} />
+          )}
         </div>
       </div>
     </div>

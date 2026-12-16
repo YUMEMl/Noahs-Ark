@@ -1264,8 +1264,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }
     if (!preset) {
       get().showError(
-        "3-Tier 構成のファイルが見つかりません。設定 > 接続・API で llama-server とモデルのパスを確認してください",
-        "Couldn't find the files for the 3-tier setup. Check the llama-server and model paths in Settings > Connection & API.",
+        "3-Tier 構成のファイルが見つかりません。設定 > ローカルサーバー で llama-server とモデルのパスを確認してください",
+        "Couldn't find the files for the 3-tier setup. Check the llama-server and model paths in Settings > Local server.",
       );
       return false;
     }
@@ -1376,8 +1376,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          `モデル「${alias}」を選びました。起動するには 設定 > ランタイム で llama-server を導入してください`,
-          `Selected "${alias}". To start it, install llama-server in Settings > Runtime.`,
+          `モデル「${alias}」を選びました。起動するには 設定 > モデル で llama-server を導入してください`,
+          `Selected "${alias}". To start it, install llama-server in Settings > Models.`,
         ),
         "info",
       );
@@ -1438,8 +1438,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          "llama-server またはモデルのパスが設定されていません。設定 > 接続・API で指定してください",
-          "llama-server or the model path isn't set. Set them in Settings > Connection & API.",
+          "llama-server またはモデルのパスが設定されていません。設定 > ローカルサーバー で指定してください",
+          "llama-server or the model path isn't set. Set them in Settings > Local server.",
         ),
         "error",
       );
@@ -1473,8 +1473,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          "このモデル用の画像入力ファイル（mmproj）が見つかりません。設定 > 接続・API で指定してください",
-          "No image-input file (mmproj) found for this model. Set one in Settings > Connection & API.",
+          "このモデル用の画像入力ファイル（mmproj）が見つかりません。設定 > ローカルサーバー で指定してください",
+          "No image-input file (mmproj) found for this model. Set one in Settings > Local server.",
         ),
         "error",
       );

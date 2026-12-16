@@ -7,6 +7,7 @@ import {
   EyeOff,
   FolderOpen,
   FolderPlus,
+  MoreHorizontal,
   Pencil,
   Pin,
   Search,
@@ -15,7 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { filterSessions } from "../lib/exportMarkdown";
 import { APP_VERSION, resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
@@ -36,6 +37,27 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   const currentSessionId = useChatStore((s) => s.currentSession?.id ?? null);
   const streamingMessages = useChatStore((s) => s.streamingMessages);
   const compareMode = useChatStore((s) => s.compareMode);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    // Esc はメニューを閉じるだけにして、生成停止などアプリ側の Esc には渡さない
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setMoreOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [moreOpen]);
   const config = useChatStore((s) => s.config);
   const isLight = config?.ui.theme === "light";
   const lang = resolveLanguage(config?.ui.language);
@@ -347,27 +369,118 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
         backgroundColor: "var(--bg-sidebar)",
       }}
     >
-      {/* 上部：新規チャット・検索・作業フォルダ */}
+      {/* 上部：新規チャットと検索だけ。一時チャット・並列比較・作業フォルダは「…」メニューに置く */}
       <div className="space-y-1 px-2.5 pb-2 pt-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            setCompareMode(false);
-            void createSession();
-          }}
-          className="sidebar-primary-action flex h-9 w-full items-center justify-between rounded-xl px-2.5 text-[13px] font-medium transition-colors duration-100"
-        >
-          <span className="flex items-center gap-2.5">
-            <SquarePen className="h-4 w-4 shrink-0" />
-            {tr(lang, "新規チャット", "New Chat")}
-          </span>
-          <span
-            className="font-mono text-[10px]"
-            style={{ color: "var(--text-muted)" }}
+        {/* サイドバーは overflow: hidden なので、メニューは行の幅に収める（ボタン基準で左右にはみ出させない） */}
+        <div ref={moreRef} className="relative flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setCompareMode(false);
+              void createSession();
+            }}
+            className="sidebar-primary-action flex h-9 min-w-0 flex-1 items-center justify-between rounded-xl px-2.5 text-[13px] font-medium transition-colors duration-100"
           >
-            Ctrl+{(config?.ui.shortcuts?.newChat ?? "n").toUpperCase()}
-          </span>
-        </button>
+            <span className="flex items-center gap-2.5">
+              <SquarePen className="h-4 w-4 shrink-0" />
+              {tr(lang, "新規チャット", "New Chat")}
+            </span>
+            <span
+              className="font-mono text-[10px]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Ctrl+{(config?.ui.shortcuts?.newChat ?? "n").toUpperCase()}
+            </span>
+          </button>
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              className="sidebar-quiet-action flex h-9 w-8 items-center justify-center rounded-xl transition-colors duration-100"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              title={tr(lang, "その他", "More")}
+              aria-label={tr(lang, "その他の操作", "More actions")}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {moreOpen && (
+              <div
+                role="menu"
+                className="header-more-popover sidebar-more-popover ui-popover"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void createTemporarySession();
+                  }}
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  {tr(lang, "一時チャット", "Temporary chat")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={compareMode}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setCompareMode(!compareMode);
+                  }}
+                >
+                  <Columns2 className="h-3.5 w-3.5" />
+                  <span className="flex-1">{tr(lang, "並列比較", "Compare models")}</span>
+                  {compareMode && <Check className="h-3.5 w-3.5" />}
+                </button>
+                <div
+                  className="my-0.5 border-t"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void handlePickWorkspace();
+                  }}
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  {workspaceDir
+                    ? tr(lang, "作業フォルダを変更", "Change work folder")
+                    : tr(lang, "作業フォルダを開く", "Open work folder")}
+                </button>
+                {workspaceDir && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={indexingWs}
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void handleIndexWorkspaceRag();
+                      }}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      {tr(lang, "作業フォルダを RAG に登録", "Add work folder to RAG")}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void setWorkspaceDir("");
+                      }}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      {tr(lang, "作業フォルダを閉じる", "Close work folder")}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
 
         <div className="relative py-0.5">
           <Search
@@ -394,93 +507,25 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1 pt-0.5">
-          <button
-            type="button"
-            onClick={() => void createTemporarySession()}
-            className="sidebar-quiet-action flex h-8 items-center justify-center gap-1.5 rounded-xl text-[12px] transition-colors duration-100"
-          >
-            <EyeOff className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{tr(lang, "一時チャット", "Temp")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCompareMode(!compareMode)}
-            className={`flex h-8 items-center justify-center gap-1.5 rounded-xl text-[12px] transition-colors duration-100 ${
-              compareMode ? "font-medium" : "sidebar-quiet-action"
-            }`}
-            style={
-              compareMode
-                ? {
-                    backgroundColor: "var(--nav-active-bg)",
-                    color: "var(--nav-active-text)",
-                  }
-                : undefined
-            }
-          >
-            <Columns2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{tr(lang, "並列比較", "Compare")}</span>
-          </button>
-        </div>
-
-        {/* Workspace Folder */}
-        {workspaceDir ? (
-          <div
-            className="group flex items-center justify-between gap-1 rounded-xl px-2.5 py-1.5 text-[12px]"
-            style={{
-              backgroundColor: "var(--bg-muted)",
-              color: "var(--text-primary)",
-            }}
-            title={tr(
-              lang,
-              `作業フォルダ: ${workspaceDir}`,
-              `Workspace: ${workspaceDir}`,
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => void handlePickWorkspace()}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-            >
-              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
-              <span className="truncate font-medium">{workspaceLabel}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleIndexWorkspaceRag()}
-              disabled={indexingWs}
-              className="rounded-md p-1 transition-colors hover:bg-black/10 hover:text-emerald-400 disabled:opacity-40 dark:hover:bg-white/10"
-              style={{ color: "var(--text-muted)" }}
-              title={tr(
-                lang,
-                "このプロジェクトをローカル RAG へ登録＆有効化",
-                "Index this workspace into Local RAG and enable",
-              )}
-              aria-label={tr(lang, "ワークスペースを RAG に登録", "Index workspace for RAG")}
-            >
-              <BookOpen className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void setWorkspaceDir("")}
-              className="rounded-md p-1 transition-colors hover:bg-black/10 hover:text-rose-400 dark:hover:bg-white/10"
-              style={{ color: "var(--text-muted)" }}
-              title={tr(lang, "プロジェクト紐付けを解除", "Unlink workspace")}
-              aria-label={tr(lang, "ワークスペースを閉じる", "Close workspace")}
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-        ) : (
+        {/* 作業フォルダは、開いているときだけ 1 行で示す（変更・RAG 登録・閉じるは「…」メニュー） */}
+        {workspaceDir && (
           <button
             type="button"
             onClick={() => void handlePickWorkspace()}
-            className="sidebar-quiet-action flex h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-[12.5px] transition-colors duration-100"
+            className="sidebar-quiet-action flex h-8 w-full items-center gap-2 rounded-xl px-2.5 text-left text-[12px] transition-colors duration-100"
+            title={tr(
+              lang,
+              `作業フォルダ: ${workspaceDir}（クリックで変更）`,
+              `Work folder: ${workspaceDir} (click to change)`,
+            )}
           >
-            <FolderPlus className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">
-              {tr(lang, "ワークスペースを開く", "Open Workspace")}
-            </span>
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+            <span className="truncate">{workspaceLabel}</span>
+            {indexingWs && (
+              <span className="ml-auto shrink-0 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                {tr(lang, "RAG に登録中…", "Indexing…")}
+              </span>
+            )}
           </button>
         )}
       </div>

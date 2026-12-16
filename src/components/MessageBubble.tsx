@@ -12,6 +12,7 @@ import {
   Gauge,
   GitFork,
   Hash,
+  MoreHorizontal,
   Pencil,
   Play,
   RotateCcw,
@@ -142,7 +143,7 @@ function CodeBlock({
   code,
   lang = "ja",
   permissionLevel = "off",
-  defaultLineNumbers = true,
+  defaultLineNumbers = false,
   onSendCommandOutput,
 }: {
   language: string;
@@ -156,6 +157,8 @@ function CodeBlock({
   const [wrap, setWrap] = useState(false);
   const [showLineNumbers, setShowLineNumbers] = useState(defaultLineNumbers);
   const [collapsed, setCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const [running, setRunning] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<CommandRisk | null>(null);
   const [execResult, setExecResult] = useState<ShellExecResult | null>(null);
@@ -164,6 +167,25 @@ function CodeBlock({
   useEffect(() => {
     setShowLineNumbers(defaultLineNumbers);
   }, [defaultLineNumbers]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    // Esc はメニューを閉じるだけ（生成停止などアプリ側の Esc には渡さない）
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [menuOpen]);
 
   const lines = useMemo(() => code.split("\n"), [code]);
   const lineCount = lines.length;
@@ -244,7 +266,8 @@ function CodeBlock({
 
   return (
     <div
-      className="my-3 overflow-hidden rounded-lg border"
+      // 「…」メニューがはみ出せるよう overflow は切らない。角は先頭と末尾の要素で丸める
+      className="code-block my-3 rounded-lg border"
       style={{
         backgroundColor: "var(--code-bg)",
         borderColor: "var(--code-border)",
@@ -252,18 +275,17 @@ function CodeBlock({
       }}
     >
       <div
-        className="flex items-center justify-between border-b px-3 py-1.5 text-[11px]"
+        className="flex items-center justify-between rounded-t-lg border-b px-3 py-1.5 text-[11px]"
         style={{
           backgroundColor: "var(--code-header)",
           borderColor: "var(--code-border)",
           color: "var(--text-secondary)",
         }}
       >
-        <span className="flex items-center gap-2 font-mono">
+        <span className="flex min-w-0 items-center gap-2 font-mono">
           <span style={{ color: "var(--text-primary)" }}>
             {language || "plain"}
           </span>
-          <span style={{ color: "var(--text-muted)" }}>{lineCount}L</span>
           {hasBidiOrInvisible && (
             <span
               className="rounded bg-rose-500/20 px-1.5 py-0.5 font-sans text-[10px] text-rose-400"
@@ -277,92 +299,8 @@ function CodeBlock({
             </span>
           )}
         </span>
-        <div className="flex items-center gap-1">
-          {canPreview && (
-            <button
-              type="button"
-              onClick={() =>
-                useChatStore.getState().setActiveArtifact({
-                  title:
-                    langLower === "svg" || langLower === "xml"
-                      ? tr(lang, "SVG のプレビュー", "SVG preview")
-                      : tr(lang, "HTML のプレビュー", "HTML preview"),
-                  language: langLower === "xml" ? "svg" : langLower,
-                  code,
-                })
-              }
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-sky-400 transition hover:bg-black/10 dark:hover:bg-white/[0.08]"
-              title={tr(
-                lang,
-                "サンドボックス内でインタラクティブにプレビュー表示",
-                "Open interactive sandboxed preview",
-              )}
-            >
-              <Eye className="h-3 w-3" />
-              {tr(lang, "プレビュー", "Preview")}
-            </button>
-          )}
-          {canRun && (
-            <button
-              type="button"
-              disabled={running}
-              onClick={() => void handleRunClick()}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-emerald-500 transition hover:bg-black/10 disabled:opacity-40 dark:text-emerald-400 dark:hover:bg-white/[0.08]"
-              title={tr(
-                lang,
-                "現在の権限ポリシーに従ってコマンドを実行",
-                "Execute command under active permission policy",
-              )}
-            >
-              <Play className="h-3 w-3 fill-current" />
-              {running ? tr(lang, "実行中…", "Running…") : tr(lang, "実行", "Run")}
-            </button>
-          )}
-          {isFoldable && (
-            <button
-              type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              className="flex items-center gap-0.5 rounded px-1.5 py-0.5 transition hover:opacity-100"
-              style={{ color: "var(--text-secondary)" }}
-              title={
-                collapsed
-                  ? tr(lang, "コードを展開", "Expand code")
-                  : tr(lang, "コードを折りたたむ", "Collapse code")
-              }
-            >
-              {collapsed ? (
-                <ChevronDown className="h-3 w-3" />
-              ) : (
-                <ChevronUp className="h-3 w-3" />
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowLineNumbers((v) => !v)}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 transition"
-            style={{
-              color: showLineNumbers ? "var(--accent)" : "var(--text-muted)",
-              backgroundColor: showLineNumbers
-                ? "var(--accent-soft)"
-                : "transparent",
-            }}
-            title={tr(lang, "行番号表示切替", "Toggle line numbers")}
-          >
-            <Hash className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setWrap((w) => !w)}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 transition"
-            style={{
-              color: wrap ? "var(--accent)" : "var(--text-muted)",
-              backgroundColor: wrap ? "var(--accent-soft)" : "transparent",
-            }}
-            title={tr(lang, "折り返し表示切替", "Toggle word wrap")}
-          >
-            <WrapText className="h-3 w-3" />
-          </button>
+        {/* 常に見せるのはコピーだけ。プレビュー・実行・表示の切り替えは「…」にまとめる */}
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => void handleCopy()}
@@ -381,6 +319,105 @@ function CodeBlock({
               </>
             )}
           </button>
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              className="flex items-center rounded px-1 py-0.5 transition hover:bg-black/10 dark:hover:bg-white/[0.08]"
+              style={{ color: "var(--text-secondary)" }}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={tr(lang, "コードの操作", "Code actions")}
+              title={tr(lang, "コードの操作", "Code actions")}
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="header-more-popover code-more-popover ui-popover"
+              >
+                {canPreview && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      useChatStore.getState().setActiveArtifact({
+                        title:
+                          langLower === "svg" || langLower === "xml"
+                            ? tr(lang, "SVG のプレビュー", "SVG preview")
+                            : tr(lang, "HTML のプレビュー", "HTML preview"),
+                        language: langLower === "xml" ? "svg" : langLower,
+                        code,
+                      });
+                    }}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {tr(lang, "プレビュー", "Preview")}
+                  </button>
+                )}
+                {canRun && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={running}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void handleRunClick();
+                    }}
+                    title={tr(
+                      lang,
+                      "今のコマンド実行権限の設定に従って実行します",
+                      "Runs under your current command permission setting",
+                    )}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {running ? tr(lang, "実行中…", "Running…") : tr(lang, "実行", "Run")}
+                  </button>
+                )}
+                {isFoldable && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setCollapsed((c) => !c);
+                    }}
+                  >
+                    {collapsed ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    )}
+                    {collapsed
+                      ? tr(lang, `すべて表示（${lineCount} 行）`, `Show all ${lineCount} lines`)
+                      : tr(lang, "折りたたむ", "Collapse")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={showLineNumbers}
+                  onClick={() => setShowLineNumbers((v) => !v)}
+                >
+                  <Hash className="h-3.5 w-3.5" />
+                  <span className="flex-1">{tr(lang, "行番号", "Line numbers")}</span>
+                  {showLineNumbers && <Check className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={wrap}
+                  onClick={() => setWrap((w) => !w)}
+                >
+                  <WrapText className="h-3.5 w-3.5" />
+                  <span className="flex-1">{tr(lang, "折り返し", "Wrap lines")}</span>
+                  {wrap && <Check className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1266,7 +1303,7 @@ function MessageBubbleInner({
                       lang={lang}
                       permissionLevel={permissionLevel}
                       defaultLineNumbers={
-                        uiPrefs?.showCodeLineNumbers ?? true
+                        uiPrefs?.showCodeLineNumbers ?? false
                       }
                       onSendCommandOutput={onSendCommandOutput}
                     />

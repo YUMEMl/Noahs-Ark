@@ -440,7 +440,8 @@ pub struct UiPreferences {
     pub send_on_enter: bool,
     #[serde(default = "default_true")]
     pub auto_collapse_think: bool,
-    #[serde(default = "default_true")]
+    /// 新規インストールでは行番号なし。保存済みの設定はそのまま使う
+    #[serde(default)]
     pub show_code_line_numbers: bool,
     #[serde(default)]
     pub notify_on_complete: bool,
@@ -488,7 +489,7 @@ impl Default for UiPreferences {
             show_status_bar: false,
             send_on_enter: true,
             auto_collapse_think: true,
-            show_code_line_numbers: true,
+            show_code_line_numbers: false,
             notify_on_complete: false,
             mask_server_logs: false,
             auto_compact: false,

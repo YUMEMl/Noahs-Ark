@@ -3,6 +3,7 @@ import {
   BookOpen,
   Columns2,
   Cpu,
+  EyeOff,
   FolderOpen,
   MessageSquare,
   Minimize2,
@@ -49,6 +50,7 @@ export function CommandPalette({
   const config = useChatStore((s) => s.config);
   const compareMode = useChatStore((s) => s.compareMode);
   const createSession = useChatStore((s) => s.createSession);
+  const createTemporarySession = useChatStore((s) => s.createTemporarySession);
   const switchSession = useChatStore((s) => s.switchSession);
   const setModel = useChatStore((s) => s.setModel);
   const refreshModels = useChatStore((s) => s.refreshModels);
@@ -91,6 +93,16 @@ export function CommandPalette({
       run: () => {
         setCompareMode(false);
         void createSession();
+      },
+    },
+    {
+      id: "act-temp",
+      section: "Actions",
+      label: tr(lang, "一時チャットを開く（履歴に残らない）", "Open a temporary chat (not saved)"),
+      icon: <EyeOff className="h-4 w-4 text-zinc-400" />,
+      run: () => {
+        setCompareMode(false);
+        void createTemporarySession();
       },
     },
     ...(currentSession && currentSession.messages.length >= 4
@@ -165,8 +177,8 @@ export function CommandPalette({
       section: "Actions",
       label: tr(
         lang,
-        `ローカル RAG を ${config?.rag.enabled ? "OFF" : "ON"} に切り替え`,
-        `Turn Local RAG ${config?.rag.enabled ? "OFF" : "ON"}`,
+        `RAG を${config?.rag.enabled ? "オフ" : "オン"}にする`,
+        `Turn RAG ${config?.rag.enabled ? "off" : "on"}`,
       ),
       icon: <BookOpen className="h-4 w-4 text-zinc-400" />,
       run: () => {
@@ -179,14 +191,14 @@ export function CommandPalette({
       section: "Actions",
       label: compareMode
         ? tr(lang, "通常チャットへ戻る", "Return to normal chat")
-        : tr(lang, "並列比較モード (Compare) を開く", "Open Compare Mode"),
+        : tr(lang, "並列比較を開く", "Open compare"),
       icon: <Columns2 className="h-4 w-4 text-zinc-400" />,
       run: () => setCompareMode(!compareMode),
     },
     {
       id: "act-server",
       section: "Actions",
-      label: tr(lang, "llama-server 管理タブを開く", "Open llama-server tab"),
+      label: tr(lang, "インスペクターのサーバータブを開く", "Open the inspector's Server tab"),
       icon: <Cpu className="h-4 w-4 text-zinc-400" />,
       run: () => void openRightDrawerTab("server"),
     },

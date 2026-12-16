@@ -308,7 +308,7 @@ export function ModelHubPanel({
 
   return (
     <div className="space-y-4">
-      {/* Official llama.cpp Runtime 1-Click Installer */}
+      {/* おすすめのモデル（区切り線のリスト。補足は 1 行の灰色の文字、バッジは「このPC向け」だけ） */}
       <div
         className="model-hub-panel rounded-2xl border"
         style={{
@@ -317,334 +317,175 @@ export function ModelHubPanel({
         }}
       >
         <div
-          className="model-hub-panel-heading flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs font-medium"
+          className="model-hub-panel-heading border-b px-4 py-3 text-xs font-medium"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          <span className="flex items-center gap-1.5">
-            <Package className="h-3.5 w-3.5" />
+          {tr(lang, "おすすめのモデル", "Recommended models")}
+          <span
+            className="ml-2 font-normal"
+            style={{ color: "var(--text-muted)" }}
+          >
             {tr(
               lang,
-              "推論ランタイム 1 クリック導入（公式 ggml-org/llama.cpp）",
-              "1-Click Inference Runtime Installer (Official ggml-org/llama.cpp)",
+              "中断しても続きから再開し、ダウンロード後に SHA-256 で検証します",
+              "Downloads resume if interrupted and are checked with SHA-256",
             )}
           </span>
-          <span
-            className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+        </div>
+        {recommendedMainModelId && (
+          <p
+            className="border-b px-4 py-2 text-[11px] leading-relaxed"
             style={{
-              backgroundColor: serverDraft.binaryPath.trim() || detectedRuntime
-                ? "var(--accent-soft)"
-                : "var(--bg-input)",
-              color: serverDraft.binaryPath.trim() || detectedRuntime
-                ? "var(--text-primary)"
-                : "var(--text-muted)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
             }}
           >
-            {serverDraft.binaryPath.trim()
-              ? tr(lang, "設定済み", "Configured")
-              : detectedRuntime
-                ? tr(lang, "PC内で検出", "Detected on this PC")
-              : tr(lang, "未導入", "Not Installed")}
-          </span>
-        </div>
-        <div className="space-y-3 p-4 text-xs">
-          <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
             {tr(
               lang,
-              "GitHub 公式リリースから Windows x64 版 llama-server.exe（CUDA 時は対応 cudart DLL を含む）を安全検証・展開し、そのままサーバーパスへ自動反映します。",
-              "Downloads, SHA-256 checks, and securely extracts the official Windows x64 llama-server.exe (plus matching cudart DLLs for CUDA) from GitHub Releases and configures it automatically.",
+              `搭載VRAM ${gpuVramGb?.toFixed(1)} GB を目安に、対応する主力モデルを先頭に表示しています。実際の空き容量やコンテキスト長により必要量は変わります。導入前に事前診断してください。`,
+              `The main model matching your ${gpuVramGb?.toFixed(1)} GB GPU is shown first. Actual memory needs vary with free VRAM and context length; run Check Fit before downloading.`,
             )}
           </p>
-          {detectedRuntime && !serverDraft.binaryPath.trim() && (
-            <p
-              className="rounded-lg border px-3 py-2 text-[11px] leading-relaxed"
-              style={{
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              {tr(
-                lang,
-                `このPCに既存のランタイム${detectedModelAlias ? `と「${detectedModelAlias}」` : ""}が見つかりました。チャット画面の「検出したモデルを設定して起動」から接続できます。`,
-                `An existing runtime${detectedModelAlias ? ` and “${detectedModelAlias}”` : ""} was found on this PC. Choose “Configure and start detected model” on the chat screen to use it.`,
-              )}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <SelectMenu
-              value={runtimeBackend}
-              onChange={(v) => {
-                const next = v as RuntimeBackend;
-                setUserPickedBackend(true);
-                setRuntimeBackend(next);
-                setRuntimeRelease(null);
-              }}
-              size="sm"
-              className="w-[210px]"
-              options={[
-                {
-                  value: "cuda",
-                  label: tr(lang, "NVIDIA CUDA 12（推奨・DLL同梱）", "NVIDIA CUDA 12 (with cudart)"),
-                },
-                {
-                  value: "vulkan",
-                  label: tr(lang, "Vulkan（AMD / Intel / 汎用GPU）", "Vulkan (AMD / Intel / Any GPU)"),
-                },
-                {
-                  value: "cpu",
-                  label: tr(lang, "CPU のみ（GPU なし環境）", "CPU Only (No GPU required)"),
-                },
-              ]}
-              ariaLabel={tr(lang, "推論ランタイム", "Inference runtime")}
-            />
-            <button
-              type="button"
-              disabled={checkingRuntime || isInstallingRuntime}
-              onClick={() => void handleCheckRuntime()}
-              className="rounded-md border px-2.5 py-1.5 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40"
-              style={{ borderColor: "var(--border-subtle)" }}
-            >
-              {checkingRuntime
-                ? tr(lang, "確認中...", "Checking...")
-                : tr(lang, "最新版を確認", "Check Latest")}
-            </button>
-            {isInstallingRuntime ? (
-              <button
-                type="button"
-                onClick={() => void tauriApi.cancelHubDownload(RUNTIME_DOWNLOAD_ID)}
-                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-400"
-              >
-                <X className="h-3 w-3" />
-                {tr(lang, "中止", "Cancel")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleInstallRuntime()}
-                className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-[11px] font-medium transition hover:opacity-90"
-                style={{
-                  backgroundColor: "var(--accent)",
-                  color: "var(--accent-fg)",
-                }}
-              >
-                <Download className="h-3 w-3" />
-                {tr(lang, "llama-server.exe を導入", "Install llama-server.exe")}
-              </button>
-            )}
-          </div>
+        )}
+        <div className="model-hub-list">
+          {displayCatalog.map((item) => {
+            const prog = downloads[item.id];
+            const isDownloading =
+              prog?.phase === "downloading" || prog?.phase === "verifying";
+            const fitsGpu = !gpuVramGb || gpuVramGb >= item.minVramGb;
+            return (
+              <div key={item.id} className="model-hub-row space-y-2 p-4 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium">{item.name}</span>
+                      {item.id === recommendedMainModelId && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {tr(lang, "このPC向け", "For this PC")}
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className="mt-0.5 text-[11px] tabular-nums"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {item.sizeGb} GB · {item.quantization} ·{" "}
+                      <span className={fitsGpu ? undefined : "text-amber-400"}>
+                        {tr(
+                          lang,
+                          `VRAM ${item.minVramGb} GB〜`,
+                          `${item.minVramGb} GB+ VRAM`,
+                        )}
+                        {!fitsGpu &&
+                          tr(lang, "（このPCでは不足の可能性）", " (may not fit this PC)")}
+                      </span>
+                    </p>
+                    <p
+                      className="mt-1 text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {lang === "en" ? item.descriptionEn : item.descriptionJa}
+                    </p>
+                  </div>
 
-          {runtimeRelease && (
-            <div
-              className="rounded-md border px-3 py-2 font-mono text-[10.5px]"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              <div>
-                {tr(lang, "最新リリース", "Latest Release")}:{" "}
-                <strong style={{ color: "var(--text-primary)" }}>
-                  {runtimeRelease.tag}
-                </strong>{" "}
-                · {runtimeRelease.primaryAsset.name} (
-                {(runtimeRelease.primaryAsset.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
-              </div>
-              {runtimeRelease.cudartAsset && (
-                <div>
-                  + {runtimeRelease.cudartAsset.name} (
-                  {(runtimeRelease.cudartAsset.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectTarget(item.url);
+                        void handleInspect(item.url);
+                      }}
+                      className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
+                      {tr(lang, "事前診断", "Check Fit")}
+                    </button>
+                    {isDownloading ? (
+                      <button
+                        type="button"
+                        onClick={() => void tauriApi.cancelHubDownload(item.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-400"
+                      >
+                        <X className="h-3 w-3" />
+                        {tr(lang, "中止", "Cancel")}
+                      </button>
+                    ) : prog?.phase === "done" && prog.savedPath ? (
+                      <button
+                        type="button"
+                        onClick={() => onApplyDownloadedModel(item.role, prog.savedPath!)}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-400"
+                      >
+                        <Check className="h-3 w-3" />
+                        {tr(lang, "設定に適用", "Apply")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownload(item)}
+                        className="model-hub-download inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        <Download className="h-3 w-3" />
+                        {tr(lang, "導入", "Download")}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
 
-          {runtimeProg && runtimeProg.phase !== "cancelled" && (
-            <div className="space-y-1">
-              <div
-                className="h-1.5 w-full overflow-hidden rounded-full"
-                style={{ backgroundColor: "var(--slider-track)" }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-150"
-                  style={{
-                    width: `${Math.min(100, Math.round(runtimeProg.percent))}%`,
-                    backgroundColor:
-                      runtimeProg.phase === "error" ? "#f43f5e" : "var(--accent)",
-                  }}
-                />
-              </div>
-              <div
-                className="flex items-center justify-between font-mono text-[10.5px]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                <span>
-                  {runtimeProg.phase === "fetching"
-                    ? tr(lang, "公式リリース情報を取得中...", "Fetching official release...")
-                    : runtimeProg.phase === "verifying"
-                      ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
-                      : runtimeProg.phase === "extracting"
-                        ? tr(lang, "安全展開中...", "Extracting securely...")
-                        : runtimeProg.phase === "done"
-                          ? tr(lang, "導入完了", "Installed")
-                          : runtimeProg.phase === "error"
-                            ? tr(lang, "失敗しました", "Failed")
-                            : `${runtimeProg.percent.toFixed(1)}%`}
-                </span>
-                {runtimeProg.totalBytes > 0 && (
-                  <span>
-                    {(runtimeProg.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
-                    {(runtimeProg.totalBytes / (1024 * 1024)).toFixed(1)} MB
-                  </span>
+                {prog && prog.phase !== "cancelled" && (
+                  <div className="space-y-1">
+                    <div
+                      className="h-1.5 w-full overflow-hidden rounded-full"
+                      style={{ backgroundColor: "var(--slider-track)" }}
+                    >
+                      <div
+                        className="h-full rounded-full transition-all duration-150"
+                        style={{
+                          width: `${Math.min(100, Math.round(prog.percent))}%`,
+                          backgroundColor:
+                            prog.phase === "error" ? "#f43f5e" : "var(--accent)",
+                        }}
+                      />
+                    </div>
+                    <div
+                      className="flex items-center justify-between font-mono text-[10.5px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      <span>
+                        {prog.phase === "verifying"
+                          ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
+                          : prog.phase === "done"
+                            ? tr(lang, "完了", "Done")
+                            : prog.phase === "error"
+                              ? tr(lang, "失敗しました", "Failed")
+                              : `${prog.percent.toFixed(1)}%`}
+                      </span>
+                      {prog.totalBytes > 0 && (
+                        <span>
+                          {(prog.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
+                          {(prog.totalBytes / (1024 * 1024)).toFixed(1)} MB
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-          )}
-
-          {runtimeErr && <p className="text-[11px] text-rose-400">{runtimeErr}</p>}
+            );
+          })}
         </div>
       </div>
 
-      {/* GGUF VRAM & KV Cache Fit Calculator */}
-      <div
-        className="model-hub-panel rounded-2xl border"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
-        <div
-          className="model-hub-panel-heading flex items-center justify-between border-b px-4 py-3 text-xs font-medium"
-          style={{ borderColor: "var(--border-subtle)" }}
-        >
-          <span className="flex items-center gap-1.5">
-            <Cpu className="h-3.5 w-3.5" />
-            {tr(
-              lang,
-              "GGUF ヘッダー事前 VRAM / KV キャッシュ診断",
-              "GGUF Header VRAM & KV Cache Fit Calculator",
-            )}
-          </span>
-          {gpuVramGb ? (
-            <span
-              className="font-mono text-[10.5px]"
-              style={{ color: "var(--text-muted)" }}
-            >
-              GPU: {gpuVramGb.toFixed(1)} GB
-            </span>
-          ) : null}
-        </div>
-        <div className="space-y-3 p-4 text-xs">
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              value={inspectTarget}
-              onChange={(e) => setInspectTarget(e.target.value)}
-              placeholder={tr(
-                lang,
-                "ローカル .gguf パス または Hugging Face GGUF URL",
-                "Local .gguf path or Hugging Face GGUF URL",
-              )}
-              className="min-w-[220px] flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
-              style={inputStyle}
-            />
-            <SelectMenu
-              value={String(inspectCtx)}
-              onChange={(v) => setInspectCtx(Number(v))}
-              size="sm"
-              className="w-[96px] font-mono"
-              options={[
-                { value: "4096", label: "4K ctx" },
-                { value: "8192", label: "8K ctx" },
-                { value: "16384", label: "16K ctx" },
-                { value: "32768", label: "32K ctx" },
-                { value: "65536", label: "64K ctx" },
-                { value: "131072", label: "128K ctx" },
-                { value: "262144", label: "256K ctx" },
-              ]}
-              ariaLabel={tr(lang, "コンテキスト長", "Context size")}
-            />
-            <SelectMenu
-              value={inspectKv}
-              onChange={setInspectKv}
-              size="sm"
-              className="w-[104px] font-mono"
-              options={[
-                { value: "q8_0", label: "KV Q8_0" },
-                { value: "q4_0", label: "KV Q4_0" },
-                { value: "f16", label: "KV FP16" },
-              ]}
-              ariaLabel={tr(lang, "KVキャッシュ量子化", "KV cache quantization")}
-            />
-            <button
-              type="button"
-              disabled={inspecting || !inspectTarget.trim()}
-              onClick={() => void handleInspect()}
-              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40"
-              style={{ borderColor: "var(--border-subtle)" }}
-            >
-              <Search className="h-3.5 w-3.5" />
-              {inspecting
-                ? tr(lang, "解析中...", "Inspecting...")
-                : tr(lang, "VRAM 診断", "Inspect VRAM")}
-            </button>
-          </div>
-
-          {inspectErr && <p className="text-[11px] text-rose-400">{inspectErr}</p>}
-
-          {fitReport && (
-            <div
-              className="space-y-2 rounded-md border p-3 font-mono text-[11px]"
-              style={{
-                backgroundColor: "var(--bg-input)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-sans text-xs font-medium">
-                  {fitReport.metadata.name} ({fitReport.metadata.architecture} ·{" "}
-                  {fitReport.metadata.fileTypeLabel})
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
-                    fitReport.fitStatus === "fits_comfortably"
-                      ? "bg-emerald-500/15 text-emerald-400"
-                      : fitReport.fitStatus === "tight_fit"
-                        ? "bg-amber-500/15 text-amber-400"
-                        : "bg-rose-500/15 text-rose-400"
-                  }`}
-                >
-                  {fitReport.fitStatus === "fits_comfortably"
-                    ? tr(lang, "余裕で動作", "Fits Comfortably")
-                    : fitReport.fitStatus === "tight_fit"
-                      ? tr(lang, "ギリギリ収まる", "Tight Fit")
-                      : tr(lang, "VRAM 超過", "VRAM Overflow")}
-                </span>
-              </div>
-              <div style={{ color: "var(--text-secondary)" }}>
-                {tr(lang, "重み", "Weights")}: {fitReport.weightsGb} GB + KV (
-                {fitReport.kvCacheType}): {fitReport.kvCacheGb} GB +{" "}
-                {tr(lang, "ランタイム", "Runtime")}: {fitReport.runtimeOverheadGb} GB ={" "}
-                <strong style={{ color: "var(--text-primary)" }}>
-                  {fitReport.totalVramGb} / {fitReport.availableVramGb} GB
-                </strong>
-              </div>
-              <div style={{ color: "var(--text-muted)" }}>
-                {tr(lang, "推奨設定", "Recommended")}: ctx=
-                {fitReport.recommendedCtx.toLocaleString()} · kv=
-                {fitReport.recommendedKvType} · layers={fitReport.metadata.blockCount}
-                {fitReport.metadata.kvLayerCount &&
-                fitReport.metadata.kvLayerCount < fitReport.metadata.blockCount
-                  ? ` (KV ${fitReport.metadata.kvLayerCount})`
-                  : ""}{" "}
-                · max={fitReport.metadata.contextLength.toLocaleString()} · kv_heads=
-                {fitReport.metadata.headCountKv}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Hugging Face Arbitrary GGUF Search */}
+      {/* Hugging Face の GGUF 検索 */}
       <div
         className="model-hub-panel rounded-2xl border"
         style={{
@@ -660,8 +501,8 @@ export function ModelHubPanel({
             <Search className="h-3.5 w-3.5" />
             {tr(
               lang,
-              "Hugging Face GGUF モデル検索・直接導入",
-              "Search & Install Hugging Face GGUF Models",
+              "Hugging Face で探す",
+              "Search Hugging Face",
             )}
           </span>
         </div>
@@ -968,7 +809,7 @@ export function ModelHubPanel({
         </div>
       </div>
 
-      {/* Curated Model & Runtime Hub */}
+      {/* VRAM に収まるかの事前診断（重み + KV キャッシュ） */}
       <div
         className="model-hub-panel rounded-2xl border"
         style={{
@@ -977,168 +818,330 @@ export function ModelHubPanel({
         }}
       >
         <div
-          className="model-hub-panel-heading border-b px-4 py-3 text-xs font-medium"
+          className="model-hub-panel-heading flex items-center justify-between border-b px-4 py-3 text-xs font-medium"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          {tr(
-            lang,
-            "内蔵 Model Hub（レジューム・SHA-256 検証付き 1 クリック導入）",
-            "Built-in Model Hub (Resumable & SHA-256 Verified 1-Click Download)",
-          )}
-        </div>
-        {recommendedMainModelId && (
-          <p
-            className="border-b px-4 py-2 text-[11px] leading-relaxed"
-            style={{
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-          >
+          <span className="flex items-center gap-1.5">
+            <Cpu className="h-3.5 w-3.5" />
             {tr(
               lang,
-              `搭載VRAM ${gpuVramGb?.toFixed(1)} GB を目安に、対応する主力モデルを先頭に表示しています。実際の空き容量やコンテキスト長により必要量は変わります。導入前に事前診断してください。`,
-              `The main model matching your ${gpuVramGb?.toFixed(1)} GB GPU is shown first. Actual memory needs vary with free VRAM and context length; run Check Fit before downloading.`,
+              "VRAM に収まるか診断",
+              "Check if a model fits in VRAM",
+            )}
+          </span>
+          {gpuVramGb ? (
+            <span
+              className="font-mono text-[10.5px]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              GPU: {gpuVramGb.toFixed(1)} GB
+            </span>
+          ) : null}
+        </div>
+        <div className="space-y-3 p-4 text-xs">
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={inspectTarget}
+              onChange={(e) => setInspectTarget(e.target.value)}
+              placeholder={tr(
+                lang,
+                "ローカル .gguf パス または Hugging Face GGUF URL",
+                "Local .gguf path or Hugging Face GGUF URL",
+              )}
+              className="min-w-[220px] flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
+              style={inputStyle}
+            />
+            <SelectMenu
+              value={String(inspectCtx)}
+              onChange={(v) => setInspectCtx(Number(v))}
+              size="sm"
+              className="w-[96px] font-mono"
+              options={[
+                { value: "4096", label: "4K ctx" },
+                { value: "8192", label: "8K ctx" },
+                { value: "16384", label: "16K ctx" },
+                { value: "32768", label: "32K ctx" },
+                { value: "65536", label: "64K ctx" },
+                { value: "131072", label: "128K ctx" },
+                { value: "262144", label: "256K ctx" },
+              ]}
+              ariaLabel={tr(lang, "コンテキスト長", "Context size")}
+            />
+            <SelectMenu
+              value={inspectKv}
+              onChange={setInspectKv}
+              size="sm"
+              className="w-[104px] font-mono"
+              options={[
+                { value: "q8_0", label: "KV Q8_0" },
+                { value: "q4_0", label: "KV Q4_0" },
+                { value: "f16", label: "KV FP16" },
+              ]}
+              ariaLabel={tr(lang, "KVキャッシュ量子化", "KV cache quantization")}
+            />
+            <button
+              type="button"
+              disabled={inspecting || !inspectTarget.trim()}
+              onClick={() => void handleInspect()}
+              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <Search className="h-3.5 w-3.5" />
+              {inspecting
+                ? tr(lang, "解析中...", "Inspecting...")
+                : tr(lang, "VRAM 診断", "Inspect VRAM")}
+            </button>
+          </div>
+
+          {inspectErr && <p className="text-[11px] text-rose-400">{inspectErr}</p>}
+
+          {fitReport && (
+            <div
+              className="space-y-2 rounded-md border p-3 font-mono text-[11px]"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-sans text-xs font-medium">
+                  {fitReport.metadata.name} ({fitReport.metadata.architecture} ·{" "}
+                  {fitReport.metadata.fileTypeLabel})
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
+                    fitReport.fitStatus === "fits_comfortably"
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : fitReport.fitStatus === "tight_fit"
+                        ? "bg-amber-500/15 text-amber-400"
+                        : "bg-rose-500/15 text-rose-400"
+                  }`}
+                >
+                  {fitReport.fitStatus === "fits_comfortably"
+                    ? tr(lang, "余裕で動作", "Fits Comfortably")
+                    : fitReport.fitStatus === "tight_fit"
+                      ? tr(lang, "ギリギリ収まる", "Tight Fit")
+                      : tr(lang, "VRAM 超過", "VRAM Overflow")}
+                </span>
+              </div>
+              <div style={{ color: "var(--text-secondary)" }}>
+                {tr(lang, "重み", "Weights")}: {fitReport.weightsGb} GB + KV (
+                {fitReport.kvCacheType}): {fitReport.kvCacheGb} GB +{" "}
+                {tr(lang, "ランタイム", "Runtime")}: {fitReport.runtimeOverheadGb} GB ={" "}
+                <strong style={{ color: "var(--text-primary)" }}>
+                  {fitReport.totalVramGb} / {fitReport.availableVramGb} GB
+                </strong>
+              </div>
+              <div style={{ color: "var(--text-muted)" }}>
+                {tr(lang, "推奨設定", "Recommended")}: ctx=
+                {fitReport.recommendedCtx.toLocaleString()} · kv=
+                {fitReport.recommendedKvType} · layers={fitReport.metadata.blockCount}
+                {fitReport.metadata.kvLayerCount &&
+                fitReport.metadata.kvLayerCount < fitReport.metadata.blockCount
+                  ? ` (KV ${fitReport.metadata.kvLayerCount})`
+                  : ""}{" "}
+                · max={fitReport.metadata.contextLength.toLocaleString()} · kv_heads=
+                {fitReport.metadata.headCountKv}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* llama.cpp ランタイム（llama-server）の導入 */}
+      <div
+        className="model-hub-panel rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div
+          className="model-hub-panel-heading flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs font-medium"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <span className="flex items-center gap-1.5">
+            <Package className="h-3.5 w-3.5" />
+            {tr(
+              lang,
+              "ランタイム（llama.cpp 公式ビルド）",
+              "Runtime (official llama.cpp build)",
+            )}
+          </span>
+          <span
+            className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+            style={{
+              backgroundColor: serverDraft.binaryPath.trim() || detectedRuntime
+                ? "var(--accent-soft)"
+                : "var(--bg-input)",
+              color: serverDraft.binaryPath.trim() || detectedRuntime
+                ? "var(--text-primary)"
+                : "var(--text-muted)",
+            }}
+          >
+            {serverDraft.binaryPath.trim()
+              ? tr(lang, "設定済み", "Configured")
+              : detectedRuntime
+                ? tr(lang, "PC内で検出", "Detected on this PC")
+              : tr(lang, "未導入", "Not Installed")}
+          </span>
+        </div>
+        <div className="space-y-3 p-4 text-xs">
+          <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+            {tr(
+              lang,
+              "GitHub 公式リリースから Windows x64 版 llama-server.exe（CUDA 時は対応 cudart DLL を含む）を安全検証・展開し、そのままサーバーパスへ自動反映します。",
+              "Downloads, SHA-256 checks, and securely extracts the official Windows x64 llama-server.exe (plus matching cudart DLLs for CUDA) from GitHub Releases and configures it automatically.",
             )}
           </p>
-        )}
-        <div className="model-hub-list">
-          {displayCatalog.map((item) => {
-            const prog = downloads[item.id];
-            const isDownloading =
-              prog?.phase === "downloading" || prog?.phase === "verifying";
-            const fitsGpu = !gpuVramGb || gpuVramGb >= item.minVramGb;
-            return (
-              <div key={item.id} className="model-hub-row space-y-2 p-4 text-xs">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium">{item.name}</span>
-                      <span
-                        className="rounded px-1.5 py-0.5 font-mono text-[10px]"
-                        style={{
-                          backgroundColor: "var(--bg-input)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {item.sizeGb} GB · {item.quantization}
-                      </span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] ${
-                          fitsGpu
-                            ? "bg-emerald-500/12 text-emerald-400"
-                            : "bg-amber-500/12 text-amber-400"
-                        }`}
-                      >
-                        {tr(lang, `推奨 ${item.minVramGb}GB+`, `${item.minVramGb}GB+ VRAM`)}
-                      </span>
-                      {item.id === recommendedMainModelId && (
-                        <span
-                          className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                          style={{
-                            backgroundColor: "var(--accent-soft)",
-                            color: "var(--accent)",
-                          }}
-                        >
-                          {tr(lang, "このPC向け候補", "Suggested for this PC")}
-                        </span>
-                      )}
-                    </div>
-                    <p
-                      className="mt-1 text-[11px]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {lang === "en" ? item.descriptionEn : item.descriptionJa}
-                    </p>
-                  </div>
+          {detectedRuntime && !serverDraft.binaryPath.trim() && (
+            <p
+              className="rounded-lg border px-3 py-2 text-[11px] leading-relaxed"
+              style={{
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {tr(
+                lang,
+                `このPCに既存のランタイム${detectedModelAlias ? `と「${detectedModelAlias}」` : ""}が見つかりました。チャット画面の「検出したモデルを設定して起動」から接続できます。`,
+                `An existing runtime${detectedModelAlias ? ` and “${detectedModelAlias}”` : ""} was found on this PC. Choose “Configure and start detected model” on the chat screen to use it.`,
+              )}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectMenu
+              value={runtimeBackend}
+              onChange={(v) => {
+                const next = v as RuntimeBackend;
+                setUserPickedBackend(true);
+                setRuntimeBackend(next);
+                setRuntimeRelease(null);
+              }}
+              size="sm"
+              className="w-[210px]"
+              options={[
+                {
+                  value: "cuda",
+                  label: tr(lang, "NVIDIA CUDA 12（推奨・DLL同梱）", "NVIDIA CUDA 12 (with cudart)"),
+                },
+                {
+                  value: "vulkan",
+                  label: tr(lang, "Vulkan（AMD / Intel / 汎用GPU）", "Vulkan (AMD / Intel / Any GPU)"),
+                },
+                {
+                  value: "cpu",
+                  label: tr(lang, "CPU のみ（GPU なし環境）", "CPU Only (No GPU required)"),
+                },
+              ]}
+              ariaLabel={tr(lang, "推論ランタイム", "Inference runtime")}
+            />
+            <button
+              type="button"
+              disabled={checkingRuntime || isInstallingRuntime}
+              onClick={() => void handleCheckRuntime()}
+              className="rounded-md border px-2.5 py-1.5 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              {checkingRuntime
+                ? tr(lang, "確認中...", "Checking...")
+                : tr(lang, "最新版を確認", "Check Latest")}
+            </button>
+            {isInstallingRuntime ? (
+              <button
+                type="button"
+                onClick={() => void tauriApi.cancelHubDownload(RUNTIME_DOWNLOAD_ID)}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-400"
+              >
+                <X className="h-3 w-3" />
+                {tr(lang, "中止", "Cancel")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleInstallRuntime()}
+                className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-[11px] font-medium transition hover:opacity-90"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-fg)",
+                }}
+              >
+                <Download className="h-3 w-3" />
+                {tr(lang, "llama-server.exe を導入", "Install llama-server.exe")}
+              </button>
+            )}
+          </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInspectTarget(item.url);
-                        void handleInspect(item.url);
-                      }}
-                      className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
-                      style={{ borderColor: "var(--border-subtle)" }}
-                    >
-                      {tr(lang, "事前診断", "Check Fit")}
-                    </button>
-                    {isDownloading ? (
-                      <button
-                        type="button"
-                        onClick={() => void tauriApi.cancelHubDownload(item.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-400"
-                      >
-                        <X className="h-3 w-3" />
-                        {tr(lang, "中止", "Cancel")}
-                      </button>
-                    ) : prog?.phase === "done" && prog.savedPath ? (
-                      <button
-                        type="button"
-                        onClick={() => onApplyDownloadedModel(item.role, prog.savedPath!)}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-400"
-                      >
-                        <Check className="h-3 w-3" />
-                        {tr(lang, "設定に適用", "Apply")}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleDownload(item)}
-                        className="model-hub-download inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors"
-                        style={{
-                          backgroundColor: "var(--accent-soft)",
-                          borderColor: "var(--accent-border)",
-                          color: "var(--text-primary)",
-                        }}
-                      >
-                        <Download className="h-3 w-3" />
-                        {tr(lang, "導入", "Download")}
-                      </button>
-                    )}
-                  </div>
+          {runtimeRelease && (
+            <div
+              className="rounded-md border px-3 py-2 font-mono text-[10.5px]"
+              style={{
+                backgroundColor: "var(--bg-input)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <div>
+                {tr(lang, "最新リリース", "Latest Release")}:{" "}
+                <strong style={{ color: "var(--text-primary)" }}>
+                  {runtimeRelease.tag}
+                </strong>{" "}
+                · {runtimeRelease.primaryAsset.name} (
+                {(runtimeRelease.primaryAsset.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
+              </div>
+              {runtimeRelease.cudartAsset && (
+                <div>
+                  + {runtimeRelease.cudartAsset.name} (
+                  {(runtimeRelease.cudartAsset.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
                 </div>
+              )}
+            </div>
+          )}
 
-                {prog && prog.phase !== "cancelled" && (
-                  <div className="space-y-1">
-                    <div
-                      className="h-1.5 w-full overflow-hidden rounded-full"
-                      style={{ backgroundColor: "var(--slider-track)" }}
-                    >
-                      <div
-                        className="h-full rounded-full transition-all duration-150"
-                        style={{
-                          width: `${Math.min(100, Math.round(prog.percent))}%`,
-                          backgroundColor:
-                            prog.phase === "error" ? "#f43f5e" : "var(--accent)",
-                        }}
-                      />
-                    </div>
-                    <div
-                      className="flex items-center justify-between font-mono text-[10.5px]"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      <span>
-                        {prog.phase === "verifying"
-                          ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
-                          : prog.phase === "done"
-                            ? tr(lang, "完了", "Done")
-                            : prog.phase === "error"
-                              ? tr(lang, "失敗しました", "Failed")
-                              : `${prog.percent.toFixed(1)}%`}
-                      </span>
-                      {prog.totalBytes > 0 && (
-                        <span>
-                          {(prog.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
-                          {(prog.totalBytes / (1024 * 1024)).toFixed(1)} MB
-                        </span>
-                      )}
-                    </div>
-                  </div>
+          {runtimeProg && runtimeProg.phase !== "cancelled" && (
+            <div className="space-y-1">
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: "var(--slider-track)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{
+                    width: `${Math.min(100, Math.round(runtimeProg.percent))}%`,
+                    backgroundColor:
+                      runtimeProg.phase === "error" ? "#f43f5e" : "var(--accent)",
+                  }}
+                />
+              </div>
+              <div
+                className="flex items-center justify-between font-mono text-[10.5px]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <span>
+                  {runtimeProg.phase === "fetching"
+                    ? tr(lang, "公式リリース情報を取得中...", "Fetching official release...")
+                    : runtimeProg.phase === "verifying"
+                      ? tr(lang, "SHA-256 検証中...", "Verifying SHA-256...")
+                      : runtimeProg.phase === "extracting"
+                        ? tr(lang, "安全展開中...", "Extracting securely...")
+                        : runtimeProg.phase === "done"
+                          ? tr(lang, "導入完了", "Installed")
+                          : runtimeProg.phase === "error"
+                            ? tr(lang, "失敗しました", "Failed")
+                            : `${runtimeProg.percent.toFixed(1)}%`}
+                </span>
+                {runtimeProg.totalBytes > 0 && (
+                  <span>
+                    {(runtimeProg.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
+                    {(runtimeProg.totalBytes / (1024 * 1024)).toFixed(1)} MB
+                  </span>
                 )}
               </div>
-            );
-          })}
+            </div>
+          )}
+
+          {runtimeErr && <p className="text-[11px] text-rose-400">{runtimeErr}</p>}
         </div>
       </div>
     </div>

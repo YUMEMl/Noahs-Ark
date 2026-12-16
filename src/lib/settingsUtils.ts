@@ -1,44 +1,9 @@
-import type { LanguageMode, ServerLaunchConfig } from "../types/llm";
+import type { LanguageMode, ModelParams, ServerLaunchConfig } from "../types/llm";
 
 /**
- * Utilities for Settings navigation history, server log request masking,
+ * Utilities for server log request masking,
  * Claude Code / Anthropic bridge snippet escaping, and background completion notifications.
  */
-
-export interface SettingsHistoryState<T extends string> {
-  stack: T[];
-  index: number;
-}
-
-export function createSettingsHistory<T extends string>(
-  initial: T,
-): SettingsHistoryState<T> {
-  return { stack: [initial], index: 0 };
-}
-
-export function pushSettingsHistory<T extends string>(
-  state: SettingsHistoryState<T>,
-  next: T,
-): SettingsHistoryState<T> {
-  if (state.stack[state.index] === next) return state;
-  const trimmed = state.stack.slice(0, state.index + 1);
-  trimmed.push(next);
-  return { stack: trimmed, index: trimmed.length - 1 };
-}
-
-export function goBackSettingsHistory<T extends string>(
-  state: SettingsHistoryState<T>,
-): SettingsHistoryState<T> {
-  if (state.index <= 0) return state;
-  return { ...state, index: state.index - 1 };
-}
-
-export function goForwardSettingsHistory<T extends string>(
-  state: SettingsHistoryState<T>,
-): SettingsHistoryState<T> {
-  if (state.index >= state.stack.length - 1) return state;
-  return { ...state, index: state.index + 1 };
-}
 
 /**
  * Masks potentially sensitive request payloads, prompts, API keys, and bearer tokens
@@ -517,4 +482,36 @@ export function applyDownloadedModelToServerConfig(
     };
   }
   return next;
+}
+
+/**
+ * 今のパラメータとすべての値が同じプリセットを返す（無ければ null）。
+ * キーの順番と「未設定（undefined / null）」の書き方の違いは無視する。
+ */
+export function findMatchingParamPreset<T extends { params: ModelParams }>(
+  params: ModelParams | null | undefined,
+  presets: readonly T[],
+): T | null {
+  if (!params) return null;
+  const current = params as unknown as Record<string, unknown>;
+  for (const preset of presets) {
+    const candidate = preset.params as unknown as Record<string, unknown>;
+    const keys = new Set([...Object.keys(current), ...Object.keys(candidate)]);
+    let same = true;
+    for (const key of keys) {
+      const a = current[key] ?? null;
+      const b = candidate[key] ?? null;
+      // stop（配列）などは中身で比べる
+      const equal =
+        typeof a === "object" || typeof b === "object"
+          ? JSON.stringify(a) === JSON.stringify(b)
+          : Object.is(a, b);
+      if (!equal) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return preset;
+  }
+  return null;
 }

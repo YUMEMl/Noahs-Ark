@@ -194,6 +194,13 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
 
   return (
   <>
+    <p className="px-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+      {tr(
+        lang,
+        "ここで変えた値は、今のチャットとこれから作るチャットの両方に使われます。右のインスペクターの「推論」タブと同じ設定です。",
+        "Changes here apply to the current chat and to new chats. These are the same settings as the inspector's Inference tab.",
+      )}
+    </p>
     <GroupSheet
       label={tr(lang, "プリセット", "Presets")}
       action={
@@ -460,7 +467,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         </div>
         <div className="sampling-param-field">
           <label className="mb-1 block text-xs font-medium">
-            {tr(lang, "推論の深さ (Reasoning effort)", "Reasoning effort")}
+            {tr(lang, "推論の深さ", "Reasoning effort")}
           </label>
           <SelectMenu
             value={activeParams.reasoningEffort ?? ""}
@@ -475,11 +482,11 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             className="w-full"
             options={[
               { value: "", label: tr(lang, "自動", "Auto") },
-              { value: "low", label: "low" },
-              { value: "medium", label: "medium" },
-              { value: "high", label: "high" },
+              { value: "low", label: tr(lang, "低", "Low") },
+              { value: "medium", label: tr(lang, "中", "Medium") },
+              { value: "high", label: tr(lang, "高", "High") },
             ]}
-            ariaLabel="Reasoning effort"
+            ariaLabel={tr(lang, "推論の深さ", "Reasoning effort")}
           />
         </div>
         <div className="sampling-param-field">
@@ -530,13 +537,13 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             <Gauge className="context-length-icon" aria-hidden="true" />
             <div>
               <div className="context-length-title">
-                {tr(lang, "コンテキスト長", "Context length")}
+                {tr(lang, "モデルに送る履歴の上限", "Max history sent to the model")}
               </div>
               <p className="context-length-description">
                 {tr(
                   lang,
-                  "会話でモデルが参照できる量です。長くするとメモリ使用量が増えます。",
-                  "Controls how much of the conversation the model can use. Longer context uses more memory.",
+                  "これを超える古い会話は送りません。ローカルサーバーのコンテキスト長（設定 > ローカルサーバー）より大きくしても効果はありません。",
+                  "Older messages beyond this are not sent. Setting it above the local server's context length (Settings > Local server) has no effect.",
                 )}
               </p>
             </div>
@@ -556,7 +563,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                 void patchParams({ contextLimit: v && v >= 512 ? v : null });
               }}
               placeholder={tr(lang, "手動入力", "Custom")}
-              aria-label={tr(lang, "コンテキスト長を数値で入力", "Enter context length")}
+              aria-label={tr(lang, "履歴の上限をトークン数で入力", "Enter the history limit in tokens")}
               className="context-length-number font-mono"
               style={inputStyle}
             />

@@ -162,7 +162,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
       }}
     >
       <div
-        className="w-full max-w-[600px] overflow-hidden rounded-xl border shadow-2xl"
+        className="w-full max-w-[600px] overflow-hidden rounded-xl border shadow-[var(--shadow-lg)]"
         style={{
           backgroundColor: "var(--bg-elevated)",
           borderColor: "var(--border-strong)",

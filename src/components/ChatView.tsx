@@ -540,7 +540,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                       }}
                     >
                       <Download className="h-3 w-3" />
-                      {tr(lang, "ランタイム＆モデル導入", "Install Runtime & Model")}
+                      {tr(lang, "モデルを入れる", "Install a model")}
                     </button>
                     <button
                       type="button"
@@ -598,7 +598,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
     <div className="relative flex flex-1 flex-col overflow-hidden">
       {chatSearchOpen && (
         <div
-          className="animate-popover-in absolute right-4 top-3 z-30 flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 shadow-lg sm:right-6"
+          className="animate-popover-in absolute right-4 top-3 z-30 flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 shadow-[var(--shadow-lg)] sm:right-6"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-strong)",
@@ -818,7 +818,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   onOpenSettings && (
                     <button
                       type="button"
-                      onClick={() => onOpenSettings("runtime")}
+                      onClick={() => onOpenSettings("server")}
                       className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-opacity hover:opacity-85"
                       style={{
                         backgroundColor: "var(--accent)",

@@ -10,6 +10,7 @@ import type {
   FontSizeMode,
 } from "../../types/llm";
 import { ToggleSwitch } from "../ToggleSwitch";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import {
   ACCENT_OPTIONS,
   GroupSheet,
@@ -141,34 +142,15 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
             )}
           </p>
         </div>
-        <div className="flex gap-1.5">
-          {(
-            [
-              { id: "ja", label: "日本語" },
-              { id: "en", label: "English" },
-            ] as const
-          ).map((opt) => {
-            const active = lang === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => void patchUi({ language: opt.id })}
-                className="rounded-md border px-3 py-1 text-xs transition-colors duration-100"
-                style={{
-                  backgroundColor: active
-                    ? "var(--nav-active-bg)"
-                    : "transparent",
-                  borderColor: active
-                    ? "var(--accent)"
-                    : "var(--border-subtle)",
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          value={lang}
+          ariaLabel={tr(lang, "表示言語", "Display language")}
+          onChange={(v) => void patchUi({ language: v })}
+          options={[
+            { value: "ja", label: "日本語" },
+            { value: "en", label: "English" },
+          ]}
+        />
       </div>
       <div
         className="flex items-center justify-between gap-4 px-4 py-3"
@@ -425,37 +407,16 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
         <span className="text-xs font-medium">
           {tr(lang, "本文サイズ", "Text Size")}
         </span>
-        <div className="flex gap-1.5">
-          {(
-            [
-              { id: "sm", label: tr(lang, "小", "Small") },
-              { id: "md", label: tr(lang, "標準", "Medium") },
-              { id: "lg", label: tr(lang, "大", "Large") },
-            ] as const
-          ).map((opt) => {
-            const active = (ui.fontSize ?? "md") === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() =>
-                  void patchUi({ fontSize: opt.id as FontSizeMode })
-                }
-                className="rounded-md border px-3.5 py-1 text-xs transition-colors duration-100"
-                style={{
-                  backgroundColor: active
-                    ? "var(--nav-active-bg)"
-                    : "transparent",
-                  borderColor: active
-                    ? "var(--accent)"
-                    : "var(--border-subtle)",
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl
+          value={ui.fontSize ?? "md"}
+          ariaLabel={tr(lang, "文字サイズ", "Text size")}
+          onChange={(v) => void patchUi({ fontSize: v as FontSizeMode })}
+          options={[
+            { value: "sm", label: tr(lang, "小", "Small") },
+            { value: "md", label: tr(lang, "標準", "Medium") },
+            { value: "lg", label: tr(lang, "大", "Large") },
+          ]}
+        />
       </div>
     </GroupSheet>
 
@@ -502,7 +463,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           </p>
         </div>
         <ToggleSwitch
-          checked={ui.showCodeLineNumbers !== false}
+          checked={ui.showCodeLineNumbers === true}
           onChange={(v) => void patchUi({ showCodeLineNumbers: v })}
           ariaLabel={tr(lang, "コード行番号を表示", "Show code line numbers")}
         />
