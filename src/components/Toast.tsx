@@ -15,6 +15,7 @@ export function ToastBanner() {
   return (
     <div className="pointer-events-none fixed bottom-9 right-4 z-[60] flex justify-end">
       <div
+        key={toast.message}
         role="status"
         aria-live="polite"
         className="animate-toast-in pointer-events-auto flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium"

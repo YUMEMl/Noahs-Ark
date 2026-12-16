@@ -185,14 +185,15 @@ html.light[data-accent="monochrome"] {
 
 html[data-accent="blue"],
 html[data-accent="indigo"] {
-  /* Keep crisp neutral chrome; reserve subtle tint for focus/active indicators */
-  --accent: #e4e4e7;
-  --accent-hover: #ffffff;
-  --accent-fg: #09090b;
-  --accent-soft: rgba(255, 255, 255, 0.085);
-  --accent-border: rgba(255, 255, 255, 0.24);
-  --nav-accent-bg: rgba(255, 255, 255, 0.11);
-  --nav-accent-text: #fafafa;
+  /* Same structure as the dark Emerald/Amber palettes: a real hue on dark
+     surfaces, with a dark foreground so text on --accent keeps AA contrast. */
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-fg: #020817;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.46);
+  --nav-accent-bg: #2563eb;
+  --nav-accent-text: #ffffff;
 }
 html.light[data-accent="blue"],
 html.light[data-accent="indigo"] {
@@ -313,6 +314,23 @@ body,
 .animate-popover-top {
   animation: popoverIn var(--dur-fast) var(--ease-snappy) both;
   transform-origin: top center;
+}
+
+/* Toast: anchored bottom-right, so it rises a little further than popovers */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toastIn var(--dur-normal) var(--ease-snappy) both;
+  transform-origin: bottom right;
 }
 
 /* Smooth CSS Grid Accordion (0fr -> 1fr) */

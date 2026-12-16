@@ -29,11 +29,21 @@ const ArtifactPreview = lazy(() =>
     default: m.ArtifactPreview,
   })),
 );
-const CommandPalette = lazy(() =>
+// Loaders are kept as named functions so the same import can be warmed up
+// during idle time (see the preload effect in App) before the user opens it.
+const loadCommandPalette = () =>
   import("./components/CommandPalette").then((m) => ({
     default: m.CommandPalette,
-  })),
-);
+  }));
+const loadRightDrawer = () =>
+  import("./components/RightDrawer").then((m) => ({
+    default: m.RightDrawer,
+  }));
+const loadSettingsModal = () =>
+  import("./components/SettingsModal").then((m) => ({
+    default: m.SettingsModal,
+  }));
+const CommandPalette = lazy(loadCommandPalette);
 const CompareView = lazy(() =>
   import("./components/CompareView").then((m) => ({
     default: m.CompareView,
@@ -44,16 +54,9 @@ const QuickAskModal = lazy(() =>
     default: m.QuickAskModal,
   })),
 );
-const RightDrawer = lazy(() =>
-  import("./components/RightDrawer").then((m) => ({
-    default: m.RightDrawer,
-  })),
-);
-const SettingsModal = lazy(() =>
-  import("./components/SettingsModal").then((m) => ({
-    default: m.SettingsModal,
-  })),
-);
+const RightDrawer = lazy(loadRightDrawer);
+const SettingsModal = lazy(loadSettingsModal);
+import { DrawerFallback, SettingsFallback } from "./components/LazyFallbacks";
 import {
   formatSessionAsMarkdown,
   triggerTextDownload,
@@ -276,6 +279,22 @@ export default function App() {
       clampPanelWidth(viewportWidth - clientX, INSPECTOR_WIDTH_MIN, max),
     );
   };
+
+  // Warm up the lazily loaded panels once the UI is idle, so the first open of
+  // the inspector / settings / command palette does not wait on chunk evaluation.
+  useEffect(() => {
+    const preload = () => {
+      void loadRightDrawer();
+      void loadSettingsModal();
+      void loadCommandPalette();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(preload, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(preload, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     try {
@@ -915,7 +934,7 @@ export default function App() {
       {/* メインワークスペース または 全画面設定ビュー */}
       {settingsOpen ? (
         <div className="flex min-h-0 flex-1 overflow-hidden select-text">
-          <Suspense fallback={<div className="flex-1" />}>
+          <Suspense fallback={<SettingsFallback />}>
             <SettingsModal
               tab={activeSettingsTab}
               onNavigate={navigateSettings}
@@ -1023,7 +1042,7 @@ export default function App() {
               inert={!rightDrawerOpen}
             >
               {inspectorMounted && (
-                <Suspense fallback={null}>
+                <Suspense fallback={<DrawerFallback />}>
                   <RightDrawer />
                 </Suspense>
               )}
