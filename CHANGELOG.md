@@ -2,6 +2,22 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.10] - 2026-12-17
+
+### Changed & Improved
+- **Native Window Behaviour Instead of a Browser Tab (`native_webview.rs`, `NativeContextMenu.tsx`, `contextMenu.ts`, `index.css`)**:
+  - Turned off WebView2 browser accelerator keys at startup, so `Ctrl+R` / `F5` no longer reload the app (and drop the draft), `Ctrl+P` no longer prints and `Ctrl+F` no longer opens find-in-page; editing keys (`Ctrl+C` / `Ctrl+V` / `Ctrl+Z` / `Ctrl+A`) and the app's own shortcuts keep working.
+  - Replaced the browser right-click menu (Back, Reload, Save as, Print, "Copy link to highlight") with the app's own menu: **Cut / Copy / Paste / Select all** in text fields (never copying from password fields or pasting into read-only ones), **Copy** for selected text, **Open in browser / Copy link** for links, and nothing on blank areas; arrow keys, `Enter`, `Esc`, the Menu key and `Shift+F10` are supported.
+  - Disabled WebView2 autofill suggestions and password saving, and blocked bare browser pop-up windows from middle-click or `window.open`; user-initiated `http(s)` links open in the default browser instead.
+  - Granted clipboard read to the app page only (denied to sandboxed artifact previews), so **Paste** and Quick Ask's clipboard actions work without a browser permission prompt.
+  - Images and links can no longer be dragged out of the window, and window chrome (buttons, sidebar, titlebar, Inspector tabs) is no longer selectable text.
+- **Website Mockups Match the Real App (`site/`)**:
+  - Rebuilt the app mockups in the real light theme with the real titlebar, sidebar icons, composer (model, permission icon, Agent / Web pills), welcome line and built-in prompt presets, and remade the Inspector mockup as the actual **Server** tab; its copy no longer mentions settings that live elsewhere.
+
+### Fixed
+- **GitHub Pages Deploy (`.github/workflows/pages.yml`)**:
+  - Split the upload and deploy steps into separate `build` and `deploy` jobs, fixing intermittent "No artifacts named github-pages" deploy failures.
+
 ## [3.2.9] - 2026-12-17
 
 ### Changed & Improved
