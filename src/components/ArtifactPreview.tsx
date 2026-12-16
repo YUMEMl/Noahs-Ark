@@ -81,7 +81,9 @@ export function ArtifactPreview() {
                   ? isLight
                     ? "bg-white text-zinc-900 shadow-sm"
                     : "bg-white/[0.14] text-white"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  : isLight
+                    ? "text-zinc-600 hover:text-zinc-900"
+                    : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <Eye className="h-3 w-3" />
@@ -95,7 +97,9 @@ export function ArtifactPreview() {
                   ? isLight
                     ? "bg-white text-zinc-900 shadow-sm"
                     : "bg-white/[0.14] text-white"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  : isLight
+                    ? "text-zinc-600 hover:text-zinc-900"
+                    : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <Code2 className="h-3 w-3" />
@@ -106,7 +110,11 @@ export function ArtifactPreview() {
           <button
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
-            className="rounded-md p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            className={`rounded-md p-1.5 ${
+              isLight
+                ? "text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900"
+                : "text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            }`}
             title={tr(lang, "プレビューを再読込", "Reload preview")}
             aria-label={tr(lang, "プレビューを再読込", "Reload preview")}
           >
@@ -115,7 +123,11 @@ export function ArtifactPreview() {
           <button
             type="button"
             onClick={handleDownload}
-            className="rounded-md p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            className={`rounded-md p-1.5 ${
+              isLight
+                ? "text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900"
+                : "text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            }`}
             title={tr(lang, "ファイルとして保存", "Save as file")}
             aria-label={tr(lang, "ファイルとして保存", "Download artifact")}
           >
@@ -124,7 +136,11 @@ export function ArtifactPreview() {
           <button
             type="button"
             onClick={() => setActiveArtifact(null)}
-            className="rounded-md p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            className={`rounded-md p-1.5 ${
+              isLight
+                ? "text-zinc-500 hover:bg-black/[0.06] hover:text-zinc-900"
+                : "text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
+            }`}
             title={tr(lang, "プレビューを閉じる", "Close preview")}
             aria-label={tr(lang, "プレビューを閉じる", "Close preview")}
           >

@@ -224,7 +224,6 @@ describe("UI component render smoke & design-system invariants", () => {
             { title: "Run NIAH", status: "in_progress" },
           ],
         }}
-        isLight={false}
         isStreaming
       />,
     );
@@ -348,6 +347,14 @@ describe("UI component render smoke & design-system invariants", () => {
         );
         expect(html).toContain("w-[240px]");
         expect(html).not.toMatch(/<select\b/i);
+        if (entry.id === "general") {
+          expect(html).toContain(
+            lang === "ja" ? "更新を確認" : "Check for updates",
+          );
+        }
+        if (entry.id === "params") {
+          expect(html).toContain("sampling-slider-input");
+        }
         if (entry.id === "connection") {
           expect(html).toContain("256K");
           expect(html).toContain("128K");
@@ -362,14 +369,29 @@ describe("UI component render smoke & design-system invariants", () => {
     }
   });
 
-  test("RightDrawer (all 4 tabs), InputBar, and CompareView render cleanly without legacy blue buttons or <select>", () => {
+  test("RightDrawer (all 5 tabs + log masking), InputBar, and CompareView render cleanly without legacy blue buttons or <select>", () => {
     seedStore("en", true);
-    for (const tab of ["params", "rag", "memory", "server"] as const) {
+    const cfg = useChatStore.getState().config!;
+    useChatStore.setState({
+      config: {
+        ...cfg,
+        ui: { ...cfg.ui, maskServerLogs: true },
+      },
+      serverStatus: {
+        ...useChatStore.getState().serverStatus,
+        logs: ['slot 0: prompt="TOP_SECRET_USER_PROMPT"'],
+      },
+    });
+    for (const tab of ["params", "rag", "memory", "server", "changes"] as const) {
       useChatStore.setState({ rightDrawerTab: tab });
       const html = renderStatic(<RightDrawer />);
       expect(html).not.toMatch(/<select\b/i);
       if (tab === "server") {
         expect(html).toContain("256K");
+        expect(html).not.toContain("TOP_SECRET_USER_PROMPT");
+      }
+      if (tab === "changes") {
+        expect(html).toContain("File changes");
       }
     }
 

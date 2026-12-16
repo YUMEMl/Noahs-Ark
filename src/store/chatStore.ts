@@ -40,6 +40,7 @@ import type {
 } from "../types/llm";
 
 export type ConnectionStatus = "idle" | "connected" | "error";
+export type RightDrawerTab = "params" | "rag" | "memory" | "server" | "changes";
 
 export interface CompareSlotResult {
   content: string;
@@ -86,7 +87,7 @@ interface ChatStore {
 
   compareMode: boolean;
   compareResults: Record<"left" | "right", CompareSlotResult>;
-  rightDrawerTab: "params" | "rag" | "memory" | "server";
+  rightDrawerTab: RightDrawerTab;
 
   streamingMessages: Record<string, ChatMessage>;
   pendingCommandApproval: CommandApprovalRequest | null;
@@ -102,8 +103,8 @@ interface ChatStore {
   init: () => Promise<() => void>;
   setCompareMode: (enabled: boolean) => void;
   setActiveArtifact: (artifact: ArtifactPayload | null) => void;
-  setRightDrawerTab: (tab: "params" | "rag" | "memory" | "server") => void;
-  openRightDrawerTab: (tab: "params" | "rag" | "memory" | "server") => Promise<void>;
+  setRightDrawerTab: (tab: RightDrawerTab) => void;
+  openRightDrawerTab: (tab: RightDrawerTab) => Promise<void>;
   autoDiscoverAndConnect: () => Promise<boolean>;
   refreshGpuTelemetry: () => Promise<void>;
   runCompare: (

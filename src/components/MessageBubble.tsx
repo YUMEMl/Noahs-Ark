@@ -89,7 +89,9 @@ function BranchNav({
         type="button"
         disabled={disabled || !prevId}
         onClick={() => prevId && onSwitchBranch(prevId)}
-        className="rounded p-0.5 hover:text-zinc-100 disabled:opacity-30"
+        className={`rounded p-0.5 disabled:opacity-30 ${
+          isLight ? "hover:text-zinc-900" : "hover:text-zinc-100"
+        }`}
         title="Previous branch"
       >
         <ChevronLeft className="h-3 w-3" />
@@ -101,7 +103,9 @@ function BranchNav({
         type="button"
         disabled={disabled || !nextId}
         onClick={() => nextId && onSwitchBranch(nextId)}
-        className="rounded p-0.5 hover:text-zinc-100 disabled:opacity-30"
+        className={`rounded p-0.5 disabled:opacity-30 ${
+          isLight ? "hover:text-zinc-900" : "hover:text-zinc-100"
+        }`}
         title="Next branch"
       >
         <ChevronRight className="h-3 w-3" />
@@ -530,12 +534,18 @@ function CodeBlock({
             </div>
           </div>
           {execResult.stdout && (
-            <pre className="!my-0 max-h-48 overflow-auto whitespace-pre-wrap text-zinc-200">
+            <pre
+              className="!my-0 max-h-48 overflow-auto whitespace-pre-wrap"
+              style={{ color: "var(--text-primary)" }}
+            >
               {execResult.stdout}
             </pre>
           )}
           {execResult.stderr && (
-            <pre className="!my-1 max-h-36 overflow-auto whitespace-pre-wrap text-rose-300">
+            <pre
+              className="!my-1 max-h-36 overflow-auto whitespace-pre-wrap"
+              style={{ color: "var(--activity-error)" }}
+            >
               {execResult.stderr}
             </pre>
           )}
@@ -754,14 +764,18 @@ function MessageBubbleInner({
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
-                  className="flex items-center gap-1 hover:text-zinc-200"
+                  className={`flex items-center gap-1 ${
+                    isLight ? "hover:text-zinc-900" : "hover:text-zinc-200"
+                  }`}
                 >
                   {copied ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
+                    <Check className="h-3 w-3 text-emerald-500" />
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
-                  {copied ? "Copied" : "Copy"}
+                  {copied
+                    ? tr(lang, "コピー済", "Copied")
+                    : tr(lang, "コピー", "Copy")}
                 </button>
                 {onEditResend && (
                   <button
@@ -770,20 +784,22 @@ function MessageBubbleInner({
                       setDraft(message.content);
                       setEditing(true);
                     }}
-                    className="flex items-center gap-1 hover:text-zinc-200"
+                    className={`flex items-center gap-1 ${
+                      isLight ? "hover:text-zinc-900" : "hover:text-zinc-200"
+                    }`}
                   >
                     <Pencil className="h-3 w-3" />
-                    Edit
+                    {tr(lang, "編集", "Edit")}
                   </button>
                 )}
                 {onDelete && (
                   <button
                     type="button"
                     onClick={() => onDelete(message.id)}
-                    className="flex items-center gap-1 hover:text-rose-400"
+                    className="flex items-center gap-1 hover:text-rose-500"
                   >
                     <Trash2 className="h-3 w-3" />
-                    Delete
+                    {tr(lang, "削除", "Delete")}
                   </button>
                 )}
               </div>

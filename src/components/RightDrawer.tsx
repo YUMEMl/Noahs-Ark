@@ -21,8 +21,8 @@ import {
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { localizeParamPreset } from "../lib/presetLocalization";
-import { withSyncedModelPath } from "../lib/settingsUtils";
-import { useChatStore } from "../store/chatStore";
+import { maskServerLogLine, withSyncedModelPath } from "../lib/settingsUtils";
+import { type RightDrawerTab, useChatStore } from "../store/chatStore";
 import {
   GBNF_PRESETS,
   type RagIndexReport,
@@ -32,7 +32,7 @@ import { ToggleSwitch } from "./ToggleSwitch";
 import { SamplingNumberInput } from "./ui/SamplingNumberInput";
 import { SelectMenu } from "./ui/SelectMenu";
 
-type DrawerTab = "params" | "rag" | "memory" | "server" | "changes";
+type DrawerTab = RightDrawerTab;
 
 /**
  * Flat native right inspector drawer.
@@ -75,7 +75,7 @@ export function RightDrawer() {
   );
 
   const [memoryInput, setMemoryInput] = useState("");
-  const [activeTab, setActiveTab] = useState<DrawerTab>(tab);
+  const activeTab: DrawerTab = tab;
   const [expandedChangeId, setExpandedChangeId] = useState<string | null>(null);
   const [revertingChangeId, setRevertingChangeId] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -93,15 +93,15 @@ export function RightDrawer() {
   const [binPath, setBinPath] = useState("");
   const [modelPath, setModelPath] = useState("");
   const [port, setPort] = useState(1235);
+  const [portInput, setPortInput] = useState("1235");
   const [ctxSize, setCtxSize] = useState(32768);
+  const [ctxInput, setCtxInput] = useState("32768");
   const [gpuLayers, setGpuLayers] = useState(99);
   const [kvType, setKvType] = useState("q8_0");
   const [flashAttn, setFlashAttn] = useState(true);
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
   const [sysPromptOpen, setSysPromptOpen] = useState(false);
-
-  useEffect(() => setActiveTab(tab), [tab]);
 
   // App.tsx の単一 6 秒タイマーで定期更新されるため、ここでは開いた直後の即時取得のみ行う
   useEffect(() => {
@@ -113,7 +113,9 @@ export function RightDrawer() {
     setBinPath(config.server.binaryPath);
     setModelPath(config.server.modelPath);
     setPort(config.server.port);
+    setPortInput(String(config.server.port));
     setCtxSize(config.server.ctxSize);
+    setCtxInput(String(config.server.ctxSize));
     setGpuLayers(config.server.gpuLayers);
     setKvType(config.server.kvCacheType);
     setFlashAttn(config.server.flashAttn);
@@ -288,10 +290,7 @@ export function RightDrawer() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setActiveTab(item.id);
-                  if (item.id !== "changes") setTab(item.id);
-                }}
+                onClick={() => setTab(item.id)}
                 className={`inspector-tab flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-all duration-150 ${
                   active ? "is-active shadow-sm" : "opacity-70 hover:opacity-100"
                 }`}
@@ -1402,9 +1401,27 @@ export function RightDrawer() {
                   </label>
                   <input
                     type="number"
-                    value={port}
-                    onChange={(e) => setPort(Number(e.target.value))}
-                    onBlur={() => void updateServerConfig(buildServerCfg())}
+                    min={1}
+                    max={65535}
+                    value={portInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setPortInput(raw);
+                      const parsed = Number.parseInt(raw, 10);
+                      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
+                        setPort(parsed);
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number.parseInt(portInput.trim(), 10);
+                      const valid =
+                        Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
+                          ? parsed
+                          : port || 1235;
+                      setPort(valid);
+                      setPortInput(String(valid));
+                      void updateServerConfig({ ...buildServerCfg(), port: valid });
+                    }}
                     className={`${inputCls} font-mono`}
                     style={inputStyle}
                   />
@@ -1418,9 +1435,27 @@ export function RightDrawer() {
                   </label>
                   <input
                     type="number"
-                    value={ctxSize}
-                    onChange={(e) => setCtxSize(Number(e.target.value))}
-                    onBlur={() => void updateServerConfig(buildServerCfg())}
+                    min={256}
+                    step={1024}
+                    value={ctxInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setCtxInput(raw);
+                      const parsed = Number.parseInt(raw, 10);
+                      if (Number.isFinite(parsed) && parsed >= 256 && parsed <= 2097152) {
+                        setCtxSize(parsed);
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number.parseInt(ctxInput.trim(), 10);
+                      const valid =
+                        Number.isFinite(parsed) && parsed >= 256
+                          ? Math.min(2097152, parsed)
+                          : ctxSize || 32768;
+                      setCtxSize(valid);
+                      setCtxInput(String(valid));
+                      void updateServerConfig({ ...buildServerCfg(), ctxSize: valid });
+                    }}
                     className={`${inputCls} font-mono`}
                     style={inputStyle}
                   />
@@ -1437,6 +1472,7 @@ export function RightDrawer() {
                           type="button"
                           onClick={() => {
                             setCtxSize(preset.value);
+                            setCtxInput(String(preset.value));
                             void updateServerConfig({
                               ...buildServerCfg(),
                               ctxSize: preset.value,
@@ -1477,7 +1513,7 @@ export function RightDrawer() {
                 />
               </div>
 
-              {serverStatus.running ? (
+              {serverStatus.running || serverStatus.phase === "starting" ? (
                 <button
                   type="button"
                   onClick={() => void handleStopServer()}
@@ -1521,7 +1557,10 @@ export function RightDrawer() {
                     {tr(lang, "ログなし", "No logs")}
                   </span>
                 ) : (
-                  serverStatus.logs.map((line, i) => (
+                  (config.ui.maskServerLogs
+                    ? serverStatus.logs.map(maskServerLogLine)
+                    : serverStatus.logs
+                  ).map((line, i) => (
                     <div key={i} className="break-all">
                       {line}
                     </div>

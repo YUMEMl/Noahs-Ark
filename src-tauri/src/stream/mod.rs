@@ -167,6 +167,17 @@ impl<F: FnMut(StreamEvent)> StreamEventCoalescer<F> {
         self.flush_at(Instant::now());
     }
 
+    /// 次のトークン到着が途切れた場合でも、最小間隔を超えた保留中デルタを遅延なく排出する
+    pub(crate) fn flush_if_expired(&mut self, now: Instant) {
+        if self.pending.is_some()
+            && self
+                .last_emit
+                .is_none_or(|t| now.duration_since(t) >= self.min_interval)
+        {
+            self.flush_at(now);
+        }
+    }
+
     fn flush_at(&mut self, now: Instant) {
         if let Some(ev) = self.pending.take() {
             (self.emit)(ev);
@@ -178,6 +189,14 @@ impl<F: FnMut(StreamEvent)> StreamEventCoalescer<F> {
 impl<F: FnMut(StreamEvent)> Drop for StreamEventCoalescer<F> {
     fn drop(&mut self) {
         self.flush();
+    }
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -209,13 +228,25 @@ pub async fn stream_chat_completion(
         .map(|s| Arc::clone(s.inner()));
     let app_for_approval = app.clone();
     let app_for_stream = app.clone();
-    let coalescer = std::sync::Mutex::new(StreamEventCoalescer::new(
+    let flush_interval = std::time::Duration::from_millis(32);
+    let coalescer = Arc::new(std::sync::Mutex::new(StreamEventCoalescer::new(
         move |ev| {
             let _ = app_for_stream.emit(STREAM_EVENT_NAME, &ev);
         },
-        std::time::Duration::from_millis(32),
+        flush_interval,
         512,
-    ));
+    )));
+    let coalescer_for_tick = Arc::clone(&coalescer);
+    let _ticker_guard = AbortOnDrop(tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(flush_interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            if let Ok(mut guard) = coalescer_for_tick.lock() {
+                guard.flush_if_expired(Instant::now());
+            }
+        }
+    }));
     let outcome = stream_chat_completion_with_sink_and_approval(
         |ev| {
             if let Ok(mut guard) = coalescer.lock() {

@@ -118,7 +118,12 @@ export function CompareView() {
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-200">{label}</span>
+            <span
+              className="text-xs font-semibold"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {label}
+            </span>
             <div className="flex items-center gap-2">
               {models.length > 0 ? (
                 <SelectMenu

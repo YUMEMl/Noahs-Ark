@@ -179,12 +179,18 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                   if (e.key === "Escape") setEditingId(null);
                 }}
                 autoFocus
-                className="min-w-0 flex-1 rounded border border-white/25 bg-black/40 px-1.5 py-0.5 text-xs text-white outline-none"
+                className="min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs outline-none"
+                style={{
+                  backgroundColor: "var(--bg-input)",
+                  borderColor: "var(--accent-border)",
+                  color: "var(--text-primary)",
+                }}
               />
               <button
                 type="button"
                 onClick={() => void commitRename()}
-                className="p-0.5 text-emerald-300 hover:text-white"
+                className="p-0.5 hover:opacity-80"
+                style={{ color: "var(--activity-success)" }}
                 aria-label="Save title"
               >
                 <Check className="h-3.5 w-3.5" />

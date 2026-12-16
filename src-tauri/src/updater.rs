@@ -517,6 +517,15 @@ where
         return Err("[SECURITY_BLOCKED] Update file exceeds maximum allowed size (256 MiB).".to_string());
     }
 
+    on_progress(AppUpdateProgressEvent {
+        phase: "downloading".to_string(),
+        downloaded_bytes: 0,
+        total_bytes,
+        percent: 0.0,
+        message: filename.to_string(),
+        error: None,
+    });
+
     let mut file = tokio::fs::File::create(&part_path)
         .await
         .map_err(|e| format!("Failed to create staging file: {}", e))?;

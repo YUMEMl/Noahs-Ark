@@ -998,3 +998,41 @@ fn in_memory_file_checkpoints_are_bounded_to_100_newest() {
     state.save_file_checkpoints(cps);
     assert_eq!(state.in_memory_checkpoint_count(), 100);
 }
+
+#[test]
+fn stream_event_coalescer_flush_if_expired_releases_trailing_token_after_pause() {
+    use super::StreamEventCoalescer;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    let emitted = Rc::new(RefCell::new(Vec::<StreamEvent>::new()));
+    let sink = Rc::clone(&emitted);
+    let interval = Duration::from_millis(32);
+    let mut coalescer = StreamEventCoalescer::new(move |ev| sink.borrow_mut().push(ev), interval, 512);
+
+    // Token 1 emits immediately
+    coalescer.push(StreamEvent::Chunk {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "First ".to_string(),
+    });
+    assert_eq!(emitted.borrow().len(), 1);
+
+    // Token 2 arrives immediately after and buffers
+    coalescer.push(StreamEvent::Chunk {
+        session_id: "s1".to_string(),
+        message_id: "m1".to_string(),
+        delta: "Second".to_string(),
+    });
+    assert_eq!(emitted.borrow().len(), 1);
+
+    // Before interval expiry, pending stays buffered
+    coalescer.flush_if_expired(Instant::now());
+    assert_eq!(emitted.borrow().len(), 1);
+
+    // After interval expiry, trailing token flushes without needing a 3rd token
+    coalescer.flush_if_expired(Instant::now() + Duration::from_millis(40));
+    assert_eq!(emitted.borrow().len(), 2);
+    assert!(matches!(&emitted.borrow()[1], StreamEvent::Chunk { delta, .. } if delta == "Second"));
+}

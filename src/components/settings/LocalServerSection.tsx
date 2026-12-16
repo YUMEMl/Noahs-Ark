@@ -41,12 +41,25 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
   const [serverDraft, setServerDraft] = useState<ServerLaunchConfig>(
     config?.server ?? DEFAULT_SERVER_CONFIG,
   );
+  const [portInput, setPortInput] = useState(
+    String((config?.server ?? DEFAULT_SERVER_CONFIG).port),
+  );
+  const [ctxInput, setCtxInput] = useState(
+    String((config?.server ?? DEFAULT_SERVER_CONFIG).ctxSize),
+  );
+  const [routerPortInput, setRouterPortInput] = useState(
+    String((config?.server ?? DEFAULT_SERVER_CONFIG).routerPort ?? 1236),
+  );
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
   const [bridgeCopied, setBridgeCopied] = useState<string | null>(null);
 
   useEffect(() => {
-    if (config) setServerDraft(config.server);
+    if (!config) return;
+    setServerDraft(config.server);
+    setPortInput(String(config.server.port));
+    setCtxInput(String(config.server.ctxSize));
+    setRouterPortInput(String(config.server.routerPort ?? 1236));
   }, [config]);
 
   useEffect(() => {
@@ -414,15 +427,27 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
           </label>
           <input
             type="number"
-            value={serverDraft.port}
-            onChange={(e) =>
-              setServerDraft((s) => ({
-                ...s,
-                port: Number(e.target.value) || 1235,
-              }))
-            }
+            min={1}
+            max={65535}
+            value={portInput}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setPortInput(raw);
+              const parsed = Number.parseInt(raw, 10);
+              if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
+                setServerDraft((s) => ({ ...s, port: parsed }));
+              }
+            }}
             onBlur={() => {
-              void updateServerConfig(serverDraft);
+              const parsed = Number.parseInt(portInput.trim(), 10);
+              const valid =
+                Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
+                  ? parsed
+                  : serverDraft.port || 1235;
+              const next = { ...serverDraft, port: valid };
+              setPortInput(String(valid));
+              setServerDraft(next);
+              void updateServerConfig(next);
               onSavedPulse();
             }}
             className={`${inputCls} font-mono`}
@@ -435,16 +460,27 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
           </label>
           <input
             type="number"
+            min={256}
             step={1024}
-            value={serverDraft.ctxSize}
-            onChange={(e) =>
-              setServerDraft((s) => ({
-                ...s,
-                ctxSize: Number(e.target.value) || 8192,
-              }))
-            }
+            value={ctxInput}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setCtxInput(raw);
+              const parsed = Number.parseInt(raw, 10);
+              if (Number.isFinite(parsed) && parsed >= 256 && parsed <= 2097152) {
+                setServerDraft((s) => ({ ...s, ctxSize: parsed }));
+              }
+            }}
             onBlur={() => {
-              void updateServerConfig(serverDraft);
+              const parsed = Number.parseInt(ctxInput.trim(), 10);
+              const valid =
+                Number.isFinite(parsed) && parsed >= 256
+                  ? Math.min(2097152, parsed)
+                  : serverDraft.ctxSize || 32768;
+              const next = { ...serverDraft, ctxSize: valid };
+              setCtxInput(String(valid));
+              setServerDraft(next);
+              void updateServerConfig(next);
               onSavedPulse();
             }}
             className={`${inputCls} font-mono`}
@@ -467,6 +503,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                       ...serverDraft,
                       ctxSize: preset.value,
                     };
+                    setCtxInput(String(preset.value));
                     setServerDraft(next);
                     void updateServerConfig(next);
                     onSavedPulse();
@@ -1081,15 +1118,27 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 </label>
                 <input
                   type="number"
-                  value={serverDraft.routerPort ?? 1236}
-                  onChange={(e) =>
-                    setServerDraft((s) => ({
-                      ...s,
-                      routerPort: Number(e.target.value) || 1236,
-                    }))
-                  }
+                  min={1}
+                  max={65535}
+                  value={routerPortInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setRouterPortInput(raw);
+                    const parsed = Number.parseInt(raw, 10);
+                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
+                      setServerDraft((s) => ({ ...s, routerPort: parsed }));
+                    }
+                  }}
                   onBlur={() => {
-                    void updateServerConfig(serverDraft);
+                    const parsed = Number.parseInt(routerPortInput.trim(), 10);
+                    const valid =
+                      Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
+                        ? parsed
+                        : serverDraft.routerPort || 1236;
+                    const next = { ...serverDraft, routerPort: valid };
+                    setRouterPortInput(String(valid));
+                    setServerDraft(next);
+                    void updateServerConfig(next);
                     onSavedPulse();
                   }}
                   className={`${inputCls} font-mono`}
@@ -1300,7 +1349,10 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     : tr(lang, "コピー", "Copy")}
                 </button>
               </div>
-              <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
+              <pre
+                className="overflow-x-auto font-mono text-[10.5px] leading-relaxed"
+                style={{ color: "var(--text-primary)" }}
+              >
                 {psSnippet}
               </pre>
             </div>
@@ -1331,7 +1383,10 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     : tr(lang, "コピー", "Copy")}
                 </button>
               </div>
-              <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-zinc-300">
+              <pre
+                className="overflow-x-auto font-mono text-[10.5px] leading-relaxed"
+                style={{ color: "var(--text-primary)" }}
+              >
                 {shSnippet}
               </pre>
             </div>
