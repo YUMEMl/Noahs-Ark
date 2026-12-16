@@ -2,6 +2,19 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.7] - 2026-12-16
+
+### Added
+- **First-Launch Display Language Selection Screen (`LanguageSetupScreen.tsx`, `App.tsx`, `GeneralTab.tsx`, `config/presets.rs`, `state/mod.rs`)**:
+  - Added a dedicated first-run **日本語 / English** language selection screen shown once after fresh installation (`language_configured = false` when no prior `app_config` or sessions exist in SQLite), pre-selecting the user's OS locale (`navigator.languages`), supporting `←` / `→` / `Enter` keyboard confirmation and double-click, preserving frameless window drag/minimize/maximize/close controls, and automatically syncing built-in System Prompt presets.
+  - Preserved zero-interruption upgrades for existing installations via `#[serde(default = "default_true")]` on `UiPreferences.language_configured`.
+
+### Security & Fixed
+- **AutoReview Quoted-Flag & Mid-Word Quote Bypass Closure (`shell.rs`)**:
+  - Hardened `classify_command_risk_with_extra` and `has_out_of_workspace_or_secret_arg` against PowerShell single/double/mid-word quote stripping (`rg '--pre=python'`, `rg --p're'=python`, `cat .e'n'v`, `get-process '-ComputerName'`), Unicode smart quotes and parameter dashes, `rg -iz` zip-filter clusters, and bare `.git` targets.
+- **Inspector Companion Config Preservation (`RightDrawer.tsx`)**:
+  - Gated `applyDownloadedModelToServerConfig` in `RightDrawer` so editing Port/Context/Binary, toggling Flash Attention, or clicking **Start** never resets custom `withVision` or cross-size `specMode` draft models when `modelPath` has not changed.
+
 ## [3.2.6] - 2026-12-16
 
 ### Added

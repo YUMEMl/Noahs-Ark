@@ -94,7 +94,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
     ui.accent === "indigo" || !ui.accent ? "blue" : ui.accent;
 
   const patchUi = async (patch: Partial<typeof ui>) => {
-    await updateUiPreferences({ ...ui, ...patch });
+    await updateUiPreferences({ ...ui, languageConfigured: true, ...patch });
     onSavedPulse();
   };
 

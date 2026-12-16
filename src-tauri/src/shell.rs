@@ -89,10 +89,32 @@ fn contains_bidi_or_invisible_control(s: &str) -> bool {
     })
 }
 
+fn is_quote_like(c: char) -> bool {
+    matches!(
+        c,
+        '\'' | '"' | '\u{2018}'..='\u{201F}' | '\u{2039}' | '\u{203A}'
+    )
+}
+
+fn contains_unicode_quote_or_dash(s: &str) -> bool {
+    s.chars().any(|c| {
+        matches!(
+            c,
+            '\u{2018}'..='\u{201F}'
+                | '\u{2039}'
+                | '\u{203A}'
+                | '\u{2010}'..='\u{2015}'
+                | '\u{2212}'
+        )
+    })
+}
+
 /// Returns true if any argument attempts to traverse outside the workspace, target absolute/UNC/env paths, or read sensitive secret files.
 fn has_out_of_workspace_or_secret_arg(args: &[&str]) -> bool {
     args.iter().any(|&raw| {
-        let a = raw.trim_matches(|c| c == '"' || c == '\'');
+        // PowerShell strips mid-token quotes too (`.e'n'v` -> `.env`, `.'.'/x` -> `../x`), so strip all quote chars first
+        let stripped: String = raw.chars().filter(|&c| !is_quote_like(c)).collect();
+        let a = stripped.as_str();
         if a.is_empty() {
             return false;
         }
@@ -113,6 +135,7 @@ fn has_out_of_workspace_or_secret_arg(args: &[&str]) -> bool {
         let last_seg = norm.rsplit(['/', '\\']).next().unwrap_or(norm);
         last_seg == ".env"
             || last_seg.starts_with(".env.")
+            || last_seg == ".git"
             || norm.contains(".git/")
             || norm.contains(".git\\")
             || norm.contains(".ssh")
@@ -267,8 +290,8 @@ fn has_rg_visibility_widening_flag(orig_args: &[&str]) -> bool {
             continue;
         }
         if let Some(cluster) = a.strip_prefix('-').filter(|s| !s.is_empty()) {
-            // Short flag clusters such as `-u`, `-uuu`, `-.`, `-iu`, `-L`, `-f` (--file)
-            if cluster.contains(['u', '.', 'L', 'f']) {
+            // Short flag clusters such as `-u`, `-uuu`, `-.`, `-iu`, `-L`, `-f` (--file), `-z` (--search-zip)
+            if cluster.contains(['u', '.', 'L', 'f', 'z']) {
                 return true;
             }
             if let Some(rest) = cluster.strip_prefix('g') {
@@ -373,7 +396,9 @@ pub fn classify_command_risk_with_extra(
         "mkfs",
         "dd if=",
     ];
-    let has_high_risk_token = tokens.iter().any(|&t| {
+    let unquoted_lower: String = lower.chars().filter(|&c| !is_quote_like(c)).collect();
+    let unquoted_tokens: Vec<&str> = unquoted_lower.split_whitespace().collect();
+    let has_high_risk_token = tokens.iter().chain(unquoted_tokens.iter()).any(|&t| {
         matches!(
             t,
             "iex"
@@ -397,10 +422,10 @@ pub fn classify_command_risk_with_extra(
                 | "wscript.exe"
         ) || t.starts_with("iex(")
     });
-    let has_pwsh_risky_flag = tokens
+    let has_pwsh_risky_flag = unquoted_tokens
         .iter()
         .any(|&t| matches!(t, "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe"))
-        && tokens.iter().any(|&t| {
+        && unquoted_tokens.iter().any(|&t| {
             t == "-e"
                 || t == "-ec"
                 || t == "-en"
@@ -410,7 +435,9 @@ pub fn classify_command_risk_with_extra(
         });
     if has_high_risk_token
         || has_pwsh_risky_flag
-        || high_risk_patterns.iter().any(|p| lower.contains(p))
+        || high_risk_patterns
+            .iter()
+            .any(|p| lower.contains(p) || unquoted_lower.contains(p))
     {
         return CommandRisk::HighRisk;
     }
@@ -434,6 +461,20 @@ pub fn classify_command_risk_with_extra(
         || lower.contains('{')
         || lower.contains('}')
         || lower.contains('`')
+        || contains_unicode_quote_or_dash(trimmed)
+    {
+        return CommandRisk::NeedsApproval;
+    }
+
+    // PowerShell strips single/double quotes (including mid-word quotes such as `--p're'=python` or `'-ComputerName'`)
+    // before passing arguments to native binaries and cmdlets. Never auto-approve quoted command names or quoted flags.
+    if first_token.contains(['\'', '"'])
+        || orig_tokens[1..].iter().any(|&tok| {
+            tok.contains(['\'', '"']) && {
+                let stripped: String = tok.chars().filter(|&c| !matches!(c, '\'' | '"')).collect();
+                stripped.starts_with('-')
+            }
+        })
     {
         return CommandRisk::NeedsApproval;
     }
@@ -797,6 +838,21 @@ mod tests {
             "rg . -g \"secret*.json\"",
             "rg . *.pe?",
             "rg -e TODO secret*",
+            // 引用符付きフラグ・語中引用符・Unicode スマート引用符・-iz・.git 単体指定のすり抜け防止
+            "rg '--pre=python' x .",
+            "rg \"--pre\" python x",
+            "rg --p're'=python x",
+            "rg \"-uuu\" KEY",
+            "git log '--output=out.txt'",
+            "get-process '-ComputerName' x",
+            "cat .e'n'v",
+            "cat id_'rsa'",
+            "cat .'.'/secret",
+            "where.exe '/r' .",
+            "rg “--pre=python” x .",
+            "get-process —ComputerName x",
+            "rg -iz secret src",
+            "ls .git",
         ] {
             assert_ne!(
                 classify_command_risk(cmd),
@@ -816,6 +872,7 @@ mod tests {
         // 正当な読み取り専用コマンドは引き続き自動許可
         for cmd in [
             "rg TODO src",
+            "rg \"TODO\" src",
             "rg -n -i \"fn.*main\" src",
             "rg -l pattern src",
             "rg -A 3 -B 2 todo",

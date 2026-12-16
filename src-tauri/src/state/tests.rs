@@ -824,3 +824,56 @@ fn offline_mode_disables_non_local_auto_router_without_touching_saved_config() {
     state.config.router.api_url = "http://127.0.0.1:1236".to_string();
     assert!(state.effective_router_config().enabled);
 }
+
+#[test]
+fn fresh_install_requires_language_setup_while_upgraded_db_skips_it() {
+    let tmp_dir = std::env::temp_dir().join(format!("noahs_ark_lang_setup_{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let db_path = tmp_dir.join("fresh.db");
+
+    // 1) 新規インストール初回起動: language_configured == false で言語選択画面を表示
+    {
+        let state = AppState::with_sqlite(db_path.clone(), None);
+        assert!(!state.config.ui.language_configured);
+    }
+
+    // 2) 未選択のまま一旦閉じても再起動時に再度言語選択画面を表示
+    {
+        let mut state = AppState::with_sqlite(db_path.clone(), None);
+        assert!(!state.config.ui.language_configured);
+
+        // ユーザーが English を選択して確定
+        let mut ui = state.config.ui.clone();
+        ui.language = "en".to_string();
+        ui.language_configured = true;
+        state.set_ui_preferences(ui).unwrap();
+    }
+
+    // 3) 確定後の再起動では language_configured == true かつ英語設定・英語組込プロンプトが永続化される
+    {
+        let reloaded = AppState::with_sqlite(db_path.clone(), None);
+        assert!(reloaded.config.ui.language_configured);
+        assert_eq!(reloaded.config.ui.language, "en");
+        assert!(reloaded.config.system_prompt.contains("concisely"));
+    }
+
+    // 4) v3.2.6 以前の既存ユーザー DB（languageConfigured キーが存在しない JSON）は自動的に true 扱い
+    let legacy_db_path = tmp_dir.join("legacy_v326.db");
+    {
+        let db = crate::db::Database::open(&legacy_db_path).unwrap();
+        let mut raw_val = serde_json::to_value(crate::config::AppConfig::default()).unwrap();
+        if let Some(ui_obj) = raw_val.get_mut("ui").and_then(|v| v.as_object_mut()) {
+            ui_obj.remove("languageConfigured");
+            ui_obj.insert("language".to_string(), serde_json::json!("ja"));
+        }
+        let parsed: crate::config::AppConfig = serde_json::from_value(raw_val).unwrap();
+        assert!(parsed.ui.language_configured);
+        db.save_config(&parsed).unwrap();
+    }
+    {
+        let upgraded = AppState::with_sqlite(legacy_db_path, None);
+        assert!(upgraded.config.ui.language_configured);
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

@@ -136,10 +136,20 @@ impl AppState {
         let http_client = build_app_http_client();
 
         if let Some(database) = db {
-            let config = database.load_config().unwrap_or_default();
+            let loaded_cfg = database.load_config();
             let saved_current = database.load_current_session_id();
             let (loaded_sessions, loaded_order) =
                 database.load_all_sessions().unwrap_or_default();
+            let config = match loaded_cfg {
+                Some(cfg) => cfg,
+                None => {
+                    let mut fresh = AppConfig::default();
+                    if loaded_sessions.is_empty() {
+                        fresh.ui.language_configured = false;
+                    }
+                    fresh
+                }
+            };
 
             let mut sessions = HashMap::new();
             for s in loaded_sessions {

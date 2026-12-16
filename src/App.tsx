@@ -23,6 +23,7 @@ import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { ToastBanner } from "./components/Toast";
 import { ImageLightbox } from "./components/ImageLightbox";
+import { LanguageSetupScreen } from "./components/LanguageSetupScreen";
 import { SETTINGS_NAV_ENTRIES, type SettingsTab } from "./lib/settingsNav";
 
 const ArtifactPreview = lazy(() =>
@@ -413,6 +414,9 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     void tauriApi
       .onQuickAsk(() => {
+        if (useChatStore.getState().config?.ui.languageConfigured === false) {
+          return;
+        }
         setSettingsOpen(false);
         setQuickAskOpen(true);
       })
@@ -434,8 +438,11 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [refreshGpuTelemetry]);
 
+  const needsLanguageSetup = config?.ui.languageConfigured === false;
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (needsLanguageSetup) return;
       if (e.ctrlKey || e.metaKey) {
         if (matchesCtrlShortcut(e, shortcuts.palette)) {
           e.preventDefault();
@@ -482,6 +489,7 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
+    needsLanguageSetup,
     shortcuts.palette,
     shortcuts.newChat,
     shortcuts.toggleSidebar,
@@ -582,7 +590,51 @@ export default function App() {
           borderColor: "var(--border-subtle)",
         }}
       >
-        {settingsOpen ? (
+        {needsLanguageSetup ? (
+          <>
+            <div
+              data-tauri-drag-region
+              className="flex min-w-0 flex-1 items-center px-4"
+            >
+              <span
+                data-tauri-drag-region
+                className="truncate text-[13.5px] font-semibold tracking-[-0.015em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Noah&apos;s Ark
+              </span>
+            </div>
+            <div className="flex h-full shrink-0 items-center">
+              <button
+                type="button"
+                onClick={() => handleWindowAction("min")}
+                className={winCtrlCls}
+                title="Minimize"
+                aria-label="Minimize"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWindowAction("max")}
+                className={winCtrlCls}
+                title="Maximize / Restore"
+                aria-label="Maximize / Restore"
+              >
+                <Square className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWindowAction("close")}
+                className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
+                title="Close"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </>
+        ) : settingsOpen ? (
           <>
             <div
               data-tauri-drag-region
@@ -932,8 +984,10 @@ export default function App() {
         )}
       </header>
 
-      {/* メインワークスペース または 全画面設定ビュー */}
-      {settingsOpen ? (
+      {/* 初回言語選択 または メインワークスペース / 全画面設定ビュー */}
+      {needsLanguageSetup ? (
+        <LanguageSetupScreen />
+      ) : settingsOpen ? (
         <div className="flex min-h-0 flex-1 overflow-hidden select-text">
           <Suspense fallback={<SettingsFallback />}>
             <SettingsModal

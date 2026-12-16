@@ -427,6 +427,9 @@ pub struct UiPreferences {
     pub font_size: String,
     #[serde(default = "default_language")]
     pub language: String,
+    /// 初回起動時の言語選択画面を完了済みか（既存 DB からのアップグレード時は serde 既定 true で再表示しない）
+    #[serde(default = "default_true")]
+    pub language_configured: bool,
     #[serde(default)]
     pub sidebar_collapsed: bool,
     #[serde(default)]
@@ -479,6 +482,7 @@ impl Default for UiPreferences {
             accent: default_accent(),
             font_size: default_font_size(),
             language: default_language(),
+            language_configured: true,
             sidebar_collapsed: false,
             right_drawer_open: false,
             show_status_bar: false,

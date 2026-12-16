@@ -25,6 +25,7 @@ import {
   applyDownloadedModelToServerConfig,
   isRunnableMainGgufName,
   maskServerLogLine,
+  withSyncedModelPath,
 } from "../lib/settingsUtils";
 import { type RightDrawerTab, useChatStore } from "../store/chatStore";
 import {
@@ -228,9 +229,15 @@ export function RightDrawer() {
 
   const buildServerCfg = (overrideModelPath?: string) => {
     const nextModelPath = (overrideModelPath ?? modelPath).trim();
-    const base = nextModelPath
-      ? applyDownloadedModelToServerConfig(config.server, "main", nextModelPath)
-      : config.server;
+    const prevModelPath = (config.server.modelPath ?? "").trim();
+    const modelChanged =
+      nextModelPath.replace(/\\/g, "/").toLowerCase() !==
+      prevModelPath.replace(/\\/g, "/").toLowerCase();
+    const base = !nextModelPath
+      ? config.server
+      : modelChanged
+        ? applyDownloadedModelToServerConfig(config.server, "main", nextModelPath)
+        : withSyncedModelPath(config.server, nextModelPath);
     return {
       ...base,
       modelPath: nextModelPath,

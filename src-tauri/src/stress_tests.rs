@@ -1353,6 +1353,7 @@ fn v210_extended_model_params_presets_and_ui_preferences() {
             accent: "indigo".to_string(),
             font_size: "sm".to_string(),
             language: "en".to_string(),
+            language_configured: true,
             sidebar_collapsed: false,
             right_drawer_open: true,
             show_status_bar: true,

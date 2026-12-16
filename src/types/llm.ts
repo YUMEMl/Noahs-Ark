@@ -80,6 +80,7 @@ export interface UiPreferences {
   accent?: AccentMode;
   fontSize: FontSizeMode;
   language?: LanguageMode;
+  languageConfigured?: boolean;
   sidebarCollapsed: boolean;
   rightDrawerOpen: boolean;
   showStatusBar?: boolean;

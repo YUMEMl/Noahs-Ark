@@ -1,7 +1,12 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import React, { type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import App from "../src/App";
 import { ChatView } from "../src/components/ChatView";
+import {
+  detectInitialSetupLanguage,
+  LanguageSetupScreen,
+} from "../src/components/LanguageSetupScreen";
 import { ConnectionTab } from "../src/components/settings/ConnectionTab";
 import { DEFAULT_SERVER_CONFIG } from "../src/components/settings/shared";
 import {
@@ -278,5 +283,43 @@ describe("First-Run Onboarding & 1-Click Cloud Provider Presets", () => {
     expect(html).toContain("DeepSeek");
     expect(html).toContain("Ollama");
     expect(html).not.toMatch(/<select\b/i);
+  });
+
+  test("First-launch LanguageSetupScreen preselects OS locale, renders bilingual options, and gates App only when languageConfigured is false", () => {
+    expect(detectInitialSetupLanguage(["ja-JP", "en-US"])).toBe("ja");
+    expect(detectInitialSetupLanguage(["ja"])).toBe("ja");
+    expect(detectInitialSetupLanguage(["en-US", "ja-JP"])).toBe("en");
+    expect(detectInitialSetupLanguage(["fr-FR"])).toBe("en");
+    expect(detectInitialSetupLanguage([])).toBe("ja");
+
+    seedOfflineEmpty("ja");
+    const cfg = useChatStore.getState().config!;
+    useChatStore.setState({
+      config: {
+        ...cfg,
+        ui: { ...cfg.ui, languageConfigured: false },
+      },
+    });
+
+    const screenHtml = renderStatic(<LanguageSetupScreen />);
+    expect(screenHtml).toContain("Welcome to Noah&#x27;s Ark");
+    expect(screenHtml).toContain('role="radiogroup"');
+    expect(screenHtml).toContain("日本語");
+    expect(screenHtml).toContain("English");
+    expect(screenHtml).not.toMatch(/<select\b/i);
+
+    const appFirstRunHtml = renderStatic(<App />);
+    expect(appFirstRunHtml).toContain("Welcome to Noah&#x27;s Ark");
+    expect(appFirstRunHtml).not.toContain("ui-composer-shell");
+
+    useChatStore.setState({
+      config: {
+        ...cfg,
+        ui: { ...cfg.ui, languageConfigured: true },
+      },
+    });
+    const appConfiguredHtml = renderStatic(<App />);
+    expect(appConfiguredHtml).not.toContain("Welcome to Noah&#x27;s Ark");
+    expect(appConfiguredHtml).toContain("ui-composer-shell");
   });
 });
