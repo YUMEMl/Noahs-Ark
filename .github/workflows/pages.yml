@@ -34,6 +34,7 @@ jobs:
           cp -f src-tauri/icons/32x32.png site/assets/favicon.png
           test -f site/index.html
           test -f site/app/index.html
+          test -f site/models/index.html
           test -f site/assets/styles.css
           test -f site/assets/site.js
           test -f site/.nojekyll

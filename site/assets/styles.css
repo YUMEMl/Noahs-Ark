@@ -391,6 +391,32 @@ html[lang="ja"] .hero .lede {
   margin-top: 20px;
 }
 
+/* Models page */
+
+.hero-models {
+  padding-bottom: 0;
+}
+
+.hero-models .hero-actions {
+  margin-top: 28px;
+}
+
+.section-first {
+  padding-top: clamp(64px, 8vw, 96px);
+}
+
+.section-head p + p {
+  margin-top: 12px;
+}
+
+.table-caption {
+  caption-side: bottom;
+  padding-top: 14px;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: left;
+}
+
 /* ---------- Window frame (shared) ---------- */
 
 .window {
