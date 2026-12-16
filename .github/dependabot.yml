@@ -19,6 +19,11 @@ updates:
     groups:
       rust-minor-and-patch:
         update-types: [minor, patch]
+    # windows-core は webview2-com（Tauri 本体も使う）と同じ版でないと型が合わない。
+    # webview2-com を上げるときに、合わせて手で上げる。
+    ignore:
+      - dependency-name: windows-core
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: cargo
     directory: /companion
