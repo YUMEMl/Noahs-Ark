@@ -2,6 +2,24 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.13] - 2026-12-17
+
+### Security
+- **Signed Updates (`release.yml`, `updater.rs`)**:
+  - This is the first release built with the Ed25519 update-signing key. `SHA256SUMS.txt` is signed, the signature is published as `SHA256SUMS.txt.sig`, and the public key is built into the app, so later updates are checked against the signature as well as the SHA-256 sums. v3.2.12 and earlier keep updating as before.
+- **One TLS Stack (`Cargo.toml`)**:
+  - HTTP now goes through reqwest 0.13 only, which uses rustls with Windows certificate verification (so certificates installed by your organization or security software are still trusted). The second reqwest, native-tls and OpenSSL are gone from the build.
+- **Release Pipeline (`.github/`)**:
+  - Actions were updated to their Node 24 releases and re-pinned to full commit SHAs. Dependabot keeps major version bumps out of grouped updates, and `windows-core` stays on the version WebView2 needs.
+
+### Changed
+- **Dependencies (`Cargo.toml`, `package.json`)**:
+  - rusqlite 0.44 with SQLite 3.55.0, lucide-react 1.91, tauri-build 2.8, tauri-plugin-dialog 2.9 and other minor updates. Existing chat history opens unchanged and the icons look the same.
+
+### Fixed
+- **Web Search and Voice Companion Build With reqwest 0.13 (`Cargo.toml`)**:
+  - The `form` and `query` features that the web search tool and the voice companion use are now enabled explicitly.
+
 ## [3.2.12] - 2026-12-17
 
 ### Security
