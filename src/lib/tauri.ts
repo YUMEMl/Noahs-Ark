@@ -17,6 +17,7 @@ import type {
   EndpointProfile,
   GgufModelEntry,
   GpuTelemetry,
+  HfGgufRepoResult,
   HubCatalogItem,
   ImageAttachment,
   McpServerConfig,
@@ -224,6 +225,10 @@ export const tauriApi = {
       availableVramGb,
     }),
   getHubCatalog: () => invoke<HubCatalogItem[]>("get_hub_catalog"),
+  searchHfGgufModels: (query: string, limit?: number) =>
+    invoke<HfGgufRepoResult[]>("search_hf_gguf_models", { query, limit }),
+  captureScreenImage: (hideWindow = true) =>
+    invoke<ImageAttachment>("capture_screen_image", { hideWindow }),
   downloadHubModel: (params: {
     id: string;
     url: string;

@@ -97,6 +97,7 @@ export interface RagConfig {
   enabled: boolean;
   topK: number;
   minScore: number;
+  disabledSources?: string[];
 }
 
 export interface RagSourceHit {
@@ -301,7 +302,7 @@ export interface VramFitReport {
 export interface HubCatalogItem {
   id: string;
   name: string;
-  role: "main" | "router" | "vision" | string;
+  role: "main" | "router" | "vision" | "draft" | string;
   quantization: string;
   sizeGb: number;
   minVramGb: number;
@@ -310,6 +311,22 @@ export interface HubCatalogItem {
   sha256: string | null;
   descriptionJa: string;
   descriptionEn: string;
+}
+
+export interface HfGgufFileEntry {
+  id: string;
+  filename: string;
+  quantization: string;
+  role: "main" | "router" | "vision" | "draft" | string;
+  url: string;
+}
+
+export interface HfGgufRepoResult {
+  repoId: string;
+  downloads: number;
+  likes: number;
+  updatedAt: string;
+  files: HfGgufFileEntry[];
 }
 
 export interface DownloadProgressEvent {
@@ -604,6 +621,7 @@ export interface AppUpdateInfo {
   assetUrl: string | null;
   assetSizeBytes: number;
   assetSha256: string | null;
+  signatureVerified?: boolean;
 }
 
 export interface AppUpdateProgressEvent {

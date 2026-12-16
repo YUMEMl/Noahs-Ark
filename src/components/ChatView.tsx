@@ -2,16 +2,19 @@ import {
   ArrowDown,
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Cpu,
   Download,
   Radar,
   RotateCcw,
+  Search,
   ShieldAlert,
   Terminal,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isPromptPresetActive,
@@ -60,10 +63,14 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoverHint, setDiscoverHint] = useState<string | null>(null);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [chatSearchIdx, setChatSearchIdx] = useState(0);
 
   const isLight = config?.ui.theme === "light";
   const lang = resolveLanguage(config?.ui.language);
@@ -75,6 +82,77 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         : "text-sm";
 
   const messages = currentSession?.messages ?? [];
+  const normalizedChatQuery = chatSearchQuery.trim().toLowerCase();
+  const matchingMessageIds = useMemo(() => {
+    if (!chatSearchOpen || !normalizedChatQuery) return [];
+    return messages
+      .filter((m) => {
+        if (m.content.toLowerCase().includes(normalizedChatQuery)) return true;
+        if ((m.reasoning ?? "").toLowerCase().includes(normalizedChatQuery)) {
+          return true;
+        }
+        if (
+          (m.toolCalls ?? []).some(
+            (tc) =>
+              tc.name.toLowerCase().includes(normalizedChatQuery) ||
+              tc.arguments.toLowerCase().includes(normalizedChatQuery) ||
+              tc.result.toLowerCase().includes(normalizedChatQuery),
+          )
+        ) {
+          return true;
+        }
+        return false;
+      })
+      .map((m) => m.id);
+  }, [chatSearchOpen, messages, normalizedChatQuery]);
+  const safeSearchIdx =
+    matchingMessageIds.length > 0
+      ? Math.min(chatSearchIdx, matchingMessageIds.length - 1)
+      : 0;
+  const activeMatchedMsgId = matchingMessageIds[safeSearchIdx] ?? null;
+
+  useEffect(() => {
+    setChatSearchIdx(0);
+    if (messages.length === 0) {
+      setChatSearchOpen(false);
+    }
+  }, [currentSession?.id, messages.length]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "f"
+      ) {
+        if (messages.length === 0) return;
+        e.preventDefault();
+        setChatSearchOpen(true);
+        window.requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      } else if (e.key === "Escape" && chatSearchOpen) {
+        setChatSearchOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [chatSearchOpen, messages.length]);
+
+  useEffect(() => {
+    if (!chatSearchOpen || !activeMatchedMsgId) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const target = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-chat-msg-id]"),
+    ).find((el) => el.dataset.chatMsgId === activeMatchedMsgId);
+    if (target) {
+      setAutoScroll(false);
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [activeMatchedMsgId, chatSearchOpen]);
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
   const showConversationError = Boolean(lastError && messages.length > 0);
   const isStreaming = Boolean(currentSession?.isStreaming || streamingMessage);
@@ -507,6 +585,89 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
 
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden">
+      {chatSearchOpen && (
+        <div
+          className="animate-popover-in absolute right-4 top-3 z-30 flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 shadow-lg sm:right-6"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <Search
+            className="h-3.5 w-3.5 shrink-0"
+            style={{ color: "var(--text-muted)" }}
+          />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={chatSearchQuery}
+            onChange={(e) => {
+              setChatSearchQuery(e.target.value);
+              setChatSearchIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setChatSearchOpen(false);
+              } else if (e.key === "Enter" && matchingMessageIds.length > 0) {
+                e.preventDefault();
+                setChatSearchIdx((prev) =>
+                  e.shiftKey
+                    ? (prev - 1 + matchingMessageIds.length) %
+                      matchingMessageIds.length
+                    : (prev + 1) % matchingMessageIds.length,
+                );
+              }
+            }}
+            placeholder={tr(lang, "この会話内を検索...", "Find in conversation...")}
+            className="w-40 bg-transparent text-xs outline-none sm:w-52"
+            style={{ color: "var(--text-primary)" }}
+          />
+          <span
+            className="min-w-[38px] text-right font-mono text-[10.5px] tabular-nums"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {normalizedChatQuery
+              ? `${matchingMessageIds.length > 0 ? safeSearchIdx + 1 : 0}/${matchingMessageIds.length}`
+              : "0/0"}
+          </span>
+          <button
+            type="button"
+            disabled={matchingMessageIds.length === 0}
+            onClick={() =>
+              setChatSearchIdx(
+                (prev) =>
+                  (prev - 1 + matchingMessageIds.length) %
+                  matchingMessageIds.length,
+              )
+            }
+            className="rounded p-1 transition hover:bg-black/[0.06] dark:hover:bg-white/[0.08] disabled:opacity-35"
+            aria-label={tr(lang, "前の一致へ", "Previous match")}
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={matchingMessageIds.length === 0}
+            onClick={() =>
+              setChatSearchIdx((prev) => (prev + 1) % matchingMessageIds.length)
+            }
+            className="rounded p-1 transition hover:bg-black/[0.06] dark:hover:bg-white/[0.08] disabled:opacity-35"
+            aria-label={tr(lang, "次の一致へ", "Next match")}
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setChatSearchOpen(false)}
+            className="rounded p-1 transition hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+            aria-label={tr(lang, "検索を閉じる", "Close search")}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       <div
         ref={containerRef}
         onScroll={handleScroll}
@@ -518,26 +679,43 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
               !isStreaming &&
               msg.role === "assistant" &&
               idx === messages.length - 1;
+            const isSearchMatch =
+              chatSearchOpen &&
+              normalizedChatQuery.length > 0 &&
+              matchingMessageIds.includes(msg.id);
+            const isActiveSearchMatch =
+              isSearchMatch && activeMatchedMsgId === msg.id;
             return (
-              <MessageBubble
+              <div
                 key={msg.id}
-                message={msg}
-                isLight={isLight}
-                permissionLevel={config?.permissionLevel ?? "off"}
-                canRegenerate={isLastAssistant}
-                onRegenerate={isLastAssistant ? handleRegenerate : undefined}
-                onEditResend={
-                  !isStreaming && msg.role === "user"
-                    ? handleEditResend
-                    : undefined
+                data-chat-msg-id={msg.id}
+                className={
+                  isActiveSearchMatch
+                    ? "rounded-2xl ring-2 ring-[var(--accent)] ring-offset-4 ring-offset-[var(--bg-app)] transition-shadow"
+                    : isSearchMatch
+                      ? "rounded-2xl ring-1 ring-[var(--border-strong)] ring-offset-2 ring-offset-[var(--bg-app)] transition-shadow"
+                      : undefined
                 }
-                onDelete={!isStreaming ? handleDeleteMessage : undefined}
-                onFork={!isStreaming ? handleForkMessage : undefined}
-                onSwitchBranch={!isStreaming ? handleSwitchBranch : undefined}
-                onSendCommandOutput={
-                  !isStreaming ? handleSendCommandOutput : undefined
-                }
-              />
+              >
+                <MessageBubble
+                  message={msg}
+                  isLight={isLight}
+                  permissionLevel={config?.permissionLevel ?? "off"}
+                  canRegenerate={isLastAssistant}
+                  onRegenerate={isLastAssistant ? handleRegenerate : undefined}
+                  onEditResend={
+                    !isStreaming && msg.role === "user"
+                      ? handleEditResend
+                      : undefined
+                  }
+                  onDelete={!isStreaming ? handleDeleteMessage : undefined}
+                  onFork={!isStreaming ? handleForkMessage : undefined}
+                  onSwitchBranch={!isStreaming ? handleSwitchBranch : undefined}
+                  onSendCommandOutput={
+                    !isStreaming ? handleSendCommandOutput : undefined
+                  }
+                />
+              </div>
             );
           })}
           {showConversationError && lastError && (

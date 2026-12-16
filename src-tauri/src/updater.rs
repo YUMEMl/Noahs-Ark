@@ -45,6 +45,8 @@ pub struct AppUpdateInfo {
     pub asset_url: Option<String>,
     pub asset_size_bytes: u64,
     pub asset_sha256: Option<String>,
+    #[serde(default)]
+    pub signature_verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -321,45 +323,163 @@ fn select_update_asset<'a>(
     }
 }
 
+/// コンパイル時に埋め込まれた Ed25519 リリース署名公開鍵（64 桁 hex = 32 bytes）
+pub fn compiled_release_ed25519_pubkey() -> Option<&'static str> {
+    option_env!("NOAHS_ARK_UPDATE_PUBKEY")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn decode_fixed_hex(raw: &str, expected_bytes: usize, label: &str) -> Result<Vec<u8>, String> {
+    let cleaned = raw.trim();
+    if cleaned.len() != expected_bytes * 2 || !cleaned.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Invalid Ed25519 {} format (expected {} hex chars).",
+            label,
+            expected_bytes * 2
+        ));
+    }
+    let mut out = Vec::with_capacity(expected_bytes);
+    let bytes = cleaned.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let pair = std::str::from_utf8(&bytes[i..i + 2]).map_err(|_| "Non-ASCII hex.")?;
+        let val = u8::from_str_radix(pair, 16).map_err(|_| "Invalid hex digit.")?;
+        out.push(val);
+        i += 2;
+    }
+    Ok(out)
+}
+
+/// `SHA256SUMS.txt` 生バイト列に対する分離 Ed25519 署名（`SHA256SUMS.txt.sig`・128 桁 hex）を厳格検証する
+pub fn verify_ed25519_sha256sums_signature(
+    pubkey_hex: &str,
+    sha256sums_bytes: &[u8],
+    sig_hex: &str,
+) -> Result<(), String> {
+    let pubkey = decode_fixed_hex(pubkey_hex, 32, "public key")?;
+    let sig = decode_fixed_hex(sig_hex, 64, "signature")?;
+    let peer_key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &pubkey);
+    peer_key.verify(sha256sums_bytes, &sig).map_err(|_| {
+        "[SECURITY_BLOCKED] Ed25519 cryptographic signature verification failed on SHA256SUMS.txt."
+            .to_string()
+    })
+}
+
 async fn fetch_sha256sums_map(
     client: &reqwest::Client,
     assets: &[GhAssetPayload],
-) -> HashMap<String, String> {
+    pinned_pubkey_hex: Option<&str>,
+) -> Result<(HashMap<String, String>, bool), String> {
     let Some(sums_asset) = assets
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
     else {
-        return HashMap::new();
+        if pinned_pubkey_hex.is_some() {
+            return Err(
+                "[SECURITY_BLOCKED] Signed release requires SHA256SUMS.txt, which is missing."
+                    .to_string(),
+            );
+        }
+        return Ok((HashMap::new(), false));
     };
-    if validate_hub_download_url(&sums_asset.browser_download_url).is_err() {
-        return HashMap::new();
+    if let Err(err) = validate_hub_download_url(&sums_asset.browser_download_url) {
+        if pinned_pubkey_hex.is_some() {
+            return Err(err);
+        }
+        return Ok((HashMap::new(), false));
     }
-    let Ok(resp) = client
+    let resp = match client
         .get(&sums_asset.browser_download_url)
         .header(reqwest::header::USER_AGENT, "Noahs-Ark-Updater/3.2")
         .send()
         .await
-    else {
-        return HashMap::new();
+    {
+        Ok(r) => r,
+        Err(e) => {
+            if pinned_pubkey_hex.is_some() {
+                return Err(format!("Failed fetching SHA256SUMS.txt: {}", e));
+            }
+            return Ok((HashMap::new(), false));
+        }
     };
     if !resp.status().is_success() {
-        return HashMap::new();
+        if pinned_pubkey_hex.is_some() {
+            return Err(format!("SHA256SUMS.txt returned HTTP {}", resp.status()));
+        }
+        return Ok((HashMap::new(), false));
     }
-    let Ok(bytes) = resp.bytes().await else {
-        return HashMap::new();
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(e) => {
+            if pinned_pubkey_hex.is_some() {
+                return Err(format!("Failed reading SHA256SUMS.txt: {}", e));
+            }
+            return Ok((HashMap::new(), false));
+        }
     };
     if bytes.len() > MAX_SHA256SUMS_BYTES {
-        return HashMap::new();
+        return Err("[SECURITY_BLOCKED] SHA256SUMS.txt exceeded 256 KB limit.".to_string());
     }
+
+    let mut sig_verified = false;
+    if let Some(pk_hex) = pinned_pubkey_hex {
+        let sig_asset = assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt.sig"))
+            .ok_or_else(|| {
+                "[SECURITY_BLOCKED] Ed25519 signature asset SHA256SUMS.txt.sig is missing from release."
+                    .to_string()
+            })?;
+        validate_hub_download_url(&sig_asset.browser_download_url)?;
+        let sig_resp = client
+            .get(&sig_asset.browser_download_url)
+            .header(reqwest::header::USER_AGENT, "Noahs-Ark-Updater/3.2")
+            .send()
+            .await
+            .map_err(|e| format!("Failed fetching SHA256SUMS.txt.sig: {}", e))?;
+        if !sig_resp.status().is_success() {
+            return Err(format!(
+                "SHA256SUMS.txt.sig returned HTTP {}",
+                sig_resp.status()
+            ));
+        }
+        let sig_bytes = sig_resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed reading SHA256SUMS.txt.sig: {}", e))?;
+        if sig_bytes.len() > 4096 {
+            return Err("[SECURITY_BLOCKED] SHA256SUMS.txt.sig exceeded 4 KB limit.".to_string());
+        }
+        let sig_text = String::from_utf8_lossy(&sig_bytes);
+        verify_ed25519_sha256sums_signature(pk_hex, &bytes, sig_text.trim())?;
+        sig_verified = true;
+    }
+
     let text = String::from_utf8_lossy(&bytes);
-    parse_sha256sums(&text)
+    Ok((parse_sha256sums(&text), sig_verified))
 }
 
-/// 最新リリース情報を取得し、現在バージョンとの比較と検証用 SHA-256 を解決する
+/// 最新リリース情報を取得し、現在バージョンとの比較と検証用 SHA-256（＋任意 Ed25519 署名）を解決する
 pub async fn check_latest_app_release(
     api_url: &str,
     current_version: &str,
     install_mode: &str,
+) -> Result<AppUpdateInfo, String> {
+    check_latest_app_release_with_pubkey(
+        api_url,
+        current_version,
+        install_mode,
+        compiled_release_ed25519_pubkey(),
+    )
+    .await
+}
+
+pub async fn check_latest_app_release_with_pubkey(
+    api_url: &str,
+    current_version: &str,
+    install_mode: &str,
+    pinned_pubkey_hex: Option<&str>,
 ) -> Result<AppUpdateInfo, String> {
     validate_app_release_api_url(api_url)?;
 
@@ -410,40 +530,50 @@ pub async fn check_latest_app_release(
         ".zip"
     };
 
-    let (asset_name, asset_url, asset_size_bytes, asset_sha256) = if let Some(asset) = selected {
-        validate_hub_download_url(&asset.browser_download_url)?;
-        let safe_name = sanitize_update_filename(&asset.name, expected_ext)?;
-        let api_digest = parse_github_sha256_digest(asset.digest.as_deref());
-        let sums = fetch_sha256sums_map(&client, &payload.assets).await;
-        let sums_digest = sums
-            .get(&safe_name.to_ascii_lowercase())
-            .or_else(|| sums.get(&normalize_asset_key(&safe_name)))
-            .cloned();
+    let (asset_name, asset_url, asset_size_bytes, asset_sha256, signature_verified) =
+        if let Some(asset) = selected {
+            validate_hub_download_url(&asset.browser_download_url)?;
+            let safe_name = sanitize_update_filename(&asset.name, expected_ext)?;
+            let api_digest = parse_github_sha256_digest(asset.digest.as_deref());
+            let (sums, sig_verified) =
+                fetch_sha256sums_map(&client, &payload.assets, pinned_pubkey_hex).await?;
+            let sums_digest = sums
+                .get(&safe_name.to_ascii_lowercase())
+                .or_else(|| sums.get(&normalize_asset_key(&safe_name)))
+                .cloned();
 
-        let resolved_sha256 = match (api_digest, sums_digest) {
-            (Some(a), Some(b)) => {
-                if a != b {
-                    return Err(
-                        "[SECURITY_BLOCKED] SHA-256 mismatch between GitHub API digest and SHA256SUMS.txt."
-                            .to_string(),
-                    );
-                }
-                Some(a)
+            if pinned_pubkey_hex.is_some() && sums_digest.is_none() {
+                return Err(format!(
+                    "[SECURITY_BLOCKED] Signed SHA256SUMS.txt does not list asset '{}'.",
+                    safe_name
+                ));
             }
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        };
 
-        (
-            Some(safe_name),
-            Some(asset.browser_download_url.clone()),
-            asset.size,
-            resolved_sha256,
-        )
-    } else {
-        (None, None, 0, None)
-    };
+            let resolved_sha256 = match (api_digest, sums_digest) {
+                (Some(a), Some(b)) => {
+                    if a != b {
+                        return Err(
+                            "[SECURITY_BLOCKED] SHA-256 mismatch between GitHub API digest and SHA256SUMS.txt."
+                                .to_string(),
+                        );
+                    }
+                    Some(a)
+                }
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+
+            (
+                Some(safe_name),
+                Some(asset.browser_download_url.clone()),
+                asset.size,
+                resolved_sha256,
+                sig_verified,
+            )
+        } else {
+            (None, None, 0, None, false)
+        };
 
     Ok(AppUpdateInfo {
         current_version: current_version.to_string(),
@@ -458,6 +588,7 @@ pub async fn check_latest_app_release(
         asset_url,
         asset_size_bytes,
         asset_sha256,
+        signature_verified,
     })
 }
 
@@ -1134,5 +1265,33 @@ mod tests {
         assert!(!dir.join("Noahs.exe.old").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ed25519_signature_verification_accepts_valid_and_blocks_tampered_sums() {
+        use ring::signature::KeyPair as _;
+
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let pubkey_hex = bytes_to_lower_hex(kp.public_key().as_ref());
+
+        let sums = b"2b36608c652823b014b1369a5ff7a9fdc8f2893d37bd5839049a9ec302750f6f  Noahs Ark_3.2.3_x64-setup.exe\n";
+        let sig_hex = bytes_to_lower_hex(kp.sign(sums).as_ref());
+
+        verify_ed25519_sha256sums_signature(&pubkey_hex, sums, &sig_hex)
+            .expect("valid Ed25519 signature passes");
+
+        // Tampered SHA256SUMS.txt fails closed
+        let tampered = b"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff  Noahs Ark_3.2.3_x64-setup.exe\n";
+        let err = verify_ed25519_sha256sums_signature(&pubkey_hex, tampered, &sig_hex).unwrap_err();
+        assert!(err.contains("SECURITY_BLOCKED"));
+
+        // Wrong public key fails closed
+        let other_pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let other_kp = ring::signature::Ed25519KeyPair::from_pkcs8(other_pkcs8.as_ref()).unwrap();
+        let other_pub = bytes_to_lower_hex(other_kp.public_key().as_ref());
+        let err2 = verify_ed25519_sha256sums_signature(&other_pub, sums, &sig_hex).unwrap_err();
+        assert!(err2.contains("SECURITY_BLOCKED"));
     }
 }

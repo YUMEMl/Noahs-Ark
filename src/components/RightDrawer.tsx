@@ -1084,7 +1084,7 @@ export function RightDrawer() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span style={{ color: "var(--text-secondary)" }}>
-                  {tr(lang, "登録済み", "Indexed")} ({ragSources.length})
+                  {tr(lang, "コレクション・登録ソース", "Collections & Sources")} ({ragSources.length})
                 </span>
                 {ragSources.length > 0 && (
                   <button
@@ -1097,7 +1097,7 @@ export function RightDrawer() {
                 )}
               </div>
               <div
-                className="max-h-48 divide-y overflow-y-auto rounded-lg border"
+                className="max-h-60 divide-y overflow-y-auto rounded-lg border"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
@@ -1111,34 +1111,135 @@ export function RightDrawer() {
                     {tr(lang, "登録ソースはありません", "No indexed sources")}
                   </p>
                 ) : (
-                  ragSources.map((src) => (
-                    <div
-                      key={src.docPath}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5"
-                      style={hairline}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-[11px] font-medium">
-                          {src.docName}
-                        </p>
-                        <p
-                          className="text-[10px]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          {src.chunkCount} chunks
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void ragDeleteSource(src.docPath)}
-                        className="hover:text-rose-400"
-                        style={{ color: "var(--text-muted)" }}
-                        aria-label={`Remove ${src.docName}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))
+                  (() => {
+                    const normKey = (raw: string) =>
+                      raw.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+                    const disabledList = config.rag.disabledSources ?? [];
+                    const disabledSet = new Set(disabledList.map(normKey));
+                    const isDocActive = (docPath: string, folderKey: string) => {
+                      const dk = normKey(docPath);
+                      return !disabledSet.has(dk) && !disabledSet.has(folderKey);
+                    };
+
+                    const groups = new Map<
+                      string,
+                      { folderLabel: string; folderRaw: string; items: typeof ragSources }
+                    >();
+                    for (const src of ragSources) {
+                      const norm = src.docPath.replace(/\\/g, "/");
+                      const parts = norm.split("/");
+                      const folderRaw = parts.length > 1 ? parts.slice(0, -1).join("/") : "/";
+                      const folderLabel =
+                        parts.length > 1
+                          ? parts[parts.length - 2] || folderRaw
+                          : tr(lang, "単体ファイル", "Standalone");
+                      const gk = normKey(folderRaw);
+                      const existing = groups.get(gk);
+                      if (existing) {
+                        existing.items.push(src);
+                      } else {
+                        groups.set(gk, { folderLabel, folderRaw, items: [src] });
+                      }
+                    }
+
+                    const toggleEntry = (targetRaw: string, enable: boolean) => {
+                      const tk = normKey(targetRaw);
+                      const nextDisabled = enable
+                        ? disabledList.filter((x) => normKey(x) !== tk)
+                        : [...disabledList.filter((x) => normKey(x) !== tk), targetRaw];
+                      void updateRagConfig({
+                        ...config.rag,
+                        disabledSources: nextDisabled,
+                      });
+                    };
+
+                    return Array.from(groups.entries()).map(([folderKey, group]) => {
+                      const folderEnabled = !disabledSet.has(folderKey);
+                      const activeInGroup = group.items.filter((s) =>
+                        isDocActive(s.docPath, folderKey),
+                      ).length;
+                      return (
+                        <div key={folderKey} style={hairline}>
+                          <div
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                            style={{ backgroundColor: "var(--bg-muted)" }}
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <FolderOpen
+                                className="h-3 w-3 shrink-0"
+                                style={{ color: "var(--text-secondary)" }}
+                              />
+                              <span
+                                className="truncate text-[10.5px] font-semibold"
+                                title={group.folderRaw}
+                              >
+                                {group.folderLabel}
+                              </span>
+                              <span
+                                className="shrink-0 font-mono text-[10px]"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                {activeInGroup}/{group.items.length}
+                              </span>
+                            </div>
+                            <ToggleSwitch
+                              checked={folderEnabled}
+                              onChange={(v) => toggleEntry(group.folderRaw, v)}
+                              ariaLabel={tr(
+                                lang,
+                                `コレクション ${group.folderLabel} を検索対象に含める`,
+                                `Include collection ${group.folderLabel} in RAG search`,
+                              )}
+                            />
+                          </div>
+                          {group.items.map((src) => {
+                            const docActive = isDocActive(src.docPath, folderKey);
+                            return (
+                              <div
+                                key={src.docPath}
+                                className={`flex items-center justify-between gap-2 border-t px-2.5 py-1.5 ${
+                                  docActive ? "" : "opacity-50"
+                                }`}
+                                style={hairline}
+                              >
+                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={docActive}
+                                    disabled={!folderEnabled}
+                                    onChange={(e) =>
+                                      toggleEntry(src.docPath, e.target.checked)
+                                    }
+                                    className="rounded"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="truncate text-[11px] font-medium">
+                                      {src.docName}
+                                    </p>
+                                    <p
+                                      className="text-[10px]"
+                                      style={{ color: "var(--text-muted)" }}
+                                    >
+                                      {src.chunkCount} chunks
+                                    </p>
+                                  </div>
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => void ragDeleteSource(src.docPath)}
+                                  className="hover:text-rose-400"
+                                  style={{ color: "var(--text-muted)" }}
+                                  aria-label={`Remove ${src.docName}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    });
+                  })()
                 )}
               </div>
             </div>

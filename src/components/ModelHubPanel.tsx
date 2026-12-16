@@ -9,6 +9,8 @@ import { tauriApi } from "../lib/tauri";
 import { SelectMenu } from "./ui/SelectMenu";
 import type {
   DownloadProgressEvent,
+  HfGgufFileEntry,
+  HfGgufRepoResult,
   HubCatalogItem,
   LanguageMode,
   RuntimeBackend,
@@ -57,6 +59,11 @@ export function ModelHubPanel({
   );
   const [checkingRuntime, setCheckingRuntime] = useState(false);
   const [runtimeErr, setRuntimeErr] = useState<string | null>(null);
+  const [hfQuery, setHfQuery] = useState("");
+  const [hfSearching, setHfSearching] = useState(false);
+  const [hfResults, setHfResults] = useState<HfGgufRepoResult[]>([]);
+  const [hfError, setHfError] = useState<string | null>(null);
+  const [hfSearched, setHfSearched] = useState(false);
 
   useEffect(() => {
     if (!userPickedBackend) {
@@ -136,6 +143,57 @@ export function ModelHubPanel({
         err instanceof Error ? err.message : String(err),
         "info",
       );
+    }
+  };
+
+  const handleSearchHf = async () => {
+    const q = hfQuery.trim();
+    if (!q) return;
+    setHfSearching(true);
+    setHfError(null);
+    try {
+      const res = await tauriApi.searchHfGgufModels(q, 6);
+      setHfResults(res);
+      setHfSearched(true);
+    } catch (err) {
+      setHfError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHfSearching(false);
+    }
+  };
+
+  const handleDownloadHfFile = async (repoId: string, file: HfGgufFileEntry) => {
+    setDownloads((prev) => ({
+      ...prev,
+      [file.id]: {
+        id: file.id,
+        filename: file.filename,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        percent: 0,
+        phase: "downloading",
+        savedPath: null,
+        sha256: null,
+        error: null,
+      },
+    }));
+    try {
+      const saved = await tauriApi.downloadHubModel({
+        id: file.id,
+        url: file.url,
+        filename: file.filename,
+      });
+      onToast(
+        tr(
+          lang,
+          `${repoId} / ${file.filename} のダウンロードが完了しました`,
+          `Downloaded ${repoId} / ${file.filename}`,
+        ),
+        "success",
+      );
+      onApplyDownloadedModel(file.role, saved);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err), "info");
     }
   };
 
@@ -541,6 +599,230 @@ export function ModelHubPanel({
                 · max={fitReport.metadata.contextLength.toLocaleString()} · kv_heads=
                 {fitReport.metadata.headCountKv}
               </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Hugging Face Arbitrary GGUF Search */}
+      <div
+        className="model-hub-panel rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div
+          className="model-hub-panel-heading flex items-center justify-between border-b px-4 py-3 text-xs font-medium"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <span className="flex items-center gap-1.5">
+            <Search className="h-3.5 w-3.5" />
+            {tr(
+              lang,
+              "Hugging Face GGUF モデル検索・直接導入",
+              "Search & Install Hugging Face GGUF Models",
+            )}
+          </span>
+        </div>
+        <div className="space-y-3 p-4 text-xs">
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={hfQuery}
+              onChange={(e) => setHfQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void handleSearchHf();
+                }
+              }}
+              placeholder={tr(
+                lang,
+                "モデル名やキーワード（例: Qwen3 9B, Gemma 3, DeepSeek R1）",
+                "Search GGUF repos (e.g. Qwen3 9B, Gemma 3, DeepSeek R1)",
+              )}
+              className="min-w-[220px] flex-1 rounded-md border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+              style={inputStyle}
+            />
+            <button
+              type="button"
+              disabled={hfSearching || !hfQuery.trim()}
+              onClick={() => void handleSearchHf()}
+              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-40"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <Search className="h-3.5 w-3.5" />
+              {hfSearching
+                ? tr(lang, "検索中...", "Searching...")
+                : tr(lang, "HF 検索", "Search HF")}
+            </button>
+          </div>
+
+          {hfError && <p className="text-[11px] text-rose-400">{hfError}</p>}
+
+          {hfSearched && !hfSearching && hfResults.length === 0 && !hfError && (
+            <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              {tr(
+                lang,
+                "単体実行可能な GGUF ファイルを含むリポジトリが見つかりませんでした。",
+                "No repositories with single-file runnable GGUFs matched your query.",
+              )}
+            </p>
+          )}
+
+          {hfResults.length > 0 && (
+            <div className="space-y-2.5">
+              {hfResults.map((repo) => (
+                <div
+                  key={repo.repoId}
+                  className="rounded-xl border p-3"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold">
+                      {repo.repoId}
+                    </span>
+                    <span
+                      className="font-mono text-[10.5px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      DL {repo.downloads.toLocaleString()} · ★ {repo.likes.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                    {repo.files.map((file) => {
+                      const prog = downloads[file.id];
+                      const isDownloading =
+                        prog?.phase === "downloading" || prog?.phase === "verifying";
+                      return (
+                        <div key={file.id} className="space-y-1.5 py-2 first:pt-0 last:pb-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="truncate font-mono text-[11px]">
+                                {file.filename}
+                              </span>
+                              <span
+                                className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+                                style={{
+                                  backgroundColor: "var(--bg-surface)",
+                                  color: "var(--text-secondary)",
+                                }}
+                              >
+                                {file.quantization}
+                              </span>
+                              {file.role !== "main" && (
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                                  style={{
+                                    backgroundColor: "var(--accent-soft)",
+                                    color: "var(--text-primary)",
+                                  }}
+                                >
+                                  {file.role === "vision"
+                                    ? "Vision mmproj"
+                                    : file.role === "draft"
+                                      ? "Draft / DFlash"
+                                      : "Router"}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectTarget(file.url);
+                                  void handleInspect(file.url);
+                                }}
+                                className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
+                                style={{ borderColor: "var(--border-subtle)" }}
+                              >
+                                {tr(lang, "事前診断", "Check Fit")}
+                              </button>
+                              {isDownloading ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void tauriApi.cancelHubDownload(file.id)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-400"
+                                >
+                                  <X className="h-3 w-3" />
+                                  {tr(lang, "中止", "Cancel")}
+                                </button>
+                              ) : prog?.phase === "done" && prog.savedPath ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onApplyDownloadedModel(file.role, prog.savedPath!)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-400"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  {tr(lang, "設定に適用", "Apply")}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadHfFile(repo.repoId, file)}
+                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+                                  style={{
+                                    backgroundColor: "var(--accent-soft)",
+                                    borderColor: "var(--accent-border)",
+                                    color: "var(--text-primary)",
+                                  }}
+                                >
+                                  <Download className="h-3 w-3" />
+                                  {tr(lang, "導入", "Download")}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {prog && prog.phase !== "cancelled" && (
+                            <div className="space-y-1">
+                              <div
+                                className="h-1.5 w-full overflow-hidden rounded-full"
+                                style={{ backgroundColor: "var(--slider-track)" }}
+                              >
+                                <div
+                                  className="h-full rounded-full transition-all duration-150"
+                                  style={{
+                                    width: `${Math.min(100, Math.round(prog.percent))}%`,
+                                    backgroundColor:
+                                      prog.phase === "error" ? "#f43f5e" : "var(--accent)",
+                                  }}
+                                />
+                              </div>
+                              <div
+                                className="flex items-center justify-between font-mono text-[10.5px]"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                <span>
+                                  {prog.phase === "verifying"
+                                    ? tr(lang, "SHA-256 計算中...", "Computing SHA-256...")
+                                    : prog.phase === "done"
+                                      ? tr(lang, "完了", "Done")
+                                      : prog.phase === "error"
+                                        ? prog.error || "Error"
+                                        : `${prog.percent.toFixed(1)}%`}
+                                </span>
+                                {prog.totalBytes > 0 && (
+                                  <span>
+                                    {(prog.downloadedBytes / (1024 * 1024)).toFixed(1)} /{" "}
+                                    {(prog.totalBytes / (1024 * 1024)).toFixed(1)} MB
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

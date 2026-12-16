@@ -3,11 +3,15 @@ import {
   ChevronDown,
   ChevronRight,
   Gauge,
+  HardDrive,
   RefreshCw,
 } from "lucide-react";
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { tr } from "../../lib/i18n";
-import { formatCompactCtx } from "../../lib/settingsUtils";
+import {
+  deriveModelAliasFromPath,
+  formatCompactCtx,
+} from "../../lib/settingsUtils";
 import { useChatStore } from "../../store/chatStore";
 import {
   DEFAULT_AUTO_ROUTER_CONFIG,
@@ -52,7 +56,38 @@ export function ModelProfileUsagePicker({
   const setModel = useChatStore((s) => s.setModel);
   const applyProfile = useChatStore((s) => s.applyProfile);
   const refreshModels = useChatStore((s) => s.refreshModels);
+  const ggufModels = useChatStore((s) => s.ggufModels);
+  const scanGgufModels = useChatStore((s) => s.scanGgufModels);
+  const switchLocalGgufModel = useChatStore((s) => s.switchLocalGgufModel);
+  const serverStatus = useChatStore((s) => s.serverStatus);
+  const [scanningLocalGguf, setScanningLocalGguf] = useState(false);
+  const [switchingGgufPath, setSwitchingGgufPath] = useState<string | null>(null);
   const routerCfg = config?.router ?? DEFAULT_AUTO_ROUTER_CONFIG;
+
+  useEffect(() => {
+    if (!modelMenuOpen || ggufModels.length > 0) return;
+    let cancelled = false;
+    setScanningLocalGguf(true);
+    void scanGgufModels().finally(() => {
+      if (!cancelled) setScanningLocalGguf(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [modelMenuOpen, ggufModels.length, scanGgufModels]);
+
+  const runnableLocalGgufs = ggufModels.filter((entry) => {
+    const lower = entry.name.toLowerCase();
+    return (
+      !lower.includes("mmproj") &&
+      !lower.includes("dflash") &&
+      !lower.includes("router-126m") &&
+      !/(^|[-_])draft([-_.]|$)/i.test(entry.name)
+    );
+  });
+  const normalizeWinPath = (p?: string) =>
+    (p ?? "").trim().replace(/\\/g, "/").toLowerCase();
+  const configuredModelPathNorm = normalizeWinPath(config?.server.modelPath);
 
   const activeProfile = (config?.profiles ?? []).find(
     (p) =>
@@ -270,6 +305,113 @@ export function ModelProfileUsagePicker({
                 </p>
               )}
             </div>
+
+            {(runnableLocalGgufs.length > 0 || scanningLocalGguf) && (
+              <>
+                <div
+                  className="my-1.5 border-t"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                />
+                <div className="flex items-center justify-between px-2.5 py-1">
+                  <span
+                    className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <HardDrive className="h-3 w-3" />
+                    {tr(
+                      lang,
+                      `ローカル GGUF 切替 (${runnableLocalGgufs.length})`,
+                      `Local GGUF Hot-Swap (${runnableLocalGgufs.length})`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={scanningLocalGguf || Boolean(switchingGgufPath)}
+                    onClick={() => {
+                      setScanningLocalGguf(true);
+                      void scanGgufModels().finally(() =>
+                        setScanningLocalGguf(false),
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] disabled:opacity-50"
+                    style={{ color: "var(--text-secondary)" }}
+                    title={tr(
+                      lang,
+                      "PC 内の .gguf モデルを再スキャン",
+                      "Rescan local .gguf models",
+                    )}
+                  >
+                    <RefreshCw
+                      className={`h-2.5 w-2.5 ${scanningLocalGguf ? "animate-spin" : ""}`}
+                    />
+                  </button>
+                </div>
+                <div className="max-h-[155px] overflow-y-auto">
+                  {runnableLocalGgufs.map((entry) => {
+                    const entryNorm = normalizeWinPath(entry.path);
+                    const isConfigured =
+                      configuredModelPathNorm.length > 0 &&
+                      configuredModelPathNorm === entryNorm;
+                    const isThisSwitching = switchingGgufPath === entry.path;
+                    const busy =
+                      Boolean(switchingGgufPath) ||
+                      serverStatus.phase === "starting";
+                    const displayAlias =
+                      deriveModelAliasFromPath(entry.path) || entry.name;
+                    return (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setSwitchingGgufPath(entry.path);
+                          try {
+                            await switchLocalGgufModel(entry.path);
+                            setModelMenuOpen(false);
+                            setUsagePanelOpen(false);
+                          } finally {
+                            setSwitchingGgufPath(null);
+                          }
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors duration-75 disabled:opacity-55 ${
+                          isConfigured
+                            ? isLight
+                              ? "bg-black/[0.06]"
+                              : "bg-white/[0.08]"
+                            : isLight
+                              ? "hover:bg-black/[0.04]"
+                              : "hover:bg-white/[0.05]"
+                        }`}
+                        title={entry.path}
+                      >
+                        <div className="flex min-w-0 flex-col">
+                          <span className="truncate font-medium">
+                            {displayAlias}
+                          </span>
+                          <span
+                            className="font-mono text-[10px]"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {(entry.sizeMb / 1024).toFixed(1)} GB
+                          </span>
+                        </div>
+                        {isThisSwitching ? (
+                          <RefreshCw
+                            className="h-3.5 w-3.5 shrink-0 animate-spin"
+                            style={{ color: "var(--text-secondary)" }}
+                          />
+                        ) : isConfigured ? (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: "var(--text-secondary)" }}
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             {(config?.profiles?.length ?? 0) > 0 && (
               <>

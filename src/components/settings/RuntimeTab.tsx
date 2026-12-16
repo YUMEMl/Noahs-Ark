@@ -367,7 +367,15 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
               ? { ...serverDraft, launchRouter: true, routerModelPath: savedPath }
               : role === "vision"
                 ? { ...serverDraft, withVision: true, mmprojPath: savedPath }
-                : withSyncedModelPath(serverDraft, savedPath);
+                : role === "draft"
+                  ? {
+                      ...serverDraft,
+                      specMode: savedPath.toLowerCase().includes("dflash")
+                        ? ("dflash" as const)
+                        : ("draft" as const),
+                      specDraftModelPath: savedPath,
+                    }
+                  : withSyncedModelPath(serverDraft, savedPath);
         setServerDraft(next);
         void updateServerConfig(next);
         onSavedPulse();

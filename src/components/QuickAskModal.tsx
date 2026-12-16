@@ -1,7 +1,9 @@
-import { ArrowUp, ClipboardPaste, Sparkles, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardPaste, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
+import { tauriApi } from "../lib/tauri";
 import { useChatStore } from "../store/chatStore";
+import type { ImageAttachment } from "../types/llm";
 
 interface QuickAskModalProps {
   open: boolean;
@@ -11,12 +13,15 @@ interface QuickAskModalProps {
 export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
   const [prompt, setPrompt] = useState("");
   const [useTempChat, setUseTempChat] = useState(false);
+  const [capturedImage, setCapturedImage] = useState<ImageAttachment | null>(null);
+  const [capturing, setCapturing] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const config = useChatStore((s) => s.config);
   const lang = resolveLanguage(config?.ui.language);
   const sendMessage = useChatStore((s) => s.sendMessage);
   const createTemporarySession = useChatStore((s) => s.createTemporarySession);
+  const showToast = useChatStore((s) => s.showToast);
 
   useEffect(() => {
     if (!open) return;
@@ -67,15 +72,38 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
     }
   };
 
+  const handleCaptureScreen = async () => {
+    if (capturing) return;
+    setCapturing(true);
+    try {
+      const img = await tauriApi.captureScreenImage(true);
+      setCapturedImage(img);
+      inputRef.current?.focus();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), "info");
+    } finally {
+      setCapturing(false);
+    }
+  };
+
   const handleSubmit = async () => {
     const trimmed = prompt.trim();
-    if (!trimmed) return;
+    if (!trimmed && !capturedImage) return;
+    const effectivePrompt =
+      trimmed ||
+      tr(
+        lang,
+        "この画面の内容を確認して分かりやすく説明してください。",
+        "Analyze and explain the contents of this screen capture.",
+      );
+    const attached = capturedImage ? [capturedImage] : [];
     setPrompt("");
+    setCapturedImage(null);
     onClose();
     if (useTempChat) {
       await createTemporarySession();
     }
-    await sendMessage(trimmed, []);
+    await sendMessage(effectivePrompt, attached);
   };
 
   return (
@@ -121,6 +149,29 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
         </div>
 
         <div className="p-3.5">
+          {capturedImage && (
+            <div className="mb-2.5 flex items-center gap-2.5 rounded-lg border p-2" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-input)" }}>
+              <img
+                src={capturedImage.dataUrl}
+                alt={capturedImage.name}
+                className="h-12 w-20 rounded object-cover"
+              />
+              <div className="min-w-0 flex-1 text-xs">
+                <div className="truncate font-mono text-[11px]">{capturedImage.name}</div>
+                <div className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                  {tr(lang, "画面キャプチャ添付済", "Screen capture attached")}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCapturedImage(null)}
+                className="rounded p-1 transition hover:bg-black/10 dark:hover:bg-white/10"
+                aria-label={tr(lang, "キャプチャを削除", "Remove screen capture")}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           <textarea
             ref={inputRef}
             rows={4}
@@ -162,6 +213,21 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
                 <ClipboardPaste className="h-3 w-3" />
                 {tr(lang, "クリップボード貼付", "Paste Clipboard")}
               </button>
+              <button
+                type="button"
+                disabled={capturing}
+                onClick={() => void handleCaptureScreen()}
+                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-40"
+                style={{
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <Camera className="h-3 w-3" />
+                {capturing
+                  ? tr(lang, "撮影中...", "Capturing...")
+                  : tr(lang, "画面キャプチャ", "Capture Screen")}
+              </button>
               {presets.map((p) => (
                 <button
                   key={p.label}
@@ -193,7 +259,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
               <button
                 type="button"
                 onClick={() => void handleSubmit()}
-                disabled={!prompt.trim()}
+                disabled={!prompt.trim() && !capturedImage}
                 className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium transition hover:opacity-90 disabled:opacity-40"
                 style={{
                   backgroundColor: "var(--accent)",

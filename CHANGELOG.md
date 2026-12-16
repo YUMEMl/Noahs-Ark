@@ -2,6 +2,36 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.3] - 2026-12-16
+
+### Added
+- **In-App Self-Updater with Ed25519 Signature Verification & Anti-Reset Database Backup (`updater.rs`, `db.rs`, `GeneralTab.tsx`, `noahs-ark-cli`, `.github/workflows/release.yml`)**:
+  - Added **Check for Updates / Update & Restart** directly inside **Settings → General → About → Version**, supporting both NSIS Setup and Portable ZIP installations with live progress tracking.
+  - Enforced strict SHA-256 verification against `SHA256SUMS.txt` plus offline Ed25519 detached signature verification (`SHA256SUMS.txt.sig` via `ring::signature::ED25519`, paired with `noahs-ark-cli release-keygen` / `release-sign` and CI workflow support).
+  - Hardened SQLite persistence across restarts and updates: `busy_timeout(5s)` + 5x open retry, key-by-key resilient config fallback, `PRAGMA wal_checkpoint(TRUNCATE)`, 3-generation `backups/` snapshots, automatic corruption recovery (`try_restore_latest_backup`), and explicit DB handle drop prior to executable replacement.
+- **Main Executable Renamed to `Noahs.exe` (`src-tauri/Cargo.toml`, `tauri.conf.json`, `updater.rs`, `start-3tier.ps1`, `create-desktop-shortcut.ps1`)**:
+  - Renamed the Windows main binary from `llm-desktop.exe` to **`Noahs.exe`** while retaining full backward compatibility for existing `%APPDATA%\io.github.yumeml.noahs-ark` databases and legacy portable updater archives.
+- **1-Click Local GGUF Hot-Swap in Composer Picker (`ModelProfileUsagePicker.tsx`, `chatStore.ts`)**:
+  - Added a **Local GGUF Hot-Swap** section directly inside the chat composer's model picker so scanned local `.gguf` models can be switched and restarted in 1 click, automatically syncing `modelAlias` and guarding incompatible `mmproj` / draft-model flags across different model families.
+- **Hugging Face Arbitrary GGUF Search & Direct Install (`hub.rs`, `commands.rs`, `ModelHubPanel.tsx`, `RuntimeTab.tsx`)**:
+  - Added built-in Hugging Face GGUF repository search (`/api/models?filter=gguf`) inside Model Hub with multi-shard/path-traversal filtering, role auto-detection (`main` / `vision` / `draft` / `router`), 1-click remote HTTP-Range VRAM Fit inspection, and 4-worker parallel resumable download + auto-apply.
+- **Native Win32 Screen Capture for Vision (`capture.rs`, `commands.rs`, `PlusActionMenu.tsx`, `InputBar.tsx`, `QuickAskModal.tsx`)**:
+  - Added zero-dependency Win32 GDI cursor-monitor screen capture (`BitBlt` + `png` encoder → `data:image/png;base64,...`) accessible from the composer `+` menu, `/capture` slash command, and `Alt+Shift+Space` Quick Ask modal.
+- **In-Conversation `Ctrl+F` Search & `/` Saved Prompt Template Insertion (`ChatView.tsx`, `InputBar.tsx`)**:
+  - Added a `Ctrl+F` floating search bar in `ChatView` matching across message bodies, reasoning blocks, and tool call outputs with `1/N` match navigation (`Enter` / `Shift+Enter` / `Esc`), plus `/tpl:<name>`, `/summarize`, `/translate`, and `/review` slash commands that insert prompt templates directly into the chat composer.
+- **RAG Per-Collection & Per-Document Filtering (`config/presets.rs`, `state/config_ops.rs`, `RightDrawer.tsx`)**:
+  - Added `RagConfig.disabled_sources` and grouped RAG indexed files by parent folder collection in the right inspector with 1-click folder switches and individual file checkboxes so workspaces can be toggled without deleting indexed chunks.
+- **Direct Numeric Input for Temperature & Top-P (`SamplingNumberInput.tsx`, `ParamsTab.tsx`, `RightDrawer.tsx`)**:
+  - Replaced read-only numeric labels on `Temperature` and `Top-P` sliders with direct keyboard decimal inputs (`Enter`/blur commit, `Escape` revert, `[0.00, 2.00]` / `[0.01, 1.00]` clamping).
+
+### Fixed
+- **Automatic `Model Alias` Sync & Smart GGUF Discovery (`settingsUtils.ts`, `LocalServerSection.tsx`, `RightDrawer.tsx`, `RuntimeTab.tsx`, `server.rs`, `chatStore.ts`)**:
+  - Synchronized `Model Alias` whenever `Main GGUF Model Path` changes (unless customized to a non-filename alias), persisted file-dialog selections immediately in `RightDrawer`, included the Built-in Model Hub `%APPDATA%\...\models` directory in default GGUF scans, excluded `dflash`/`draft` GGUFs from main model auto-detection while prioritizing `Noahs-Ark-9B`, and auto-synced stale local session model IDs on `/v1/models` refresh.
+- **English Localization of Built-in Presets (`presetLocalization.ts`, `tests/i18n.test.ts`)**:
+  - Localized all built-in System Prompt chips/presets and Parameter presets dynamically when UI Language is set to English without breaking active-preset matching or user-edited custom presets.
+- **Trailing SSE Coalescer Flush & Inspector/Light-Theme Polish (`stream/mod.rs`, `RightDrawer.tsx`, `LocalServerSection.tsx`, `MessageBubble.tsx`, `CompareView.tsx`, `Sidebar.tsx`, `ArtifactPreview.tsx`)**:
+  - Added a background 32ms timer flush task (`AbortOnDrop`) so trailing token deltas before long pauses never stall in the coalescer buffer, masked sensitive flags in `RightDrawer` server logs, enabled stopping `llama-server` during the `"starting"` phase, fixed `Port` / `Context (-c)` backspace-snap input traps, and improved Light-theme text contrast.
+
 ## [3.2.2] - 2026-12-16
 
 ### Performance

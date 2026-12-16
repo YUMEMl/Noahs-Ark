@@ -15,9 +15,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{oneshot, watch, Mutex};
 
 pub const DOWNLOAD_PROGRESS_EVENT_NAME: &str = "llm:download-progress";
+pub const HF_MODELS_API_BASE: &str = "https://huggingface.co";
 /// 並列チャンク Range DL を発動する既定サイズ閾値（32 MiB 以上で 4 並列接続を使用）
 const DEFAULT_MULTIPART_MIN_BYTES: u64 = 32 * 1024 * 1024;
 const DEFAULT_MULTIPART_WORKERS: usize = 4;
+const MAX_HF_SEARCH_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "huggingface.co",
@@ -32,7 +34,7 @@ const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
 pub struct HubCatalogItem {
     pub id: String,
     pub name: String,
-    pub role: String, // "main" | "router" | "vision"
+    pub role: String, // "main" | "router" | "vision" | "draft"
     pub quantization: String,
     pub size_gb: f64,
     pub min_vram_gb: f64,
@@ -41,6 +43,26 @@ pub struct HubCatalogItem {
     pub sha256: Option<String>,
     pub description_ja: String,
     pub description_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HfGgufFileEntry {
+    pub id: String,
+    pub filename: String,
+    pub quantization: String,
+    pub role: String, // "main" | "vision" | "router" | "draft"
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HfGgufRepoResult {
+    pub repo_id: String,
+    pub downloads: u64,
+    pub likes: u64,
+    pub updated_at: String,
+    pub files: Vec<HfGgufFileEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1060,6 +1082,273 @@ pub fn emit_download_progress(app: &AppHandle, event: DownloadProgressEvent) {
     let _ = app.emit(DOWNLOAD_PROGRESS_EVENT_NAME, &event);
 }
 
+fn percent_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    for b in raw.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~') {
+            out.push(*b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn validate_hf_repo_id(repo_id: &str) -> bool {
+    let trimmed = repo_id.trim();
+    if trimmed.is_empty() || trimmed.len() > 160 || trimmed.contains("..") {
+        return false;
+    }
+    let Some((owner, repo)) = trimmed.split_once('/') else {
+        return false;
+    };
+    if owner.is_empty() || repo.is_empty() || repo.contains('/') {
+        return false;
+    }
+    let valid_seg = |s: &str| {
+        !s.starts_with('.')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    valid_seg(owner) && valid_seg(repo)
+}
+
+/// `-00001-of-00003.gguf` のような複数分割シャードかを判定（単体 DL しても起動不能になる分割ファイルを除外）
+fn is_multi_shard_gguf(filename: &str) -> bool {
+    let lower = filename.to_ascii_lowercase();
+    let Some(stem) = lower.strip_suffix(".gguf") else {
+        return false;
+    };
+    let Some((before_of, total_part)) = stem.rsplit_once("-of-") else {
+        return false;
+    };
+    if total_part.len() < 4 || !total_part.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let Some((_, idx_part)) = before_of.rsplit_once('-') else {
+        return false;
+    };
+    if idx_part.len() < 4 || !idx_part.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    total_part.parse::<u32>().unwrap_or(1) > 1
+}
+
+fn infer_gguf_role(filename: &str) -> &'static str {
+    let lower = filename.to_ascii_lowercase();
+    if lower.contains("mmproj") {
+        "vision"
+    } else if lower.contains("router") {
+        "router"
+    } else if lower.contains("dflash") || lower.contains("draft") {
+        "draft"
+    } else {
+        "main"
+    }
+}
+
+fn infer_gguf_quant(filename: &str) -> String {
+    const KNOWN_QUANTS: &[&str] = &[
+        "IQ4_XS", "IQ4_NL", "IQ3_M", "IQ3_XS", "IQ3_XXS", "IQ2_M", "IQ2_XS", "Q8_0", "Q6_K_L",
+        "Q6_K", "Q5_K_M", "Q5_K_S", "Q5_0", "Q4_K_M", "Q4_K_S", "Q4_0", "Q3_K_L", "Q3_K_M",
+        "Q3_K_S", "Q2_K", "BF16", "F16", "FP16", "F32",
+    ];
+    let upper = filename.to_ascii_uppercase();
+    for q in KNOWN_QUANTS {
+        if upper.contains(q) {
+            return (*q).to_string();
+        }
+    }
+    "GGUF".to_string()
+}
+
+fn quant_display_priority(quant: &str, role: &str) -> u8 {
+    if role == "vision" {
+        return 7;
+    }
+    match quant {
+        "Q4_K_M" => 0,
+        "Q6_K" | "Q6_K_L" => 1,
+        "Q5_K_M" => 2,
+        "IQ4_XS" => 3,
+        "Q8_0" => 4,
+        "Q4_K_S" | "IQ4_NL" => 5,
+        "F16" | "BF16" => 8,
+        _ => 6,
+    }
+}
+
+/// Hugging Face Hub API (`/api/models?filter=gguf`) から安全に GGUF リポジトリと量子化ファイル一覧を検索する
+pub async fn search_huggingface_gguf_models(
+    api_base: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<HfGgufRepoResult>, String> {
+    let trimmed_q = query.trim();
+    if trimmed_q.is_empty() {
+        return Err("Search query cannot be empty.".to_string());
+    }
+    if trimmed_q.chars().count() > 120 || trimmed_q.chars().any(|c| c.is_control()) {
+        return Err("Search query is too long or contains invalid characters.".to_string());
+    }
+
+    let base_trimmed = api_base.trim().trim_end_matches('/');
+    let parsed_base =
+        reqwest::Url::parse(base_trimmed).map_err(|e| format!("Invalid HF API base: {}", e))?;
+    let host = parsed_base
+        .host_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let allowed_base = (parsed_base.scheme() == "https"
+        && (host == "huggingface.co" || host == "hf.co"))
+        || (cfg!(test)
+            && parsed_base.scheme() == "http"
+            && (host == "127.0.0.1" || host == "localhost"));
+    if !allowed_base {
+        return Err(format!(
+            "[SECURITY_BLOCKED] Disallowed Hugging Face API host: '{}'",
+            host
+        ));
+    }
+
+    let clamped_limit = limit.clamp(1, 10);
+    let url = format!(
+        "{}/api/models?search={}&filter=gguf&sort=downloads&direction=-1&limit={}&full=true",
+        base_trimmed,
+        percent_encode_component(trimmed_q),
+        clamped_limit
+    );
+
+    let client = build_hub_http_client();
+    let resp = client
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, "Noahs-Ark-Desktop")
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("Hugging Face search request failed: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("Hugging Face search returned HTTP {}", resp.status()));
+    }
+
+    let mut body = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| format!("Failed reading HF search response: {}", e))?;
+        if body.len().saturating_add(bytes.len()) > MAX_HF_SEARCH_RESPONSE_BYTES {
+            return Err("Hugging Face search response exceeded 2 MiB safety limit.".to_string());
+        }
+        body.extend_from_slice(&bytes);
+    }
+
+    let items: Vec<serde_json::Value> = serde_json::from_slice(&body)
+        .map_err(|e| format!("Invalid JSON from Hugging Face search: {}", e))?;
+
+    let download_host_base = if cfg!(test) && parsed_base.scheme() == "http" {
+        base_trimmed
+    } else {
+        HF_MODELS_API_BASE
+    };
+
+    let mut out = Vec::new();
+    for item in items {
+        let repo_id = item
+            .get("id")
+            .or_else(|| item.get("modelId"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if !validate_hf_repo_id(repo_id) {
+            continue;
+        }
+        let downloads = item.get("downloads").and_then(|v| v.as_u64()).unwrap_or(0);
+        let likes = item.get("likes").and_then(|v| v.as_u64()).unwrap_or(0);
+        let updated_at = item
+            .get("lastModified")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+
+        let mut files: Vec<HfGgufFileEntry> = Vec::new();
+        let mut seen_names = std::collections::HashSet::new();
+        if let Some(siblings) = item.get("siblings").and_then(|v| v.as_array()) {
+            for sib in siblings {
+                let rfile = sib
+                    .get("rfilename")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if rfile.is_empty()
+                    || rfile.contains('\\')
+                    || rfile.contains("..")
+                    || rfile.starts_with('/')
+                    || rfile.chars().any(|c| c.is_control())
+                {
+                    continue;
+                }
+                let basename = rfile.rsplit('/').next().unwrap_or(rfile);
+                if !basename.to_ascii_lowercase().ends_with(".gguf")
+                    || basename.to_ascii_lowercase().contains("imatrix")
+                    || is_multi_shard_gguf(basename)
+                {
+                    continue;
+                }
+                let Ok(safe_filename) = sanitize_hub_filename(basename) else {
+                    continue;
+                };
+                if !seen_names.insert(safe_filename.to_ascii_lowercase()) {
+                    continue;
+                }
+                let encoded_path = rfile
+                    .split('/')
+                    .filter(|s| !s.is_empty())
+                    .map(percent_encode_component)
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let dl_url = format!("{}/{}/resolve/main/{}", download_host_base, repo_id, encoded_path);
+                if validate_hub_download_url(&dl_url).is_err() {
+                    continue;
+                }
+
+                let role = infer_gguf_role(&safe_filename).to_string();
+                let quantization = infer_gguf_quant(&safe_filename);
+                let id = format!(
+                    "hf-{}-{}",
+                    repo_id.replace('/', "--"),
+                    safe_filename.to_ascii_lowercase()
+                );
+                files.push(HfGgufFileEntry {
+                    id,
+                    filename: safe_filename,
+                    quantization,
+                    role,
+                    url: dl_url,
+                });
+            }
+        }
+
+        if files.is_empty() {
+            continue;
+        }
+        files.sort_by(|a, b| {
+            quant_display_priority(&a.quantization, &a.role)
+                .cmp(&quant_display_priority(&b.quantization, &b.role))
+                .then_with(|| a.filename.cmp(&b.filename))
+        });
+        files.truncate(12);
+
+        out.push(HfGgufRepoResult {
+            repo_id: repo_id.to_string(),
+            downloads,
+            likes,
+            updated_at,
+            files,
+        });
+    }
+
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1254,5 +1543,72 @@ mod tests {
         assert!(phases.contains(&"verifying".to_string()));
         assert!(phases.contains(&"done".to_string()));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn hf_gguf_search_parses_siblings_infers_roles_and_skips_unsafe_or_split_files() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let srv = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let n = sock.read(&mut req_buf).await.unwrap();
+            let req_line = String::from_utf8_lossy(&req_buf[..n]);
+            assert!(req_line.contains("search=Qwen3%209B"));
+            assert!(req_line.contains("filter=gguf"));
+
+            let body = serde_json::json!([
+                {
+                    "id": "y0mes/Noahs-Ark-9B-GGUF",
+                    "downloads": 4200,
+                    "likes": 88,
+                    "lastModified": "2026-12-15T10:00:00.000Z",
+                    "siblings": [
+                        { "rfilename": "README.md" },
+                        { "rfilename": "Noahs-Ark-9B-Q8_0.gguf" },
+                        { "rfilename": "Noahs-Ark-9B-Q4_K_M.gguf" },
+                        { "rfilename": "Noahs-Ark-9B-mmproj-F16.gguf" },
+                        { "rfilename": "sub/Qwen3.5-9B-DFlash-Q4_K_M.gguf" },
+                        { "rfilename": "Giant-70B-Q8_0-00001-of-00002.gguf" },
+                        { "rfilename": "../evil.gguf" }
+                    ]
+                },
+                {
+                    "id": "../bad-repo",
+                    "downloads": 999,
+                    "siblings": [{ "rfilename": "x.gguf" }]
+                }
+            ])
+            .to_string();
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+        });
+
+        let results = search_huggingface_gguf_models(
+            &format!("http://127.0.0.1:{}", port),
+            "Qwen3 9B",
+            5,
+        )
+        .await
+        .unwrap();
+        srv.await.unwrap();
+
+        assert_eq!(results.len(), 1);
+        let repo = &results[0];
+        assert_eq!(repo.repo_id, "y0mes/Noahs-Ark-9B-GGUF");
+        assert_eq!(repo.downloads, 4200);
+        // Split shard (00001-of-00002), README.md, and ../evil.gguf excluded; Q4_K_M sorted first
+        assert_eq!(repo.files.len(), 4);
+        assert_eq!(repo.files[0].filename, "Noahs-Ark-9B-Q4_K_M.gguf");
+        assert_eq!(repo.files[0].quantization, "Q4_K_M");
+        assert_eq!(repo.files[0].role, "main");
+        assert!(repo.files.iter().any(|f| f.role == "vision" && f.filename == "Noahs-Ark-9B-mmproj-F16.gguf"));
+        assert!(repo.files.iter().any(|f| f.role == "draft" && f.filename == "Qwen3.5-9B-DFlash-Q4_K_M.gguf" && f.url.ends_with("/resolve/main/sub/Qwen3.5-9B-DFlash-Q4_K_M.gguf")));
     }
 }

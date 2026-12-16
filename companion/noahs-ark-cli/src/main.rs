@@ -6,11 +6,60 @@
 //!   noahs-ark-cli rag "<クエリ>" [--db path/to/llm_desktop.db]
 //!   noahs-ark-cli memories [--db path/to/llm_desktop.db]
 //!   noahs-ark-cli sessions [--db path/to/llm_desktop.db]
+//!   noahs-ark-cli release-keygen
+//!   NOAHS_ARK_UPDATE_SIGNING_KEY=<hex> noahs-ark-cli release-sign <SHA256SUMS.txt>
 
+use ring::signature::KeyPair as _;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
+
+fn encode_lower_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{:02x}", b);
+    }
+    out
+}
+
+fn decode_hex_bytes(raw: &str) -> Result<Vec<u8>, String> {
+    let cleaned = raw.trim();
+    if cleaned.is_empty() || !cleaned.len().is_multiple_of(2) {
+        return Err("Invalid hex length.".to_string());
+    }
+    let mut out = Vec::with_capacity(cleaned.len() / 2);
+    let bytes = cleaned.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let pair = std::str::from_utf8(&bytes[i..i + 2]).map_err(|_| "Non-ASCII hex.")?;
+        let val = u8::from_str_radix(pair, 16).map_err(|_| "Invalid hex digit.")?;
+        out.push(val);
+        i += 2;
+    }
+    Ok(out)
+}
+
+pub fn generate_release_ed25519_keypair() -> Result<(String, String), String> {
+    let rng = ring::rand::SystemRandom::new();
+    let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng)
+        .map_err(|_| "Failed to generate Ed25519 keypair.".to_string())?;
+    let kp = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
+        .map_err(|_| "Failed to parse generated Ed25519 PKCS#8.".to_string())?;
+    Ok((
+        encode_lower_hex(pkcs8.as_ref()),
+        encode_lower_hex(kp.public_key().as_ref()),
+    ))
+}
+
+pub fn sign_release_payload_ed25519(pkcs8_hex: &str, payload: &[u8]) -> Result<String, String> {
+    let pkcs8 = decode_hex_bytes(pkcs8_hex)?;
+    let kp = ring::signature::Ed25519KeyPair::from_pkcs8(&pkcs8)
+        .map_err(|_| "Invalid Ed25519 PKCS#8 signing key.".to_string())?;
+    let sig = kp.sign(payload);
+    Ok(encode_lower_hex(sig.as_ref()))
+}
 
 pub fn default_noahs_ark_db_path() -> PathBuf {
     #[cfg(windows)]
@@ -437,6 +486,49 @@ async fn main() {
                 std::process::exit(1);
             }
         },
+        "release-keygen" => match generate_release_ed25519_keypair() {
+            Ok((priv_hex, pub_hex)) => {
+                println!("# Add NOAHS_ARK_UPDATE_SIGNING_KEY to GitHub Actions Secrets:");
+                println!("NOAHS_ARK_UPDATE_SIGNING_KEY={}", priv_hex);
+                println!("# Add NOAHS_ARK_UPDATE_PUBKEY to GitHub Actions Variables:");
+                println!("NOAHS_ARK_UPDATE_PUBKEY={}", pub_hex);
+            }
+            Err(err) => {
+                eprintln!("Error: {}", err);
+                std::process::exit(1);
+            }
+        },
+        "release-sign" => {
+            let Some(target) = positional.first() else {
+                eprintln!("Usage: NOAHS_ARK_UPDATE_SIGNING_KEY=<hex> noahs-ark-cli release-sign <SHA256SUMS.txt>");
+                std::process::exit(1);
+            };
+            let Ok(key_hex) = std::env::var("NOAHS_ARK_UPDATE_SIGNING_KEY") else {
+                eprintln!("Error: NOAHS_ARK_UPDATE_SIGNING_KEY environment variable is not set.");
+                std::process::exit(1);
+            };
+            let payload = match std::fs::read(target) {
+                Ok(b) => b,
+                Err(err) => {
+                    eprintln!("Error reading '{}': {}", target, err);
+                    std::process::exit(1);
+                }
+            };
+            match sign_release_payload_ed25519(&key_hex, &payload) {
+                Ok(sig_hex) => {
+                    let sig_path = format!("{}.sig", target);
+                    if let Err(err) = std::fs::write(&sig_path, format!("{}\n", sig_hex)) {
+                        eprintln!("Error writing '{}': {}", sig_path, err);
+                        std::process::exit(1);
+                    }
+                    println!("Signed {} -> {}", target, sig_path);
+                }
+                Err(err) => {
+                    eprintln!("Error: {}", err);
+                    std::process::exit(1);
+                }
+            }
+        }
         other => {
             eprintln!("Unknown command: {}", other);
             std::process::exit(1);
@@ -562,5 +654,19 @@ mod tests {
         assert_eq!(cline.binary, "cline");
 
         assert!(build_launch_spec("unknown-tool", "http://127.0.0.1:1235", "m", None, &[]).is_err());
+    }
+
+    #[test]
+    fn ed25519_release_keygen_and_sign_roundtrip() {
+        let (priv_hex, pub_hex) = generate_release_ed25519_keypair().unwrap();
+        assert_eq!(pub_hex.len(), 64);
+        let msg = b"abc123  Noahs.exe\n";
+        let sig_hex = sign_release_payload_ed25519(&priv_hex, msg).unwrap();
+        assert_eq!(sig_hex.len(), 128);
+        let pub_bytes = decode_hex_bytes(&pub_hex).unwrap();
+        let sig_bytes = decode_hex_bytes(&sig_hex).unwrap();
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &pub_bytes)
+            .verify(msg, &sig_bytes)
+            .expect("Ed25519 signature verifies");
     }
 }

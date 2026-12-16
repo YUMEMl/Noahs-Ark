@@ -1362,6 +1362,57 @@ pub async fn get_hub_catalog() -> Vec<crate::hub::HubCatalogItem> {
 }
 
 #[tauri::command]
+pub async fn search_hf_gguf_models(
+    state: tauri::State<'_, SharedState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<crate::hub::HfGgufRepoResult>, String> {
+    if state.lock().await.config.offline_mode {
+        return Err(
+            "[OFFLINE_MODE] 完全オフラインロック有効中は Hugging Face GGUF 検索を実行できません。"
+                .to_string(),
+        );
+    }
+    crate::hub::search_huggingface_gguf_models(
+        crate::hub::HF_MODELS_API_BASE,
+        &query,
+        limit.unwrap_or(6),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn capture_screen_image(
+    app: tauri::AppHandle,
+    hide_window: Option<bool>,
+) -> Result<ImageAttachment, String> {
+    let should_hide = hide_window.unwrap_or(true);
+    let mut restored_win = None;
+    if should_hide {
+        if let Some(win) = app.get_webview_window("main") {
+            let visible = win.is_visible().unwrap_or(false);
+            let minimized = win.is_minimized().unwrap_or(false);
+            if visible && !minimized {
+                let _ = win.hide();
+                restored_win = Some(win);
+                tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+            }
+        }
+    }
+
+    let result = tokio::task::spawn_blocking(crate::capture::capture_active_screen_attachment)
+        .await
+        .map_err(|e| format!("Screen capture task error: {}", e))?;
+
+    if let Some(win) = restored_win {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+
+    result
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn download_hub_model(
     app: tauri::AppHandle,

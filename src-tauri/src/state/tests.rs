@@ -136,6 +136,7 @@ fn rag_auto_injection_attaches_sources_to_turn_preparation() {
             enabled: true,
             top_k: 3,
             min_score: 0.1,
+            disabled_sources: vec![],
         })
         .unwrap();
 
@@ -640,4 +641,68 @@ fn compaction_and_file_checkpoint_revert_persist_in_sqlite() {
     assert_eq!(compacted.messages[2].content, "Question 3");
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rag_disabled_sources_filters_collections_and_individual_files() {
+    let mut state = AppState::with_in_memory_db();
+    let root = std::env::temp_dir().join(format!("llm_desktop_rag_filter_{}", Uuid::new_v4()));
+    let col_a = root.join("proj_alpha");
+    let col_b = root.join("proj_beta");
+    fs::create_dir_all(&col_a).unwrap();
+    fs::create_dir_all(&col_b).unwrap();
+
+    let doc_a = col_a.join("spec.md");
+    let doc_b = col_b.join("notes.md");
+    fs::write(&doc_a, "QuantumScheduler uses lock-free ring buffers for task dispatch.").unwrap();
+    fs::write(&doc_b, "QuantumScheduler fallback queue uses bounded channels.").unwrap();
+
+    state.rag_index_path(col_a.to_str().unwrap()).unwrap();
+    state.rag_index_path(col_b.to_str().unwrap()).unwrap();
+
+    // Both collections active initially
+    let both = state.rag_search("QuantumScheduler", Some(5)).unwrap();
+    assert_eq!(both.len(), 2);
+
+    // Disable entire proj_alpha collection folder (using forward slashes to test normalization)
+    let col_a_norm = col_a.to_string_lossy().replace('\\', "/");
+    state
+        .set_rag_config(RagConfig {
+            enabled: true,
+            top_k: 5,
+            min_score: 0.05,
+            disabled_sources: vec![col_a_norm],
+        })
+        .unwrap();
+    let only_b = state.rag_search("QuantumScheduler", Some(5)).unwrap();
+    assert_eq!(only_b.len(), 1);
+    assert!(only_b[0].doc_name.contains("notes.md"));
+
+    // Disable individual doc_b file too -> 0 hits
+    state
+        .set_rag_config(RagConfig {
+            enabled: true,
+            top_k: 5,
+            min_score: 0.05,
+            disabled_sources: vec![
+                col_a.to_string_lossy().to_string(),
+                doc_b.to_string_lossy().to_string(),
+            ],
+        })
+        .unwrap();
+    let none = state.rag_search("QuantumScheduler", Some(5)).unwrap();
+    assert!(none.is_empty());
+
+    // Re-enable all -> 2 hits again
+    state
+        .set_rag_config(RagConfig {
+            enabled: true,
+            top_k: 5,
+            min_score: 0.05,
+            disabled_sources: vec![],
+        })
+        .unwrap();
+    assert_eq!(state.rag_search("QuantumScheduler", Some(5)).unwrap().len(), 2);
+
+    let _ = fs::remove_dir_all(&root);
 }

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Bot,
+  Camera,
   Check,
   FileText,
   Globe,
@@ -23,6 +24,7 @@ interface PlusActionMenuProps {
   plusMenuRef: RefObject<HTMLDivElement | null>;
   fileInputRef: RefObject<HTMLInputElement | null>;
   mediaInputRef: RefObject<HTMLInputElement | null>;
+  onCaptureScreen?: () => void;
 }
 
 export function PlusActionMenu({
@@ -35,6 +37,7 @@ export function PlusActionMenu({
   plusMenuRef,
   fileInputRef,
   mediaInputRef,
+  onCaptureScreen,
 }: PlusActionMenuProps) {
   const config = useChatStore((s) => s.config);
   const setRouterConfig = useChatStore((s) => s.setRouterConfig);
@@ -100,6 +103,24 @@ export function PlusActionMenu({
             {tr(lang, "画像・動画を添付", "Attach images / video")}
           </span>
         </button>
+        {onCaptureScreen && (
+          <button
+            type="button"
+            onClick={() => {
+              setPlusMenuOpen(false);
+              onCaptureScreen();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
+          >
+            <Camera
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: "var(--text-muted)" }}
+            />
+            <span>
+              {tr(lang, "画面をキャプチャ", "Capture screen")}
+            </span>
+          </button>
+        )}
 
         {config && (
           <>

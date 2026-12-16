@@ -715,6 +715,7 @@ fn stress_2000_app_state_chaos_machine() {
                         enabled: true,
                         top_k: 4,
                         min_score: f64::NAN,
+                        disabled_sources: vec![],
                     })
                     .is_err());
             }

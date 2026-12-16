@@ -105,6 +105,7 @@ export function InputBar({ centered = false }: InputBarProps) {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const permMenuRef = useRef<HTMLDivElement | null>(null);
   const modelMenuRef = useRef<HTMLDivElement | null>(null);
@@ -149,11 +150,93 @@ export function InputBar({ centered = false }: InputBarProps) {
     .filter((m) => m.role === "user" && m.content.trim().length > 0)
     .map((m) => m.content);
 
+  const handleCaptureScreen = async () => {
+    if (images.length + attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+      setAttachError(
+        tr(
+          lang,
+          `添付ファイルは最大 ${MAX_ATTACHMENTS_PER_MESSAGE} 件までです`,
+          `Maximum ${MAX_ATTACHMENTS_PER_MESSAGE} attachments per message`,
+        ),
+      );
+      return;
+    }
+    setAttachError(null);
+    setAttachProcessing(true);
+    try {
+      const img = await tauriApi.captureScreenImage(true);
+      const approxBytes = Math.round((img.dataUrl.length * 3) / 4);
+      setImages((prev) => [...prev, img]);
+      setImageSizes((prev) => [...prev, approxBytes]);
+      setSlashFeedback(
+        tr(
+          lang,
+          "画面キャプチャを添付しました",
+          "Attached screen capture",
+        ),
+      );
+      setTimeout(() => setSlashFeedback(null), 2200);
+    } catch (err) {
+      setAttachError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAttachProcessing(false);
+    }
+  };
+
   const slashItems: {
     cmd: string;
     desc: string;
-    run: () => void | Promise<void>;
+    insertText?: string;
+    run?: () => void | Promise<void>;
   }[] = [
+    {
+      cmd: "/capture",
+      desc: tr(
+        lang,
+        "現在の画面をキャプチャして画像添付",
+        "Capture active screen and attach image",
+      ),
+      run: () => handleCaptureScreen(),
+    },
+    {
+      cmd: "/summarize",
+      desc: tr(
+        lang,
+        "要約プロンプトを入力欄へ挿入",
+        "Insert summary prompt template",
+      ),
+      insertText: tr(
+        lang,
+        "以下の内容を重要な要点ごとに簡潔に要約してください:\n\n",
+        "Summarize the following content into concise bullet points:\n\n",
+      ),
+    },
+    {
+      cmd: "/translate",
+      desc: tr(
+        lang,
+        "日英翻訳プロンプトを入力欄へ挿入",
+        "Insert JP↔EN translation prompt template",
+      ),
+      insertText: tr(
+        lang,
+        "以下を自然な日本語（日本語の場合は自然な英語）に翻訳してください:\n\n",
+        "Translate the following into natural English (or Japanese if already English):\n\n",
+      ),
+    },
+    {
+      cmd: "/review",
+      desc: tr(
+        lang,
+        "コードレビュー依頼を入力欄へ挿入",
+        "Insert code review prompt template",
+      ),
+      insertText: tr(
+        lang,
+        "以下のコードのバグ・エッジケース・セキュリティリスク・改善案を具体的に指摘してください:\n\n",
+        "Identify bugs, edge cases, security risks, and concrete improvements in this code:\n\n",
+      ),
+    },
     {
       cmd: "/new",
       desc: tr(lang, "新規チャットを作成", "Create a new chat"),
@@ -348,6 +431,18 @@ export function InputBar({ centered = false }: InputBarProps) {
     ...(config?.promptPresets ?? []).map((rawPreset) => {
       const p = localizePromptPreset(rawPreset, lang);
       return {
+        cmd: `/tpl:${p.name}`,
+        desc: tr(
+          lang,
+          "保存済みプロンプトを入力欄へ挿入",
+          "Insert saved prompt template into composer",
+        ),
+        insertText: `${p.content}\n\n`,
+      };
+    }),
+    ...(config?.promptPresets ?? []).map((rawPreset) => {
+      const p = localizePromptPreset(rawPreset, lang);
+      return {
         cmd: `/preset:${p.name}`,
         desc: tr(
           lang,
@@ -398,10 +493,22 @@ export function InputBar({ centered = false }: InputBarProps) {
 
   const executeSlashItem = (item: (typeof slashItems)[number]) => {
     if (compacting) return;
-    setText("");
     setSlashIndex(0);
     setHistoryCursor(null);
-    void item.run();
+    if (typeof item.insertText === "string") {
+      const next = item.insertText;
+      setText(next);
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(next.length, next.length);
+        }
+      });
+      return;
+    }
+    setText("");
+    void item.run?.();
   };
 
   // @ Workspace ファイルメンション補完
@@ -1207,6 +1314,7 @@ export function InputBar({ centered = false }: InputBarProps) {
           )}
 
           <textarea
+            ref={textareaRef}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -1245,6 +1353,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                 plusMenuRef={plusMenuRef}
                 fileInputRef={fileInputRef}
                 mediaInputRef={mediaInputRef}
+                onCaptureScreen={() => void handleCaptureScreen()}
               />
 
               <ModelProfileUsagePicker

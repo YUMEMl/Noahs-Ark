@@ -3,6 +3,7 @@ import { resolveLanguage, tr } from "../lib/i18n";
 import {
   notifyTurnCompletedIfBackground,
   shouldAutoCompactBeforeSend,
+  withSyncedModelPath,
 } from "../lib/settingsUtils";
 import { tauriApi } from "../lib/tauri";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
@@ -184,6 +185,7 @@ interface ChatStore {
   startLocalServer: (cfg?: ServerLaunchConfig) => Promise<ServerStatus>;
   stopLocalServer: () => Promise<ServerStatus>;
   applyThreeTierPresetAndStart: () => Promise<boolean>;
+  switchLocalGgufModel: (modelPath: string) => Promise<boolean>;
   handleServerStatus: (status: ServerStatus) => void;
   appendServerLog: (line: string) => void;
   clearServerLogs: () => void;
@@ -1202,7 +1204,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         autoEnableAgent: currentRouter?.autoEnableAgent ?? true,
       });
     }
-    await get().startLocalServer(preset);
+    await get().startLocalServer(mergedPreset);
     const lang = resolveLanguage(get().config?.ui.language);
     get().showToast(
       tr(
@@ -1213,6 +1215,92 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       "info",
     );
     return true;
+  },
+
+  switchLocalGgufModel: async (modelPath: string) => {
+    const cfg = get().config;
+    if (!cfg) return false;
+    const lang = resolveLanguage(cfg.ui.language);
+    let baseServer = cfg.server;
+    if (!baseServer.binaryPath.trim()) {
+      const preset =
+        get().threeTierPreset ?? (await tauriApi.detectThreeTierPreset());
+      if (preset?.binaryPath) {
+        baseServer = { ...baseServer, binaryPath: preset.binaryPath };
+      }
+    }
+
+    const normDir = (p: string) =>
+      p.replace(/\\/g, "/").toLowerCase().replace(/\/[^/]*$/, "");
+    const is9bFamily = (p: string) => {
+      const lower = p.toLowerCase();
+      return lower.includes("noahs-ark-9b") || lower.includes("qwen3.5-9b");
+    };
+    const sameVisionFamily =
+      Boolean(baseServer.mmprojPath?.trim()) &&
+      (normDir(baseServer.mmprojPath ?? "") === normDir(modelPath) ||
+        (is9bFamily(baseServer.mmprojPath ?? "") && is9bFamily(modelPath)));
+    const sameDraftFamily =
+      Boolean(baseServer.specDraftModelPath?.trim()) &&
+      (normDir(baseServer.specDraftModelPath ?? "") === normDir(modelPath) ||
+        (is9bFamily(baseServer.specDraftModelPath ?? "") &&
+          is9bFamily(modelPath)));
+
+    let nextServer = withSyncedModelPath(baseServer, modelPath);
+    if (nextServer.withVision && !sameVisionFamily) {
+      nextServer = { ...nextServer, withVision: false };
+    }
+    if (
+      (nextServer.specMode === "dflash" ||
+        nextServer.specMode === "dflash_ngram" ||
+        nextServer.specMode === "draft") &&
+      !sameDraftFamily
+    ) {
+      nextServer = {
+        ...nextServer,
+        specMode: nextServer.specMode === "dflash_ngram" ? "ngram" : "off",
+      };
+    }
+
+    await get().updateServerConfig(nextServer);
+    const alias = nextServer.modelAlias?.trim() || "local-gguf";
+
+    if (!nextServer.binaryPath.trim()) {
+      await get().setModel(alias);
+      get().showToast(
+        tr(
+          lang,
+          `モデル「${alias}」を設定しました。設定 > ローカル推論から llama-server.exe を導入してください`,
+          `Selected "${alias}". Install llama-server.exe in Settings > Local Runtime to start.`,
+        ),
+        "info",
+      );
+      return false;
+    }
+
+    const targetUrl = `http://${nextServer.host || "127.0.0.1"}:${nextServer.port}`;
+    if ((get().config?.apiUrl ?? "").replace(/\/+$/, "") !== targetUrl) {
+      await get().setApiUrl(targetUrl);
+    }
+    await get().setModel(alias);
+    get().showToast(
+      tr(
+        lang,
+        `ローカル GGUF を「${alias}」へ切り替え・再起動中...`,
+        `Hot-swapping local GGUF to "${alias}"...`,
+      ),
+      "info",
+    );
+    try {
+      const st = await get().startLocalServer(nextServer);
+      await get().refreshModels();
+      return st.running || st.phase === "ready" || st.phase === "starting";
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set({ lastError: msg });
+      get().showToast(msg, "info");
+      return false;
+    }
   },
 
   handleServerStatus: (nextStatus: ServerStatus) => {

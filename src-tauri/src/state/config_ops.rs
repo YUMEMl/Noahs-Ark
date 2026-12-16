@@ -59,13 +59,24 @@ impl AppState {
         Ok(())
     }
 
-    pub fn set_rag_config(&mut self, rag: RagConfig) -> Result<(), String> {
+    pub fn set_rag_config(&mut self, mut rag: RagConfig) -> Result<(), String> {
         if rag.top_k == 0 || rag.top_k > 20 {
             return Err("RAG topK must be between 1 and 20".to_string());
         }
         if !rag.min_score.is_finite() || !(0.0..=10.0).contains(&rag.min_score) {
             return Err("RAG minScore must be a finite number between 0.0 and 10.0".to_string());
         }
+        if rag.disabled_sources.len() > 2_000 {
+            return Err("RAG disabledSources cannot exceed 2000 entries".to_string());
+        }
+        let mut deduped = Vec::with_capacity(rag.disabled_sources.len());
+        for s in rag.disabled_sources {
+            let t = s.trim();
+            if !t.is_empty() && !deduped.iter().any(|x: &String| x.eq_ignore_ascii_case(t)) {
+                deduped.push(t.to_string());
+            }
+        }
+        rag.disabled_sources = deduped;
         self.config.rag = rag;
         self.persist_config();
         Ok(())
@@ -257,7 +268,14 @@ impl AppState {
         let Some(ref db) = self.db else {
             return Ok(Vec::new());
         };
-        let chunks = db.load_all_rag_chunks()?;
+        let chunks: Vec<_> = db
+            .load_all_rag_chunks()?
+            .into_iter()
+            .filter(|c| self.config.rag.is_doc_enabled(&c.doc_path))
+            .collect();
+        if chunks.is_empty() {
+            return Ok(Vec::new());
+        }
         let k = top_k.unwrap_or(self.config.rag.top_k).clamp(1, 20);
         Ok(search_chunks(&chunks, query, k, self.config.rag.min_score))
     }

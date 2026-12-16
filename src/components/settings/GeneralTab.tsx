@@ -654,11 +654,17 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
             >
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
               <span>
-                {tr(
-                  lang,
-                  "SHA-256 検証と設定・会話 DB の自動バックアップ後に再起動するため、設定は初期化されません。",
-                  "Verified with SHA-256 and automatic settings/database backup before restart so your settings are preserved.",
-                )}
+                {updateInfo.signatureVerified
+                  ? tr(
+                      lang,
+                      "Ed25519 電子署名＋SHA-256 検証済。設定と会話 DB を自動バックアップ後に再起動します。",
+                      "Ed25519 signature + SHA-256 verified. Settings and database are backed up automatically before restart.",
+                    )
+                  : tr(
+                      lang,
+                      "SHA-256 検証と設定・会話 DB の自動バックアップ後に再起動するため、設定は初期化されません。",
+                      "Verified with SHA-256 and automatic settings/database backup before restart so your settings are preserved.",
+                    )}
               </span>
             </div>
             {(!updateInfo.assetUrl || !updateInfo.assetSha256) && (

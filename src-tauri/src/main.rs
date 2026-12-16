@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+pub mod capture;
 pub mod commands;
 pub mod config;
 pub mod db;
@@ -313,6 +314,8 @@ fn main() {
             commands::compact_session,
             commands::inspect_gguf,
             commands::get_hub_catalog,
+            commands::search_hf_gguf_models,
+            commands::capture_screen_image,
             commands::download_hub_model,
             commands::cancel_hub_download,
             commands::check_llama_runtime_release,

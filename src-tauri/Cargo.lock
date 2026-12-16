@@ -2027,13 +2027,15 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "llm-desktop"
-version = "3.2.2"
+version = "3.2.3"
 dependencies = [
  "chrono",
  "flate2",
  "futures",
+ "png",
  "quick-xml",
  "reqwest 0.12.28",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

@@ -671,9 +671,10 @@ dependencies = [
 
 [[package]]
 name = "noahs-ark-cli"
-version = "3.2.2"
+version = "3.2.3"
 dependencies = [
  "reqwest",
+ "ring",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -681,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "noahs-ark-fit"
-version = "3.2.2"
+version = "3.2.3"
 dependencies = [
  "futures",
  "reqwest",
@@ -692,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "noahs-ark-gateway"
-version = "3.2.2"
+version = "3.2.3"
 dependencies = [
  "futures",
  "reqwest",
@@ -703,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "noahs-ark-voice"
-version = "3.2.2"
+version = "3.2.3"
 dependencies = [
  "reqwest",
  "serde",

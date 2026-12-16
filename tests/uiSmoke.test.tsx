@@ -5,6 +5,8 @@ import { ChatView } from "../src/components/ChatView";
 import { ModelProfileUsagePicker } from "../src/components/input/ModelProfileUsagePicker";
 import { CompareView } from "../src/components/CompareView";
 import { InputBar } from "../src/components/InputBar";
+import { PlusActionMenu } from "../src/components/input/PlusActionMenu";
+import { QuickAskModal } from "../src/components/QuickAskModal";
 import { RightDrawer } from "../src/components/RightDrawer";
 import { SettingsModal } from "../src/components/SettingsModal";
 import { Sidebar } from "../src/components/Sidebar";
@@ -432,6 +434,123 @@ describe("UI component render smoke & design-system invariants", () => {
       expect(html).toContain("--spec-draft-n-max");
       expect(html).toContain("--cache-reuse");
       expect(html).not.toMatch(/<select\b/i);
+    }
+  });
+
+  test("v3.2.3 Local GGUF Hot-Swap, HF Search, RAG collections, and Screen Capture render cleanly in JA & EN", () => {
+    for (const lang of ["ja", "en"] as const) {
+      seedStore(lang, false);
+      const cfg = useChatStore.getState().config!;
+      useChatStore.setState({
+        models: ["noahs-ark-9b"],
+        ggufModels: [
+          {
+            name: "Noahs-Ark-9B-Q6_K.gguf",
+            path: "C:/models/Noahs-Ark-9B-Q6_K.gguf",
+            sizeMb: 7536,
+          },
+          {
+            name: "Noahs-Ark-9B-mmproj-F16.gguf",
+            path: "C:/models/Noahs-Ark-9B-mmproj-F16.gguf",
+            sizeMb: 900,
+          },
+          {
+            name: "Qwen3.5-9B-DFlash-Q4_K_M.gguf",
+            path: "C:/models/Qwen3.5-9B-DFlash-Q4_K_M.gguf",
+            sizeMb: 600,
+          },
+        ],
+        ragSources: [
+          {
+            docPath: "C:/workspace/docs/architecture.md",
+            docName: "architecture.md",
+            chunkCount: 6,
+            updatedAt: "2026-12-16T00:00:00Z",
+          },
+          {
+            docPath: "C:/workspace/docs/security.md",
+            docName: "security.md",
+            chunkCount: 4,
+            updatedAt: "2026-12-16T00:00:00Z",
+          },
+        ],
+        config: {
+          ...cfg,
+          rag: {
+            ...cfg.rag,
+            enabled: true,
+            disabledSources: ["C:/workspace/docs/security.md"],
+          },
+        },
+      });
+
+      const pickerHtml = renderStatic(
+        <ModelProfileUsagePicker
+          lang={lang}
+          isLight={false}
+          ctxPct={10}
+          ctxLimit={32768}
+          estTokens={3200}
+          modelMenuOpen
+          setModelMenuOpen={() => {}}
+          usagePanelOpen={false}
+          setUsagePanelOpen={() => {}}
+          setPlusMenuOpen={() => {}}
+          setPermMenuOpen={() => {}}
+          modelMenuRef={React.createRef<HTMLDivElement>()}
+        />,
+      );
+      expect(pickerHtml).toContain(
+        lang === "ja" ? "ローカル GGUF 切替 (1)" : "Local GGUF Hot-Swap (1)",
+      );
+      expect(pickerHtml).toContain("Noahs-Ark-9B-Q6_K");
+      expect(pickerHtml).not.toContain("mmproj");
+      expect(pickerHtml).not.toContain("DFlash");
+
+      const runtimeHtml = renderStatic(
+        <SettingsModal
+          tab="runtime"
+          onNavigate={() => {}}
+          onSavedPulse={() => {}}
+        />,
+      );
+      expect(runtimeHtml).toContain(
+        lang === "ja"
+          ? "Hugging Face GGUF モデル検索・直接導入"
+          : "Search &amp; Install Hugging Face GGUF Models",
+      );
+
+      useChatStore.setState({ rightDrawerTab: "rag" });
+      const ragHtml = renderStatic(<RightDrawer />);
+      expect(ragHtml).toContain("docs");
+      expect(ragHtml).toContain("1/2");
+      expect(ragHtml).toContain("architecture.md");
+      expect(ragHtml).toContain("security.md");
+
+      const plusHtml = renderStatic(
+        <PlusActionMenu
+          lang={lang}
+          disabled={false}
+          iconBtnCls="p-1"
+          plusMenuOpen
+          setPlusMenuOpen={() => {}}
+          setPermMenuOpen={() => {}}
+          plusMenuRef={React.createRef<HTMLDivElement>()}
+          fileInputRef={React.createRef<HTMLInputElement>()}
+          mediaInputRef={React.createRef<HTMLInputElement>()}
+          onCaptureScreen={() => {}}
+        />,
+      );
+      expect(plusHtml).toContain(
+        lang === "ja" ? "画面をキャプチャ" : "Capture screen",
+      );
+
+      const quickAskHtml = renderStatic(
+        <QuickAskModal open onClose={() => {}} />,
+      );
+      expect(quickAskHtml).toContain(
+        lang === "ja" ? "画面キャプチャ" : "Capture Screen",
+      );
     }
   });
 });

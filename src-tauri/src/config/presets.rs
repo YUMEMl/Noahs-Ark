@@ -500,6 +500,9 @@ pub struct RagConfig {
     pub top_k: usize,
     #[serde(default = "default_rag_min_score")]
     pub min_score: f64,
+    /// 検索対象から一時除外するドキュメントパスまたはフォルダコレクションパス一覧（空なら全登録ソース有効）
+    #[serde(default)]
+    pub disabled_sources: Vec<String>,
 }
 
 fn default_rag_top_k() -> usize {
@@ -516,7 +519,34 @@ impl Default for RagConfig {
             enabled: false,
             top_k: default_rag_top_k(),
             min_score: default_rag_min_score(),
+            disabled_sources: Vec::new(),
         }
+    }
+}
+
+impl RagConfig {
+    fn normalize_source_key(raw: &str) -> String {
+        raw.trim()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_ascii_lowercase()
+    }
+
+    pub fn is_doc_enabled(&self, doc_path: &str) -> bool {
+        if self.disabled_sources.is_empty() {
+            return true;
+        }
+        let doc_key = Self::normalize_source_key(doc_path);
+        for raw_dis in &self.disabled_sources {
+            let dis = Self::normalize_source_key(raw_dis);
+            if dis.is_empty() {
+                continue;
+            }
+            if doc_key == dis || doc_key.starts_with(&format!("{}/", dis)) {
+                return false;
+            }
+        }
+        true
     }
 }
 
