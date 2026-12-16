@@ -9,7 +9,8 @@ export type ContextMenuAction =
   | "paste"
   | "selectAll"
   | "openLink"
-  | "copyLink";
+  | "copyLink"
+  | "copyMarkdown";
 
 export interface ContextMenuItem {
   action: ContextMenuAction;
@@ -28,6 +29,8 @@ export interface ContextTarget {
   hasSelection: boolean;
   /** http(s) link under the pointer, if any. */
   linkHref: string | null;
+  /** The pointer is on a chat message whose Markdown source can be copied. */
+  inMessage: boolean;
 }
 
 /** Groups of items, separated by a divider. Empty when no menu should open. */
@@ -50,10 +53,28 @@ export function contextMenuGroups(target: ContextTarget): ContextMenuItem[][] {
       { action: "copyLink", enabled: true },
     ]);
   }
-  if (target.hasSelection) {
-    groups.push([{ action: "copy", enabled: true }]);
-  }
+  const copyGroup: ContextMenuItem[] = [];
+  if (target.hasSelection) copyGroup.push({ action: "copy", enabled: true });
+  if (target.inMessage) copyGroup.push({ action: "copyMarkdown", enabled: true });
+  if (copyGroup.length > 0) groups.push(copyGroup);
   return groups;
+}
+
+// Markdown source of each rendered chat message, keyed by its root element.
+// A WeakMap keeps no message alive after React unmounts its element.
+const messageMarkdown = new WeakMap<Element, string>();
+
+export function setMessageMarkdown(el: Element, markdown: string): void {
+  messageMarkdown.set(el, markdown);
+}
+
+/** Markdown of the message that contains `el`, or null outside any message. */
+export function messageMarkdownAt(el: Element | null): string | null {
+  for (let node = el; node; node = node.parentElement) {
+    const markdown = messageMarkdown.get(node);
+    if (markdown !== undefined) return markdown.trim() ? markdown : null;
+  }
+  return null;
 }
 
 /** Only web links are offered; `javascript:`, `file:` and app-internal hrefs are ignored. */

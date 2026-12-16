@@ -34,7 +34,6 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   );
   const currentSessionId = useChatStore((s) => s.currentSession?.id ?? null);
   const streamingMessages = useChatStore((s) => s.streamingMessages);
-  const connectionStatus = useChatStore((s) => s.connectionStatus);
   const compareMode = useChatStore((s) => s.compareMode);
   const config = useChatStore((s) => s.config);
   const isLight = config?.ui.theme === "light";
@@ -503,15 +502,6 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
           >
             v{APP_VERSION}
           </span>
-          <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              connectionStatus === "connected"
-                ? "bg-emerald-400"
-                : connectionStatus === "error"
-                  ? "bg-rose-400"
-                  : "bg-zinc-600"
-            }`}
-          />
         </button>
       </div>
     </aside>

@@ -6,7 +6,7 @@ import {
   HardDrive,
   RefreshCw,
 } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { tr } from "../../lib/i18n";
 import {
   deriveModelAliasFromPath,
@@ -67,6 +67,28 @@ export function ModelProfileUsagePicker({
       Object.keys(s.streamingMessages).length > 0,
   );
   const [scanningLocalGguf, setScanningLocalGguf] = useState(false);
+
+  // The usage card shows only while the pointer (or keyboard focus) is on "View Usage" or on
+  // the card itself. Closing waits a moment so the pointer can cross the gap between them.
+  const usageCloseTimer = useRef<number | null>(null);
+  const cancelUsageClose = () => {
+    if (usageCloseTimer.current !== null) {
+      window.clearTimeout(usageCloseTimer.current);
+      usageCloseTimer.current = null;
+    }
+  };
+  const showUsage = () => {
+    cancelUsageClose();
+    setUsagePanelOpen(true);
+  };
+  const hideUsageSoon = () => {
+    cancelUsageClose();
+    usageCloseTimer.current = window.setTimeout(() => {
+      usageCloseTimer.current = null;
+      setUsagePanelOpen(false);
+    }, 150);
+  };
+  useEffect(() => cancelUsageClose, []);
   const [switchingGgufPath, setSwitchingGgufPath] = useState<string | null>(null);
   const routerCfg = config?.router ?? DEFAULT_AUTO_ROUTER_CONFIG;
 
@@ -485,8 +507,11 @@ export function ModelProfileUsagePicker({
             />
             <button
               type="button"
-              onMouseEnter={() => setUsagePanelOpen(true)}
-              onClick={() => setUsagePanelOpen((v) => !v)}
+              onMouseEnter={showUsage}
+              onMouseLeave={hideUsageSoon}
+              onFocus={showUsage}
+              onBlur={hideUsageSoon}
+              onClick={showUsage}
               className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors duration-75 ${
                 usagePanelOpen
                   ? isLight
@@ -510,7 +535,11 @@ export function ModelProfileUsagePicker({
 
           {/* Side Usage Flyout Card (RIGHT) */}
           {usagePanelOpen && (
-            <div className="ui-popover w-[256px] p-3.5">
+            <div
+              className="ui-popover w-[256px] p-3.5"
+              onMouseEnter={cancelUsageClose}
+              onMouseLeave={hideUsageSoon}
+            >
               <div
                 className="mb-2.5 text-[11px] font-medium"
                 style={{ color: "var(--text-muted)" }}

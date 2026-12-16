@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { contextMenuGroups, externalLinkHref, type ContextTarget } from "../src/lib/contextMenu";
+import {
+  contextMenuGroups,
+  externalLinkHref,
+  messageMarkdownAt,
+  setMessageMarkdown,
+  type ContextTarget,
+} from "../src/lib/contextMenu";
 
 const base: ContextTarget = {
   editable: false,
@@ -7,6 +13,7 @@ const base: ContextTarget = {
   secret: false,
   hasSelection: false,
   linkHref: null,
+  inMessage: false,
 };
 
 const actions = (t: ContextTarget) =>
@@ -47,6 +54,31 @@ describe("context menu model", () => {
       ["cut(off)", "copy(off)", "paste"],
       ["selectAll"],
     ]);
+  });
+
+  test("chat messages offer Copy as Markdown, after Copy when text is selected", () => {
+    expect(actions({ ...base, inMessage: true })).toEqual([["copyMarkdown"]]);
+    expect(actions({ ...base, inMessage: true, hasSelection: true })).toEqual([
+      ["copy", "copyMarkdown"],
+    ]);
+  });
+
+  test("a link inside a message keeps its own group above the copy group", () => {
+    expect(actions({ ...base, inMessage: true, linkHref: "https://example.com" })).toEqual([
+      ["openLink", "copyLink"],
+      ["copyMarkdown"],
+    ]);
+  });
+
+  test("message markdown is found from any element inside the message", () => {
+    const root = { parentElement: null } as unknown as Element;
+    const child = { parentElement: root } as unknown as Element;
+    const outside = { parentElement: null } as unknown as Element;
+    setMessageMarkdown(root, "**bold** and `code`");
+    expect(messageMarkdownAt(child)).toBe("**bold** and `code`");
+    expect(messageMarkdownAt(outside)).toBeNull();
+    setMessageMarkdown(root, "   ");
+    expect(messageMarkdownAt(child)).toBeNull();
   });
 
   test("links offer open in browser and copy link, plus copy when text is selected", () => {

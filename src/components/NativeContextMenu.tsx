@@ -6,6 +6,7 @@ import { tauriApi } from "../lib/tauri";
 import {
   contextMenuGroups,
   externalLinkHref,
+  messageMarkdownAt,
   type ContextMenuAction,
   type ContextMenuItem,
 } from "../lib/contextMenu";
@@ -19,6 +20,7 @@ interface OpenMenu {
   field: TextField | HTMLElement | null;
   linkHref: string | null;
   selectionText: string;
+  markdown: string | null;
 }
 
 const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "email", "tel", "password", "number", ""]);
@@ -60,6 +62,8 @@ function label(lang: LanguageMode, action: ContextMenuAction): string {
       return tr(lang, "ブラウザで開く", "Open in browser");
     case "copyLink":
       return tr(lang, "リンクをコピー", "Copy link");
+    case "copyMarkdown":
+      return tr(lang, "Markdown としてコピー", "Copy as Markdown");
   }
 }
 
@@ -75,7 +79,8 @@ const SHORTCUTS: Partial<Record<ContextMenuAction, string>> = {
 /**
  * The app's own right-click menu. WebView2's browser menu is disabled natively
  * (src-tauri/src/native_webview.rs), so text fields get Cut / Copy / Paste / Select all,
- * selected text gets Copy, links get Open in browser / Copy link, and anything else gets no menu.
+ * selected text gets Copy, links get Open in browser / Copy link, chat messages get
+ * Copy as Markdown, and anything else gets no menu.
  */
 export function NativeContextMenu() {
   const lang = useChatStore((s) => resolveLanguage(s.config?.ui.language));
@@ -107,6 +112,7 @@ export function NativeContextMenu() {
       const linkHref = field
         ? null
         : externalLinkHref(target?.closest("a[href]")?.getAttribute("href"));
+      const markdown = field ? null : messageMarkdownAt(target);
 
       const groups = contextMenuGroups({
         editable: field !== null,
@@ -114,6 +120,7 @@ export function NativeContextMenu() {
         secret: field instanceof HTMLInputElement && field.type === "password",
         hasSelection: selectionText.trim().length > 0,
         linkHref,
+        inMessage: markdown !== null,
       });
       if (groups.length === 0) {
         close();
@@ -127,7 +134,7 @@ export function NativeContextMenu() {
         x = rect.left + 12;
         y = rect.top + Math.min(rect.height, 24);
       }
-      setMenu({ x, y, groups, field, linkHref, selectionText });
+      setMenu({ x, y, groups, field, linkHref, selectionText, markdown });
       setActive(-1);
       setPos(null);
     };
@@ -149,7 +156,7 @@ export function NativeContextMenu() {
   const run = useCallback(
     async (action: ContextMenuAction) => {
       if (!menu) return;
-      const { field, linkHref, selectionText } = menu;
+      const { field, linkHref, selectionText, markdown } = menu;
       close();
       if (field) field.focus();
       try {
@@ -178,6 +185,9 @@ export function NativeContextMenu() {
             break;
           case "copyLink":
             if (linkHref) await navigator.clipboard.writeText(linkHref);
+            break;
+          case "copyMarkdown":
+            if (markdown) await navigator.clipboard.writeText(markdown);
             break;
         }
       } catch {

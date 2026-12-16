@@ -22,7 +22,7 @@ import {
   VolumeX,
   WrapText,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -37,6 +37,7 @@ import {
   sanitizeMarkdownLinkHref,
 } from "../lib/markdownSafety";
 import { tokenizeCodeLine } from "../lib/syntaxHighlight";
+import { setMessageMarkdown } from "../lib/contextMenu";
 import { tauriApi } from "../lib/tauri";
 import { splitThinkBlocks } from "../lib/thinkParser";
 import { useChatStore } from "../store/chatStore";
@@ -667,6 +668,13 @@ function MessageBubbleInner({
     [message.content, message.reasoning],
   );
 
+  // Right-click "Copy as Markdown": the user's text as typed, or the answer without thinking.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const markdownSource = isUser ? message.content : parsed.content;
+  useEffect(() => {
+    if (rootRef.current) setMessageMarkdown(rootRef.current, markdownSource);
+  });
+
   useEffect(() => {
     if (!(isStreaming && parsed.isThinkingOpen)) {
       return;
@@ -752,7 +760,7 @@ function MessageBubbleInner({
 
   if (isUser) {
     return (
-      <div className="group flex flex-col items-end">
+      <div ref={rootRef} className="group flex flex-col items-end">
         {editing ? (
           <div
             className={`w-full max-w-[85%] rounded-lg border p-3 ${
@@ -900,7 +908,7 @@ function MessageBubbleInner({
 
   // フラットなリーディングカラム＋1行モノスペースアコーディオン
   return (
-    <div className="assistant-message group flex flex-col">
+    <div ref={rootRef} className="assistant-message group flex flex-col">
       {message.routeDecision && (
         <div
           className="mb-1.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums"
