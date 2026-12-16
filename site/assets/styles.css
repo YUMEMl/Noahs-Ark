@@ -1,6 +1,8 @@
 /* Noah's Ark — GitHub Pages
    Page: quiet ink-on-white, native Windows type.
-   Mockups: the real app's light theme with the Monochrome accent (src/index.css html.light). */
+   Mockups: the real app's light theme with the Monochrome accent (src/index.css html.light),
+   or its default dark theme (src/index.css :root) when the page is dark.
+   site.js sets html[data-theme] before first paint: the saved choice, else the OS setting. */
 
 :root {
   --bg: #ffffff;
@@ -49,26 +51,77 @@
   --a-hunk-fg: #475569;
   --a-amber: #f59e0b;
   --a-shadow-composer: 0 6px 26px -6px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --a-accent-fg: #ffffff;
+  --a-knob: #ffffff;
+  --a-send-idle: #c4c4c4;
+  --a-syn-k: #9333ea;
+  --a-syn-s: #15803d;
+  --a-syn-c: #6b7280;
+  --a-thumb-a: #eef1f5;
+  --a-thumb-b: #f5f0ea;
+  --a-quick-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.04);
+  --desk-1: #dbe6f6;
+  --desk-2: #e3efe9;
+  --desk-3: #eef1f5;
 
   --window-shadow: 0 40px 80px -32px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.09);
   --gap-section: clamp(96px, 12vw, 160px);
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #171717;
-    --ink: #ececec;
-    --ink-2: #b4b4b4;
-    --ink-3: #8f8f8f;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-strong: rgba(255, 255, 255, 0.16);
-    --tint: #1e1e1e;
-    --btn-bg: #ececec;
-    --btn-fg: #0d0d0d;
-    --btn-hover: #ffffff;
-    --focus: #60a5fa;
-    --window-shadow: 0 40px 80px -32px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.14);
-  }
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171717;
+  --ink: #ececec;
+  --ink-2: #b4b4b4;
+  --ink-3: #8f8f8f;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --tint: #1e1e1e;
+  --btn-bg: #ececec;
+  --btn-fg: #0d0d0d;
+  --btn-hover: #ffffff;
+  --focus: #60a5fa;
+  --window-shadow: 0 40px 80px -32px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.14);
+
+  /* App tokens: default dark theme, Monochrome accent (:root / data-accent="monochrome") */
+  --a-bg: #212121;
+  --a-side: #171717;
+  --a-surface: #272727;
+  --a-hover: #303030;
+  --a-muted-bg: #1e1e1e;
+  --a-input: #2f2f2f;
+  --a-bubble: #2f2f2f;
+  --a-nav: rgba(255, 255, 255, 0.09);
+  --a-line: rgba(255, 255, 255, 0.065);
+  --a-line-2: rgba(255, 255, 255, 0.115);
+  --a-text: #ececec;
+  --a-text-2: #b4b4b4;
+  --a-muted: #8a8a8a;
+  --a-accent: #e4e4e7;
+  --a-accent-fg: #0f1115;
+  --a-knob: #171717;
+  --a-send-idle: #6b6b6b;
+  --a-code: #141414;
+  --a-code-head: #1d1d1d;
+  --a-ok: #65c99a;
+  --a-err: #e78282;
+  --a-add-bg: rgba(101, 201, 154, 0.11);
+  --a-add-fg: #9cdbba;
+  --a-del-bg: rgba(231, 130, 130, 0.11);
+  --a-del-fg: #e9aaaa;
+  --a-hunk-bg: rgba(148, 163, 184, 0.11);
+  --a-hunk-fg: #b9c4d1;
+  --a-shadow-composer: 0 10px 30px -10px rgba(0, 0, 0, 0.45), 0 2px 6px -2px rgba(0, 0, 0, 0.25);
+  --a-syn-k: #c678dd;
+  --a-syn-s: #98c379;
+  --a-syn-c: #6c7380;
+  --a-thumb-a: #1f2530;
+  --a-thumb-b: #2a2520;
+  --a-quick-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --desk-1: #1d2a40;
+  --desk-2: #1b2b25;
+  --desk-3: #121418;
 }
 
 /* ---------- Base ---------- */
@@ -226,6 +279,40 @@ kbd {
 
 .lang-btn:hover {
   color: var(--ink);
+}
+
+.theme-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.theme-btn:hover {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+.theme-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Show what a click switches to: the moon on a light page, the sun on a dark one. */
+.theme-btn .icon-sun,
+html[data-theme="dark"] .theme-btn .icon-moon {
+  display: none;
+}
+
+html[data-theme="dark"] .theme-btn .icon-sun {
+  display: block;
 }
 
 /* ---------- Buttons & links ---------- */
@@ -1090,15 +1177,15 @@ html[lang="ja"] .article-section .wrap-narrow p {
 }
 
 .aw-codeblock .k {
-  color: #9333ea;
+  color: var(--a-syn-k);
 }
 
 .aw-codeblock .s {
-  color: #15803d;
+  color: var(--a-syn-s);
 }
 
 .aw-codeblock .cm {
-  color: #6b7280;
+  color: var(--a-syn-c);
 }
 
 .aw-codeblock .add {
@@ -1155,13 +1242,13 @@ html[lang="ja"] .article-section .wrap-narrow p {
   border: 1px solid var(--a-line-2);
   background:
     linear-gradient(135deg, rgba(59, 130, 246, 0.28), rgba(39, 132, 91, 0.2)),
-    #eef1f5;
+    var(--a-thumb-a);
 }
 
 .aw-thumb-b {
   background:
     linear-gradient(160deg, rgba(181, 72, 72, 0.22), rgba(245, 158, 11, 0.2)),
-    #f5f0ea;
+    var(--a-thumb-b);
 }
 
 .aw-file {
@@ -1285,13 +1372,13 @@ html[lang="ja"] .article-section .wrap-narrow p {
   height: 36px;
   border-radius: 50%;
   background: var(--a-accent);
-  color: #ffffff;
+  color: var(--a-accent-fg);
   flex: none;
 }
 
 .aw-send.is-idle {
   background: var(--a-muted-bg);
-  color: #c4c4c4;
+  color: var(--a-send-idle);
 }
 
 /* Welcome */
@@ -1520,7 +1607,7 @@ html[lang="ja"] .aw-welcome h3 {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--a-knob);
 }
 
 .aw-insp-more {
@@ -1565,7 +1652,7 @@ html[lang="ja"] .aw-welcome h3 {
 .aw-btn-primary {
   border-color: transparent;
   background: var(--a-accent);
-  color: #ffffff;
+  color: var(--a-accent-fg);
 }
 
 /* Approval card */
@@ -1624,9 +1711,9 @@ html[lang="ja"] .aw-welcome h3 {
   padding: 24px;
   border-radius: 12px;
   background:
-    radial-gradient(120% 90% at 20% 10%, #dbe6f6 0%, transparent 60%),
-    radial-gradient(90% 80% at 90% 100%, #e3efe9 0%, transparent 60%),
-    #eef1f5;
+    radial-gradient(120% 90% at 20% 10%, var(--desk-1) 0%, transparent 60%),
+    radial-gradient(90% 80% at 90% 100%, var(--desk-2) 0%, transparent 60%),
+    var(--desk-3);
   box-shadow: var(--window-shadow);
   overflow: hidden;
 }
@@ -1637,7 +1724,7 @@ html[lang="ja"] .aw-welcome h3 {
   border-radius: 18px;
   background: var(--a-bg);
   color: var(--a-text);
-  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--a-quick-shadow);
   font-size: 13px;
 }
 
@@ -1685,7 +1772,7 @@ html[lang="ja"] .aw-welcome h3 {
   margin-left: auto;
   border-color: transparent;
   background: var(--a-accent);
-  color: #ffffff;
+  color: var(--a-accent-fg);
 }
 
 /* ---------- Responsive ---------- */

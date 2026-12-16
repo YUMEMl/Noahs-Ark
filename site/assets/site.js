@@ -64,11 +64,68 @@
   // Loaded synchronously in <head>, so the language is set before the first paint (no flash).
   applyLang(detectLang(), false);
 
+  // Colour theme: a saved choice wins, otherwise follow the OS and keep following it live.
+  var STORAGE_THEME = "noahs_ark_site_color";
+  var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+  function readSavedTheme() {
+    try {
+      var saved = localStorage.getItem(STORAGE_THEME);
+      if (saved === "light" || saved === "dark") return saved;
+    } catch (_) {}
+    return null;
+  }
+
+  function systemTheme() {
+    return darkQuery && darkQuery.matches ? "dark" : "light";
+  }
+
+  function applyTheme(theme) {
+    var next = theme === "dark" ? "dark" : "light";
+    root.setAttribute("data-theme", next);
+    var toggles = document.querySelectorAll("[data-theme-toggle]");
+    for (var i = 0; i < toggles.length; i++) {
+      var ja = root.getAttribute("data-lang") === "ja";
+      var label = next === "dark"
+        ? (ja ? "ライトモードに切り替える" : "Switch to light mode")
+        : (ja ? "ダークモードに切り替える" : "Switch to dark mode");
+      toggles[i].setAttribute("aria-label", label);
+      toggles[i].setAttribute("title", label);
+    }
+  }
+
+  // Same reason as the language: set before the first paint so a dark page never flashes white.
+  applyTheme(readSavedTheme() || systemTheme());
+
+  function initThemeToggle() {
+    applyTheme(root.getAttribute("data-theme"));
+    var toggles = document.querySelectorAll("[data-theme-toggle]");
+    for (var i = 0; i < toggles.length; i++) {
+      toggles[i].addEventListener("click", function () {
+        var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        try {
+          // Choosing the OS's own theme clears the override, so the page follows the OS again.
+          if (next === systemTheme()) localStorage.removeItem(STORAGE_THEME);
+          else localStorage.setItem(STORAGE_THEME, next);
+        } catch (_) {}
+      });
+    }
+    if (darkQuery) {
+      var onSystemChange = function () {
+        if (!readSavedTheme()) applyTheme(systemTheme());
+      };
+      if (darkQuery.addEventListener) darkQuery.addEventListener("change", onSystemChange);
+      else if (darkQuery.addListener) darkQuery.addListener(onSystemChange);
+    }
+  }
+
   function initLangToggle() {
     var toggles = document.querySelectorAll("[data-lang-toggle]");
     for (var i = 0; i < toggles.length; i++) {
       toggles[i].addEventListener("click", function () {
         applyLang(root.getAttribute("data-lang") === "ja" ? "en" : "ja", true);
+        applyTheme(root.getAttribute("data-theme")); // relabel the theme button
       });
     }
   }
@@ -170,6 +227,7 @@
 
   function init() {
     initLangToggle();
+    initThemeToggle();
     initCodeTabs();
     hydrateRelease();
   }
