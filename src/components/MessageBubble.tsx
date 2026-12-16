@@ -37,6 +37,7 @@ import { tokenizeCodeLine } from "../lib/syntaxHighlight";
 import { tauriApi } from "../lib/tauri";
 import { splitThinkBlocks } from "../lib/thinkParser";
 import { useChatStore } from "../store/chatStore";
+import { openImageLightbox } from "./ImageLightbox";
 import { TaskProgressCard } from "./TaskProgressCard";
 import type {
   ChatMessage,
@@ -732,13 +733,25 @@ function MessageBubbleInner({
           <>
             {message.images && message.images.length > 0 && (
               <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
-                {message.images.map((img, i) => (
-                  <img
+                {message.images.map((img, i, all) => (
+                  <button
                     key={`${img.name}-${i}`}
-                    src={img.dataUrl}
-                    alt={img.name}
-                    className="max-h-44 max-w-[220px] rounded-lg border border-white/10 object-cover"
-                  />
+                    type="button"
+                    onClick={() =>
+                      openImageLightbox(
+                        all.map((it) => ({ src: it.dataUrl, alt: it.name })),
+                        i,
+                      )
+                    }
+                    className="zoomable-thumb block rounded-lg"
+                    aria-label={tr(lang, `${img.name} を拡大表示`, `View ${img.name}`)}
+                  >
+                    <img
+                      src={img.dataUrl}
+                      alt={img.name}
+                      className="max-h-44 max-w-[220px] rounded-lg border border-white/10 object-cover"
+                    />
+                  </button>
                 ))}
               </div>
             )}
@@ -1250,7 +1263,12 @@ function MessageBubbleInner({
                   <img
                     src={src}
                     alt={alt ?? "image"}
-                    className="my-2 max-h-80 rounded-xl border border-white/10"
+                    onClick={() => {
+                      if (typeof src === "string") {
+                        openImageLightbox([{ src, alt: alt || "image" }]);
+                      }
+                    }}
+                    className="zoomable-thumb my-2 max-h-80 rounded-xl border border-white/10"
                   />
                 );
               },

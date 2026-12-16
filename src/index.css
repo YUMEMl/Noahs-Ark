@@ -333,6 +333,74 @@ body,
   transform-origin: bottom right;
 }
 
+/* Image viewer: backdrop fades, image grows slightly from the thumbnail scale */
+@keyframes lightboxFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lightboxZoom {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.lightbox-backdrop {
+  background: rgba(0, 0, 0, 0.78);
+  cursor: zoom-out;
+  animation: lightboxFade var(--dur-normal) var(--ease-snappy) both;
+}
+
+.lightbox-image {
+  cursor: default;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  animation: lightboxZoom var(--dur-normal) var(--ease-snappy) both;
+}
+
+.lightbox-caption {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.lightbox-control {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.lightbox-control:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.lightbox-control:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.zoomable-thumb {
+  cursor: zoom-in;
+}
+
+.zoomable-thumb:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 /* Smooth CSS Grid Accordion (0fr -> 1fr) */
 .accordion-grid {
   display: grid;
@@ -351,6 +419,18 @@ body,
 .accordion-inner {
   overflow: hidden;
   min-height: 0;
+}
+
+/* overflow:hidden is only needed while the row height animates. Once fully
+   open, let popovers inside (e.g. SelectMenu) escape instead of being clipped. */
+.accordion-grid[data-open="true"] > .accordion-inner {
+  animation: accordion-release-overflow 0s linear 170ms forwards;
+}
+
+@keyframes accordion-release-overflow {
+  to {
+    overflow: visible;
+  }
 }
 
 /* Quiet 1.5px hairline streaming caret (replaces animate-pulse blocks) */

@@ -504,6 +504,7 @@ export function RightDrawer() {
                     placeholder={tr(lang, "適用する…", "Apply…")}
                     size="sm"
                     className="w-40"
+                    align="right"
                     options={(config.paramPresets ?? []).map((rawPreset) => {
                       const pp = localizeParamPreset(rawPreset, lang);
                       return {
@@ -716,6 +717,7 @@ export function RightDrawer() {
                           }}
                           size="sm"
                           className="w-28"
+                          align="right"
                           options={[
                             { value: "", label: tr(lang, "自動", "Auto") },
                             { value: "low", label: tr(lang, "低", "Low") },

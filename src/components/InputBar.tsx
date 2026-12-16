@@ -46,6 +46,7 @@ import { useChatStore } from "../store/chatStore";
 import { ModelProfileUsagePicker } from "./input/ModelProfileUsagePicker";
 import { PermissionPicker } from "./input/PermissionPicker";
 import { PlusActionMenu } from "./input/PlusActionMenu";
+import { openImageLightbox } from "./ImageLightbox";
 import {
   DEFAULT_AUTO_ROUTER_CONFIG,
   type AttachedFile,
@@ -1226,11 +1227,23 @@ export function InputBar({ centered = false }: InputBarProps) {
                   className="group relative h-14 w-14 overflow-hidden rounded-xl border border-white/10 bg-black/30"
                   title={img.name}
                 >
-                  <img
-                    src={img.dataUrl}
-                    alt={img.name}
-                    className="h-full w-full object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openImageLightbox(
+                        images.map((it) => ({ src: it.dataUrl, alt: it.name })),
+                        idx,
+                      )
+                    }
+                    className="zoomable-thumb block h-full w-full"
+                    aria-label={tr(lang, `${img.name} を拡大表示`, `View ${img.name}`)}
+                  >
+                    <img
+                      src={img.dataUrl}
+                      alt={img.name}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
