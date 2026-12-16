@@ -102,6 +102,7 @@ export function RightDrawer() {
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
   const [sysPromptOpen, setSysPromptOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
 
   // App.tsx の単一 6 秒タイマーで定期更新されるため、ここでは開いた直後の即時取得のみ行う
   useEffect(() => {
@@ -134,6 +135,25 @@ export function RightDrawer() {
     "w-full rounded-md border px-2 py-1.5 text-xs outline-none transition-colors duration-100 focus:border-[var(--accent)]";
   const btnCls =
     "inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] disabled:opacity-40";
+
+  const vramRatio = gpuTelemetry
+    ? gpuTelemetry.vramUsedMb / Math.max(1, gpuTelemetry.vramTotalMb)
+    : 0;
+  // Port the running server actually listens on (falls back to the configured one).
+  const runningPort = (() => {
+    if (!serverStatus.url) return port;
+    try {
+      return new URL(serverStatus.url).port || port;
+    } catch {
+      return port;
+    }
+  })();
+  // Offer "Use this server" only when the chat is pointed somewhere else.
+  const canConnectToServer = Boolean(
+    serverStatus.running &&
+      serverStatus.url &&
+      serverStatus.url.replace(/\/+$/, "") !== config.apiUrl.replace(/\/+$/, ""),
+  );
 
   const handlePickRagFolder = async () => {
     try {
@@ -415,138 +435,99 @@ export function RightDrawer() {
 
         {activeTab === "params" && (
           <>
-            {/* Elevated telemetry card */}
-            <div className="ui-card divide-y text-[11px]" style={hairline}>
-              <div className="flex items-center justify-between px-3 py-2">
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {tr(lang, "接続", "Status")}
+            {/* Model summary: plain text status, VRAM as a thin neutral meter */}
+            <div className="insp-summary">
+              <div className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate text-[13px] font-medium">
+                  {currentSession?.model || "default"}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10.5px] ${
-                    connectionStatus === "connected"
-                      ? "bg-emerald-500/10 text-emerald-400"
-                      : "bg-white/[0.05] text-zinc-400"
-                  }`}
+                  className="insp-meta flex shrink-0 items-center gap-1.5"
+                  title={
+                    connectionStatus === "connected" && lastLatencyMs
+                      ? `${lastLatencyMs} ms`
+                      : undefined
+                  }
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      connectionStatus === "connected"
-                        ? "bg-emerald-400"
-                        : "bg-zinc-500"
-                    }`}
+                    className="insp-dot"
+                    data-state={connectionStatus === "connected" ? "running" : "stopped"}
                   />
                   {connectionStatus === "connected"
-                    ? `${lastLatencyMs ?? 0}ms`
+                    ? tr(lang, "接続済み", "Connected")
                     : tr(lang, "未接続", "Offline")}
                 </span>
               </div>
-              <div
-                className="flex items-center justify-between px-3 py-2"
-                style={hairline}
-              >
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {tr(lang, "モデル", "Model")}
-                </span>
-                <span className="max-w-[165px] truncate font-mono font-medium">
-                  {currentSession?.model || "default"}
-                </span>
-              </div>
               {gpuTelemetry && (
-                <div className="space-y-1.5 px-3 py-2.5" style={hairline}>
-                  <div className="flex items-center justify-between font-mono text-[10.5px]">
-                    <span style={{ color: "var(--text-secondary)" }}>VRAM</span>
-                    <span>
-                      {(gpuTelemetry.vramUsedMb / 1024).toFixed(1)} /{" "}
-                      {(gpuTelemetry.vramTotalMb / 1024).toFixed(1)} GB ·{" "}
-                      {gpuTelemetry.temperatureC}°C
-                    </span>
+                <>
+                  <div className="insp-meta mt-1">
+                    {tr(
+                      lang,
+                      `VRAM ${(gpuTelemetry.vramUsedMb / 1024).toFixed(1)} / ${(gpuTelemetry.vramTotalMb / 1024).toFixed(1)} GB 使用中`,
+                      `VRAM ${(gpuTelemetry.vramUsedMb / 1024).toFixed(1)} of ${(gpuTelemetry.vramTotalMb / 1024).toFixed(1)} GB`,
+                    )}
+                    {gpuTelemetry.temperatureC > 0 && `, ${gpuTelemetry.temperatureC}°C`}
                   </div>
                   <div
-                    className="h-1.5 w-full overflow-hidden rounded-full"
+                    className="mt-2 h-[3px] w-full overflow-hidden rounded-full"
                     style={{ backgroundColor: "var(--slider-track)" }}
                   >
                     <div
-                      className="h-full rounded-full transition-all duration-150"
+                      className="h-full rounded-full transition-[width] duration-150"
                       style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            (gpuTelemetry.vramUsedMb /
-                              Math.max(1, gpuTelemetry.vramTotalMb)) *
-                              100,
-                          ),
-                        )}%`,
+                        width: `${Math.min(100, Math.round(vramRatio * 100))}%`,
                         backgroundColor:
-                          gpuTelemetry.vramUsedMb /
-                            Math.max(1, gpuTelemetry.vramTotalMb) >
-                          0.88
-                            ? "#f43f5e"
-                            : gpuTelemetry.vramUsedMb /
-                                  Math.max(1, gpuTelemetry.vramTotalMb) >
-                                0.72
+                          vramRatio > 0.88
+                            ? "var(--activity-error)"
+                            : vramRatio > 0.72
                               ? "#f59e0b"
-                              : "#34d399",
+                              : "var(--text-secondary)",
                       }}
                     />
                   </div>
-                </div>
+                </>
               )}
             </div>
 
-            {/* プリセット選択（コンパクトなドロップダウン） */}
-            {(config.paramPresets?.length ?? 0) > 0 && (
-              <div>
-                <label
-                  className="mb-1.5 block text-[11px] font-medium"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {tr(lang, "プリセット", "Preset")}
-                </label>
-                <SelectMenu
-                  value=""
-                  onChange={(val) => {
-                    const found = (config.paramPresets ?? []).find(
-                      (p) => p.id === val,
-                    );
-                    if (found) void updateParams(found.params);
-                  }}
-                  placeholder={tr(
-                    lang,
-                    "プリセットを選択して適用...",
-                    "Select a preset to apply...",
-                  )}
-                  className="w-full"
-                  options={(config.paramPresets ?? []).map((rawPreset) => {
-                    const pp = localizeParamPreset(rawPreset, lang);
-                    return {
-                      value: pp.id,
-                      label: pp.name,
-                      description: pp.description,
-                    };
-                  })}
-                  ariaLabel="Parameter preset"
-                />
-              </div>
-            )}
+            <div className="insp-list">
+              {(config.paramPresets?.length ?? 0) > 0 && (
+                <div className="insp-row">
+                  <span className="insp-label">{tr(lang, "プリセット", "Preset")}</span>
+                  <SelectMenu
+                    value=""
+                    onChange={(val) => {
+                      const found = (config.paramPresets ?? []).find(
+                        (p) => p.id === val,
+                      );
+                      if (found) void updateParams(found.params);
+                    }}
+                    placeholder={tr(lang, "適用する…", "Apply…")}
+                    size="sm"
+                    className="w-40"
+                    options={(config.paramPresets ?? []).map((rawPreset) => {
+                      const pp = localizeParamPreset(rawPreset, lang);
+                      return {
+                        value: pp.id,
+                        label: pp.name,
+                        description: pp.description,
+                      };
+                    })}
+                    ariaLabel="Parameter preset"
+                  />
+                </div>
+              )}
 
-            {/* Filled-track precision sliders */}
-            <div className="space-y-4">
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Temperature
-                  </span>
+              <div className="insp-stack">
+                <div className="flex items-center justify-between">
+                  <span className="insp-label">Temperature</span>
                   <SamplingNumberInput
                     value={params.temperature}
                     committedValue={params.temperature}
                     min={0}
                     max={2}
                     step={0.01}
-                    ariaLabel={tr(
-                      lang,
-                      "Temperature を数値で入力",
-                      "Enter Temperature",
-                    )}
+                    className="insp-value-input"
+                    ariaLabel={tr(lang, "Temperature を数値で入力", "Enter Temperature")}
                     onCommit={(value) =>
                       void updateParams({ ...params, temperature: value })
                     }
@@ -562,28 +543,25 @@ export function RightDrawer() {
                     ["--range-pct" as string]: `${Math.min(100, Math.max(0, (params.temperature / 2) * 100))}%`,
                   }}
                   onChange={(e) =>
-                    void updateParams({
-                      ...params,
-                      temperature: Number(e.target.value),
-                    })
+                    void updateParams({ ...params, temperature: Number(e.target.value) })
                   }
-                  className="w-full"
+                  className="insp-range"
+                  aria-label="Temperature"
                 />
               </div>
 
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                  <span style={{ color: "var(--text-secondary)" }}>Top-P</span>
+              <div className="insp-stack">
+                <div className="flex items-center justify-between">
+                  <span className="insp-label">Top P</span>
                   <SamplingNumberInput
                     value={params.topP}
                     committedValue={params.topP}
                     min={0.01}
                     max={1}
                     step={0.01}
+                    className="insp-value-input"
                     ariaLabel={tr(lang, "Top-P を数値で入力", "Enter Top-P")}
-                    onCommit={(value) =>
-                      void updateParams({ ...params, topP: value })
-                    }
+                    onCommit={(value) => void updateParams({ ...params, topP: value })}
                   />
                 </div>
                 <input
@@ -596,302 +574,255 @@ export function RightDrawer() {
                     ["--range-pct" as string]: `${Math.min(100, Math.max(0, ((params.topP - 0.01) / 0.99) * 100))}%`,
                   }}
                   onChange={(e) =>
-                    void updateParams({
-                      ...params,
-                      topP: Number(e.target.value),
-                    })
+                    void updateParams({ ...params, topP: Number(e.target.value) })
                   }
-                  className="w-full"
+                  className="insp-range"
+                  aria-label="Top P"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    className="mb-1 block text-[11px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Max Tokens
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={params.maxTokens ?? ""}
-                    onChange={(e) => {
-                      const n = Number.parseInt(e.target.value, 10);
-                      void updateParams({
-                        ...params,
-                        maxTokens: Number.isFinite(n) && n > 0 ? n : null,
-                      });
-                    }}
-                    placeholder={tr(lang, "自動", "Auto")}
-                    className={`${inputCls} font-mono`}
-                    style={inputStyle}
-                  />
-                </div>
-                <div>
-                  <label
-                    className="mb-1 block text-[11px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    DRY Mult.
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={5}
-                    step={0.05}
-                    value={params.dryMultiplier ?? ""}
-                    onChange={(e) => {
-                      const n = Number.parseFloat(e.target.value);
-                      void updateParams({
-                        ...params,
-                        dryMultiplier:
-                          Number.isFinite(n) && n >= 0 && n <= 5 ? n : null,
-                      });
-                    }}
-                    placeholder="0.8"
-                    className={`${inputCls} font-mono`}
-                    style={inputStyle}
-                  />
-                </div>
+              <div className="insp-row">
+                <span className="insp-label">{tr(lang, "最大トークン", "Max tokens")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={params.maxTokens ?? ""}
+                  onChange={(e) => {
+                    const n = Number.parseInt(e.target.value, 10);
+                    void updateParams({
+                      ...params,
+                      maxTokens: Number.isFinite(n) && n > 0 ? n : null,
+                    });
+                  }}
+                  placeholder={tr(lang, "自動", "Auto")}
+                  className="insp-value-input"
+                  aria-label={tr(lang, "最大トークン", "Max tokens")}
+                />
               </div>
-            </div>
 
-            {/* 詳細サンプラー（CSS Grid アコーディオン） */}
-            <div className="border-t pt-3" style={hairline}>
-              <button
-                type="button"
-                onClick={() => setAdvancedOpen((v) => !v)}
-                className="flex w-full items-center justify-between text-[11px] font-medium"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <span>{tr(lang, "詳細サンプラー", "Advanced Samplers")}</span>
-                {advancedOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <div className="accordion-grid" data-open={advancedOpen}>
-                <div className="accordion-inner">
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
-                    <div>
-                      <label
-                        className="mb-0.5 block text-[10.5px]"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        Top-K
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={params.topK ?? ""}
-                        onChange={(e) => {
-                          const n = Number.parseInt(e.target.value, 10);
-                          void updateParams({
-                            ...params,
-                            topK: Number.isFinite(n) && n > 0 ? n : null,
-                          });
-                        }}
-                        placeholder="40"
-                        className={`${inputCls} font-mono`}
-                        style={inputStyle}
-                      />
-                    </div>
-                    <div>
-                      <label
-                        className="mb-0.5 block text-[10.5px]"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        Min-P
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={params.minP ?? ""}
-                        onChange={(e) => {
-                          const n = Number.parseFloat(e.target.value);
-                          void updateParams({
-                            ...params,
-                            minP:
-                              Number.isFinite(n) && n >= 0 && n <= 1 ? n : null,
-                          });
-                        }}
-                        placeholder="0.05"
-                        className={`${inputCls} font-mono`}
-                        style={inputStyle}
-                      />
-                    </div>
-                    <div>
-                      <label
-                        className="mb-0.5 block text-[10.5px]"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        Repeat Pen.
-                      </label>
-                      <input
-                        type="number"
-                        min={0.5}
-                        max={3}
-                        step={0.02}
-                        value={params.repeatPenalty ?? ""}
-                        onChange={(e) => {
-                          const n = Number.parseFloat(e.target.value);
-                          void updateParams({
-                            ...params,
-                            repeatPenalty:
-                              Number.isFinite(n) && n >= 0.5 && n <= 3
-                                ? n
-                                : null,
-                          });
-                        }}
-                        placeholder="1.06"
-                        className={`${inputCls} font-mono`}
-                        style={inputStyle}
-                      />
-                    </div>
-                    <div>
-                      <label
-                        className="mb-0.5 block text-[10.5px]"
-                        style={{ color: "var(--text-muted)" }}
-                      >
-                        Reasoning
-                      </label>
-                      <SelectMenu
-                        value={params.reasoningEffort ?? ""}
-                        onChange={(v) => {
-                          void updateParams({
-                            ...params,
-                            reasoningEffort:
-                              v === "low" || v === "medium" || v === "high"
-                                ? v
-                                : null,
-                          });
-                        }}
-                        size="sm"
-                        className="w-full"
-                        options={[
-                          { value: "", label: tr(lang, "自動", "Auto") },
-                          { value: "low", label: "low" },
-                          { value: "medium", label: "medium" },
-                          { value: "high", label: "high" },
-                        ]}
-                        ariaLabel="Reasoning effort"
-                      />
+              <div className="insp-row">
+                <span className="insp-label">
+                  {tr(lang, "繰り返し抑制 (DRY)", "Repetition penalty (DRY)")}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  step={0.05}
+                  value={params.dryMultiplier ?? ""}
+                  onChange={(e) => {
+                    const n = Number.parseFloat(e.target.value);
+                    void updateParams({
+                      ...params,
+                      dryMultiplier: Number.isFinite(n) && n >= 0 && n <= 5 ? n : null,
+                    });
+                  }}
+                  placeholder="0.8"
+                  className="insp-value-input"
+                  aria-label="DRY multiplier"
+                />
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  className="insp-disclosure"
+                  aria-expanded={advancedOpen}
+                >
+                  <span>{tr(lang, "その他のサンプラー", "More samplers")}</span>
+                  {advancedOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <div className="accordion-grid" data-open={advancedOpen}>
+                  <div className="accordion-inner">
+                    <div className="mb-2 pl-3">
+                      <div className="insp-row">
+                        <span className="insp-label">Top K</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={params.topK ?? ""}
+                          onChange={(e) => {
+                            const n = Number.parseInt(e.target.value, 10);
+                            void updateParams({
+                              ...params,
+                              topK: Number.isFinite(n) && n > 0 ? n : null,
+                            });
+                          }}
+                          placeholder="40"
+                          className="insp-value-input"
+                          aria-label="Top K"
+                        />
+                      </div>
+                      <div className="insp-row">
+                        <span className="insp-label">Min P</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={params.minP ?? ""}
+                          onChange={(e) => {
+                            const n = Number.parseFloat(e.target.value);
+                            void updateParams({
+                              ...params,
+                              minP: Number.isFinite(n) && n >= 0 && n <= 1 ? n : null,
+                            });
+                          }}
+                          placeholder="0.05"
+                          className="insp-value-input"
+                          aria-label="Min P"
+                        />
+                      </div>
+                      <div className="insp-row">
+                        <span className="insp-label">
+                          {tr(lang, "繰り返しペナルティ", "Repeat penalty")}
+                        </span>
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={3}
+                          step={0.02}
+                          value={params.repeatPenalty ?? ""}
+                          onChange={(e) => {
+                            const n = Number.parseFloat(e.target.value);
+                            void updateParams({
+                              ...params,
+                              repeatPenalty:
+                                Number.isFinite(n) && n >= 0.5 && n <= 3 ? n : null,
+                            });
+                          }}
+                          placeholder="1.06"
+                          className="insp-value-input"
+                          aria-label="Repeat penalty"
+                        />
+                      </div>
+                      <div className="insp-row">
+                        <span className="insp-label">
+                          {tr(lang, "推論の深さ", "Reasoning effort")}
+                        </span>
+                        <SelectMenu
+                          value={params.reasoningEffort ?? ""}
+                          onChange={(v) => {
+                            void updateParams({
+                              ...params,
+                              reasoningEffort:
+                                v === "low" || v === "medium" || v === "high" ? v : null,
+                            });
+                          }}
+                          size="sm"
+                          className="w-28"
+                          options={[
+                            { value: "", label: tr(lang, "自動", "Auto") },
+                            { value: "low", label: tr(lang, "低", "Low") },
+                            { value: "medium", label: tr(lang, "中", "Medium") },
+                            { value: "high", label: tr(lang, "高", "High") },
+                          ]}
+                          ariaLabel="Reasoning effort"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* Collapsible System Prompt (eliminates gaping empty textarea box) */}
-            <div className="border-t pt-3" style={hairline}>
-              <button
-                type="button"
-                onClick={() => setSysPromptOpen((v) => !v)}
-                className="flex w-full items-center justify-between text-[11px] font-medium"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <span className="flex items-center gap-1.5">
-                  {tr(lang, "システムプロンプト", "System Prompt")}
-                  {config.systemPrompt.trim() && (
-                    <span
-                      className="rounded px-1.5 py-0.5 font-mono text-[9.5px]"
-                      style={{
-                        backgroundColor: "var(--nav-active-bg)",
-                        color: "var(--text-muted)",
-                      }}
-                    >
-                      {config.systemPrompt.trim().length}c
-                    </span>
-                  )}
-                </span>
-                {sysPromptOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <div className="accordion-grid" data-open={sysPromptOpen}>
-                <div className="accordion-inner">
-                  <textarea
-                    rows={4}
-                    value={config.systemPrompt}
-                    onChange={(e) => void setSystemPrompt(e.target.value)}
-                    placeholder={tr(
-                      lang,
-                      "モデルの役割や回答スタイルを指定...",
-                      "Define assistant role and response style...",
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setSysPromptOpen((v) => !v)}
+                  className="insp-disclosure"
+                  aria-expanded={sysPromptOpen}
+                >
+                  <span>{tr(lang, "システムプロンプト", "System prompt")}</span>
+                  <span className="flex items-center gap-1.5">
+                    {config.systemPrompt.trim() && (
+                      <span className="insp-meta">
+                        {tr(
+                          lang,
+                          `${config.systemPrompt.trim().length} 文字`,
+                          `${config.systemPrompt.trim().length} chars`,
+                        )}
+                      </span>
                     )}
-                    className={`${inputCls} mt-2 resize-y`}
-                    style={inputStyle}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* GBNF（折りたたみでスッキリ） */}
-            <div className="border-t pt-3" style={hairline}>
-              <button
-                type="button"
-                onClick={() => setGbnfOpen((v) => !v)}
-                className="flex w-full items-center justify-between text-[11px] font-medium"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <span>
-                  GBNF Grammar
-                  {params.grammar?.trim()
-                    ? tr(lang, " (有効)", " (Active)")
-                    : ""}
-                </span>
-                {gbnfOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <div className="accordion-grid" data-open={gbnfOpen}>
-                <div className="accordion-inner">
-                  <div className="mt-2 space-y-2">
-                    <div className="flex flex-wrap gap-1">
-                      {GBNF_PRESETS.map((gp) => (
-                        <button
-                          key={gp.label}
-                          type="button"
-                          onClick={() =>
-                            void updateParams({
-                              ...params,
-                              grammar: gp.grammar || null,
-                            })
-                          }
-                          className={btnCls}
-                          style={{
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--text-secondary)",
-                          }}
-                        >
-                          {lang === "en" ? gp.labelEn : gp.label}
-                        </button>
-                      ))}
-                    </div>
+                    {sysPromptOpen ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                </button>
+                <div className="accordion-grid" data-open={sysPromptOpen}>
+                  <div className="accordion-inner">
                     <textarea
-                      rows={3}
-                      value={params.grammar ?? ""}
-                      onChange={(e) =>
-                        void updateParams({
-                          ...params,
-                          grammar: e.target.value.trim()
-                            ? e.target.value
-                            : null,
-                        })
-                      }
-                      placeholder={tr(lang, "空欄で無効", "Empty = disabled")}
-                      className={`${inputCls} resize-y font-mono text-[11px]`}
+                      rows={4}
+                      value={config.systemPrompt}
+                      onChange={(e) => void setSystemPrompt(e.target.value)}
+                      placeholder={tr(
+                        lang,
+                        "モデルの役割や回答スタイルを指定",
+                        "Describe the assistant's role and tone",
+                      )}
+                      className={`${inputCls} mb-3 resize-y`}
                       style={inputStyle}
                     />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setGbnfOpen((v) => !v)}
+                  className="insp-disclosure"
+                  aria-expanded={gbnfOpen}
+                >
+                  <span>{tr(lang, "出力文法 (GBNF)", "Output grammar (GBNF)")}</span>
+                  <span className="flex items-center gap-1.5">
+                    {params.grammar?.trim() && (
+                      <span className="insp-meta">{tr(lang, "有効", "On")}</span>
+                    )}
+                    {gbnfOpen ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                </button>
+                <div className="accordion-grid" data-open={gbnfOpen}>
+                  <div className="accordion-inner">
+                    <div className="mb-3 space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {GBNF_PRESETS.map((gp) => (
+                          <button
+                            key={gp.label}
+                            type="button"
+                            onClick={() =>
+                              void updateParams({ ...params, grammar: gp.grammar || null })
+                            }
+                            className="insp-btn"
+                          >
+                            {lang === "en" ? gp.labelEn : gp.label}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={params.grammar ?? ""}
+                        onChange={(e) =>
+                          void updateParams({
+                            ...params,
+                            grammar: e.target.value.trim() ? e.target.value : null,
+                          })
+                        }
+                        placeholder={tr(lang, "空欄で無効", "Leave empty to turn off")}
+                        className={`${inputCls} resize-y font-mono text-[11px]`}
+                        style={inputStyle}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1340,138 +1271,159 @@ export function RightDrawer() {
 
         {activeTab === "server" && (
           <>
-            <div
-              className="inspector-server-status rounded-2xl border p-3.5"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold tracking-tight">llama-server</span>
+            {/* Server summary: name + plain status line; the one action sits on the right */}
+            <div className="insp-summary">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13px] font-medium">llama-server</span>
+                {serverStatus.running || serverStatus.phase === "starting" ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleStopServer()}
+                    disabled={serverBusy}
+                    className="insp-btn is-danger"
+                  >
+                    <Square className="h-2.5 w-2.5" />
+                    {tr(lang, "停止", "Stop")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartServer()}
+                    disabled={serverBusy}
+                    className="insp-btn is-primary"
+                  >
+                    <Play className="h-2.5 w-2.5 fill-current" />
+                    {tr(lang, "起動", "Start")}
+                  </button>
+                )}
+              </div>
+              <div
+                className="insp-meta mt-1 flex items-center gap-1.5"
+                title={
+                  serverStatus.running && serverStatus.pid
+                    ? `PID ${serverStatus.pid}`
+                    : undefined
+                }
+              >
                 <span
-                  className="server-status-badge rounded-full px-2.5 py-1 text-[10px] font-medium"
-                  data-state={serverStatus.phase === "starting" ? "starting" : serverStatus.running ? "running" : "stopped"}
-                >
-                  {serverStatus.phase === "starting"
-                    ? tr(lang, "起動中...", "Starting...")
-                    : serverStatus.running
-                      ? serverStatus.mainExternal
-                        ? tr(lang, "外部稼働中", "External")
-                        : `PID ${serverStatus.pid ?? "?"}`
-                      : tr(lang, "停止中", "Stopped")}
-                </span>
+                  className="insp-dot"
+                  data-state={
+                    serverStatus.phase === "starting"
+                      ? "starting"
+                      : serverStatus.running
+                        ? "running"
+                        : "stopped"
+                  }
+                />
+                {serverStatus.phase === "starting"
+                  ? tr(lang, "起動中…", "Starting…")
+                  : serverStatus.running
+                    ? serverStatus.mainExternal
+                      ? tr(lang, "外部プロセスで稼働中", "Running externally")
+                      : tr(
+                          lang,
+                          `ポート ${runningPort} で稼働中`,
+                          `Running on port ${runningPort}`,
+                        )
+                    : tr(lang, "停止中", "Stopped")}
               </div>
               {serverStatus.routerRunning && (
-                <div
-                  className="server-router-status mt-2 flex items-center justify-between text-[10.5px]"
-                >
-                  <span>{tr(lang, "126M ルーター", "126M Router")}</span>
-                  <span className="server-status-badge rounded-full px-2 py-0.5 text-[10px]" data-state="running">
-                    {serverStatus.routerExternal
-                      ? tr(lang, "外部稼働中", "External")
-                      : `PID ${serverStatus.routerPid ?? "?"}`}
-                  </span>
+                <div className="insp-meta mt-1 flex items-center gap-1.5">
+                  <span className="insp-dot" data-state="running" />
+                  {tr(lang, "126M ルーターも稼働中", "126M router running")}
                 </div>
               )}
-              {threeTierPreset && !config.server.autoStart && (
-                <button
-                  type="button"
-                  onClick={() => void applyThreeTierPresetAndStart()}
-                  className="server-secondary-action mt-3 w-full rounded-full border px-3 py-2 text-[11px] font-medium transition-colors duration-100"
-                  style={{
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  {tr(
-                    lang,
-                    "3-Tier 自動起動を適用＆起動",
-                    "Apply 3-Tier Auto-Start & Launch",
+              {(canConnectToServer || (threeTierPreset && !config.server.autoStart)) && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {canConnectToServer && (
+                    <button
+                      type="button"
+                      onClick={() => void setApiUrl(serverStatus.url!)}
+                      className="insp-btn"
+                    >
+                      {tr(lang, "このサーバーに接続", "Use this server")}
+                    </button>
                   )}
-                </button>
+                  {threeTierPreset && !config.server.autoStart && (
+                    <button
+                      type="button"
+                      onClick={() => void applyThreeTierPresetAndStart()}
+                      className="insp-btn"
+                    >
+                      {tr(lang, "3-Tier 構成で起動", "Start 3-tier setup")}
+                    </button>
+                  )}
+                </div>
               )}
-              {serverStatus.running && serverStatus.url && (
-                <button
-                  type="button"
-                  onClick={() => void setApiUrl(serverStatus.url!)}
-                  className="server-connect-action mt-3 w-full rounded-full border px-3 py-2 text-[11px] font-medium transition-colors duration-100"
-                >
-                  {tr(
-                    lang,
-                    `${serverStatus.url} へ接続`,
-                    `Connect to ${serverStatus.url}`,
-                  )}
-                </button>
+              {serverErr && (
+                <p className="mt-2 text-[11px]" style={{ color: "var(--activity-error)" }}>
+                  {serverErr}
+                </p>
               )}
             </div>
 
-            <div className="inspector-server-settings space-y-3.5 rounded-2xl border p-3.5">
-              <div className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>
-                {tr(lang, "設定", "Configuration")}
-              </div>
-              <div>
-                <label
-                  className="inspector-server-label mb-1.5 block text-[10.5px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {tr(lang, "バイナリ", "Binary")}
-                </label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={binPath}
-                    onChange={(e) => setBinPath(e.target.value)}
-                    onBlur={() => void updateServerConfig(buildServerCfg())}
-                    placeholder="llama-server.exe"
-                    className={`${inputCls} font-mono`}
-                    style={inputStyle}
-                  />
+            <div className="insp-list">
+              <div className="insp-stack">
+                <div className="flex items-center justify-between">
+                  <span className="insp-label">
+                    {tr(lang, "サーバープログラム", "Server program")}
+                  </span>
                   <button
                     type="button"
                     onClick={() => void handlePickBinary()}
-                    className={btnCls}
-                    style={{ borderColor: "var(--border-subtle)" }}
+                    className="insp-icon-btn"
+                    title={tr(lang, "ファイルを選択", "Browse")}
                     aria-label={tr(lang, "バイナリを選択", "Browse binary")}
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                   </button>
                 </div>
+                <input
+                  type="text"
+                  value={binPath}
+                  onChange={(e) => setBinPath(e.target.value)}
+                  onBlur={() => void updateServerConfig(buildServerCfg())}
+                  placeholder="llama-server.exe"
+                  className="insp-field"
+                  spellCheck={false}
+                />
               </div>
 
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-[10.5px]">
-                  <span style={{ color: "var(--text-secondary)" }}>GGUF</span>
-                  <button
-                    type="button"
-                    onClick={() => void scanGgufModels()}
-                    className="flex items-center gap-1 text-[10.5px] hover:underline"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    {tr(lang, "スキャン", "Scan")}
-                  </button>
+              <div className="insp-stack">
+                <div className="flex items-center justify-between">
+                  <span className="insp-label">
+                    {tr(lang, "モデルファイル", "Model file")}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void scanGgufModels()}
+                      className="insp-icon-btn"
+                      title={tr(lang, "GGUF をスキャン", "Scan for GGUF files")}
+                      aria-label={tr(lang, "GGUF をスキャン", "Scan for GGUF files")}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handlePickGguf()}
+                      className="insp-icon-btn"
+                      title={tr(lang, "ファイルを選択", "Browse")}
+                      aria-label={tr(lang, "GGUFを選択", "Browse GGUF")}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={modelPath}
-                    onChange={(e) => setModelPath(e.target.value)}
-                    onBlur={() => void updateServerConfig(buildServerCfg())}
-                    placeholder="model.gguf"
-                    className={`${inputCls} font-mono`}
-                    style={inputStyle}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handlePickGguf()}
-                    className={btnCls}
-                    style={{ borderColor: "var(--border-subtle)" }}
-                    aria-label={tr(lang, "GGUFを選択", "Browse GGUF")}
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                <input
+                  type="text"
+                  value={modelPath}
+                  onChange={(e) => setModelPath(e.target.value)}
+                  onBlur={() => void updateServerConfig(buildServerCfg())}
+                  placeholder="model.gguf"
+                  className="insp-field"
+                  spellCheck={false}
+                />
                 {ggufModels.length > 0 && (
                   <SelectMenu
                     value={modelPath}
@@ -1479,7 +1431,11 @@ export function RightDrawer() {
                       setModelPath(nextPath);
                       void updateServerConfig(buildServerCfg(nextPath));
                     }}
-                    placeholder={`${tr(lang, "検出済み", "Detected")} (${ggufModels.length})...`}
+                    placeholder={tr(
+                      lang,
+                      `検出したモデルから選ぶ (${ggufModels.length})`,
+                      `Choose a detected model (${ggufModels.length})`,
+                    )}
                     size="sm"
                     className="mt-1.5 w-full"
                     options={ggufModels.map((m) => ({
@@ -1492,48 +1448,41 @@ export function RightDrawer() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    className="inspector-server-label mb-1.5 block text-[10.5px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Port
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={portInput}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setPortInput(raw);
-                      const parsed = Number.parseInt(raw, 10);
-                      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
-                        setPort(parsed);
-                      }
-                    }}
-                    onBlur={() => {
-                      const parsed = Number.parseInt(portInput.trim(), 10);
-                      const valid =
-                        Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
-                          ? parsed
-                          : port || 1235;
-                      setPort(valid);
-                      setPortInput(String(valid));
-                      void updateServerConfig({ ...buildServerCfg(), port: valid });
-                    }}
-                    className={`${inputCls} font-mono`}
-                    style={inputStyle}
-                  />
-                </div>
-                <div>
-                  <label
-                    className="inspector-server-label mb-1.5 block text-[10.5px]"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Context (-c)
-                  </label>
+              <div className="insp-row">
+                <span className="insp-label">{tr(lang, "ポート", "Port")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={portInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setPortInput(raw);
+                    const parsed = Number.parseInt(raw, 10);
+                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535) {
+                      setPort(parsed);
+                    }
+                  }}
+                  onBlur={() => {
+                    const parsed = Number.parseInt(portInput.trim(), 10);
+                    const valid =
+                      Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
+                        ? parsed
+                        : port || 1235;
+                    setPort(valid);
+                    setPortInput(String(valid));
+                    void updateServerConfig({ ...buildServerCfg(), port: valid });
+                  }}
+                  className="insp-value-input"
+                  aria-label={tr(lang, "ポート", "Port")}
+                />
+              </div>
+
+              <div className="insp-stack">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="insp-label">
+                    {tr(lang, "コンテキスト長", "Context length")}
+                  </span>
                   <input
                     type="number"
                     min={256}
@@ -1557,53 +1506,38 @@ export function RightDrawer() {
                       setCtxInput(String(valid));
                       void updateServerConfig({ ...buildServerCfg(), ctxSize: valid });
                     }}
-                    className={`${inputCls} font-mono`}
-                    style={inputStyle}
+                    className="insp-value-input"
+                    aria-label={tr(lang, "コンテキスト長", "Context length")}
                   />
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {[
-                      { label: "32K", value: 32768 },
-                      { label: "128K", value: 131072 },
-                      { label: "256K", value: 262144 },
-                    ].map((preset) => {
-                      const active = ctxSize === preset.value;
-                      return (
-                        <button
-                          key={preset.value}
-                          type="button"
-                          onClick={() => {
-                            setCtxSize(preset.value);
-                            setCtxInput(String(preset.value));
-                            void updateServerConfig({
-                              ...buildServerCfg(),
-                              ctxSize: preset.value,
-                            });
-                          }}
-                          className="rounded border px-1.5 py-0.5 font-mono text-[9.5px] transition-colors duration-100"
-                          style={{
-                            backgroundColor: active
-                              ? "var(--accent)"
-                              : "transparent",
-                            color: active
-                              ? "var(--accent-fg)"
-                              : "var(--text-secondary)",
-                            borderColor: active
-                              ? "transparent"
-                              : "var(--border-subtle)",
-                          }}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                </div>
+                <div className="mt-1 flex justify-end gap-3 pr-1.5">
+                  {[
+                    { label: "32K", value: 32768 },
+                    { label: "128K", value: 131072 },
+                    { label: "256K", value: 262144 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      aria-pressed={ctxSize === preset.value}
+                      onClick={() => {
+                        setCtxSize(preset.value);
+                        setCtxInput(String(preset.value));
+                        void updateServerConfig({
+                          ...buildServerCfg(),
+                          ctxSize: preset.value,
+                        });
+                      }}
+                      className="insp-text-btn"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="inspector-server-toggle-row flex items-center justify-between rounded-xl px-3 py-2.5">
-                <span style={{ color: "var(--text-secondary)" }}>
-                  Flash Attention
-                </span>
+              <div className="insp-row">
+                <span className="insp-label">Flash attention</span>
                 <ToggleSwitch
                   checked={flashAttn}
                   onChange={(v) => {
@@ -1614,59 +1548,49 @@ export function RightDrawer() {
                 />
               </div>
 
-              {serverStatus.running || serverStatus.phase === "starting" ? (
+              <div>
                 <button
                   type="button"
-                  onClick={() => void handleStopServer()}
-                  disabled={serverBusy}
-                  className="server-stop-action flex w-full items-center justify-center gap-1.5 rounded-full border py-2.5 font-medium transition-colors disabled:opacity-40"
+                  onClick={() => setLogsOpen((v) => !v)}
+                  className="insp-disclosure"
+                  aria-expanded={logsOpen}
                 >
-                  <Square className="h-3 w-3 fill-current" />
-                  {tr(lang, "停止", "Stop")}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleStartServer()}
-                  disabled={serverBusy}
-                  className="server-start-action flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 font-medium transition-colors disabled:opacity-40"
-                  style={{
-                    backgroundColor: "var(--accent)",
-                    color: "var(--accent-fg)",
-                  }}
-                >
-                  <Play className="h-3 w-3 fill-current" />
-                  {tr(lang, "起動", "Start")}
-                </button>
-              )}
-
-              {serverErr && (
-                <p className="text-[11px] text-rose-400">{serverErr}</p>
-              )}
-            </div>
-
-            <div>
-              <p
-                className="mb-2 text-[11px] font-medium"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {tr(lang, "ログ", "Logs")} ({serverStatus.logs.length})
-              </p>
-              <div className="server-logs-panel h-40 overflow-y-auto rounded-xl border p-3 font-mono text-[10px] leading-relaxed">
-                {serverStatus.logs.length === 0 ? (
-                  <span style={{ color: "var(--text-muted)" }}>
-                    {tr(lang, "ログなし", "No logs")}
+                  <span>{tr(lang, "ログ", "Logs")}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="insp-meta">
+                      {tr(
+                        lang,
+                        `${serverStatus.logs.length} 行`,
+                        `${serverStatus.logs.length} lines`,
+                      )}
+                    </span>
+                    {logsOpen ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
                   </span>
-                ) : (
-                  (config.ui.maskServerLogs
-                    ? serverStatus.logs.map(maskServerLogLine)
-                    : serverStatus.logs
-                  ).map((line, i) => (
-                    <div key={i} className="break-all">
-                      {line}
+                </button>
+                <div className="accordion-grid" data-open={logsOpen}>
+                  <div className="accordion-inner">
+                    <div className="server-logs-panel mb-3 h-48 overflow-y-auto rounded-md border p-2.5 font-mono text-[10px] leading-relaxed">
+                      {serverStatus.logs.length === 0 ? (
+                        <span style={{ color: "var(--text-muted)" }}>
+                          {tr(lang, "まだログはありません", "No logs yet")}
+                        </span>
+                      ) : (
+                        (config.ui.maskServerLogs
+                          ? serverStatus.logs.map(maskServerLogLine)
+                          : serverStatus.logs
+                        ).map((line, i) => (
+                          <div key={i} className="break-all">
+                            {line}
+                          </div>
+                        ))
+                      )}
                     </div>
-                  ))
-                )}
+                  </div>
+                </div>
               </div>
             </div>
           </>

@@ -966,98 +966,6 @@ select option {
   scrollbar-color: var(--border-strong) transparent;
 }
 
-.inspector-server-status,
-.inspector-server-settings {
-  border-color: var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-}
-
-.server-status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  background: var(--bg-muted);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.server-status-badge::before {
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 999px;
-  background: var(--text-muted);
-  content: "";
-}
-
-.server-status-badge[data-state="running"] {
-  background: var(--activity-success-soft);
-  color: var(--activity-success);
-}
-
-.server-status-badge[data-state="running"]::before {
-  background: var(--activity-success);
-}
-
-.server-status-badge[data-state="starting"] {
-  background: var(--accent-soft);
-  color: var(--text-primary);
-}
-
-.server-status-badge[data-state="starting"]::before {
-  background: var(--text-secondary);
-  animation: server-status-pulse 1.2s ease-in-out infinite;
-}
-
-.server-router-status {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 0.6rem;
-  color: var(--text-secondary);
-}
-
-.server-connect-action {
-  border-color: var(--activity-success-soft);
-  background: var(--activity-success-soft);
-  color: var(--activity-success);
-}
-
-.server-connect-action:hover {
-  border-color: var(--activity-success);
-  background: var(--activity-success-soft);
-}
-
-.server-secondary-action {
-  border-color: var(--border-subtle);
-  color: var(--text-secondary) !important;
-}
-
-.server-secondary-action:hover {
-  background: var(--bg-surface-hover);
-  color: var(--text-primary) !important;
-}
-
-.inspector-server-label {
-  color: var(--text-secondary);
-}
-
-.inspector-server-toggle-row {
-  background: var(--bg-muted);
-}
-
-.server-start-action:hover:not(:disabled) {
-  background: var(--accent-hover) !important;
-}
-
-.server-stop-action {
-  border-color: var(--activity-error-soft);
-  background: var(--activity-error-soft);
-  color: var(--activity-error);
-}
-
-.server-stop-action:hover:not(:disabled) {
-  border-color: var(--activity-error);
-  background: var(--activity-error-soft);
-}
-
 .server-logs-panel {
   border-color: var(--code-border);
   background: var(--code-bg);
@@ -1067,6 +975,226 @@ select option {
 
 @keyframes server-status-pulse {
   50% { opacity: 0.35; }
+}
+
+/* Inspector — flat rows (Ollama / Codex style): structure comes from hairlines
+   and spacing, not nested cards. Mono is reserved for paths and logs. */
+.insp-summary {
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.insp-list > * {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.insp-list > *:last-child {
+  border-bottom: none;
+}
+
+.insp-row {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+}
+
+.insp-stack {
+  padding: 0.65rem 0;
+}
+
+.insp-label {
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.insp-meta {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.insp-value-input {
+  width: 4.5rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+  transition:
+    border-color var(--dur-fast) var(--ease-snappy),
+    background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-value-input:hover {
+  background: var(--bg-muted);
+}
+
+.insp-value-input:focus {
+  border-color: var(--accent-border);
+  background: var(--bg-input);
+}
+
+.insp-value-input::placeholder {
+  color: var(--text-muted);
+}
+
+.insp-range {
+  display: block;
+  width: 100%;
+  margin-top: 0.55rem;
+}
+
+input[type="range"].insp-range {
+  height: 3px;
+}
+
+.insp-field {
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--bg-muted);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-field:focus {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
+.insp-disclosure {
+  display: flex;
+  width: 100%;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+}
+
+.insp-disclosure svg {
+  color: var(--text-muted);
+  transition: color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-disclosure:hover svg {
+  color: var(--text-primary);
+}
+
+.insp-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+
+.insp-dot[data-state="running"] {
+  background: var(--activity-success);
+}
+
+.insp-dot[data-state="starting"] {
+  background: var(--text-secondary);
+  animation: server-status-pulse 1.2s ease-in-out infinite;
+}
+
+.insp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease-snappy),
+    border-color var(--dur-fast) var(--ease-snappy),
+    background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.insp-btn.is-danger:hover:not(:disabled) {
+  border-color: var(--activity-error-soft);
+  color: var(--activity-error);
+}
+
+.insp-btn.is-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.insp-btn.is-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+
+.insp-btn:disabled {
+  opacity: 0.45;
+}
+
+.insp-icon-btn {
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-muted);
+  transition:
+    color var(--dur-fast) var(--ease-snappy),
+    background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-icon-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.insp-text-btn {
+  color: var(--text-secondary);
+  font-size: 11px;
+  transition: color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-text-btn:hover {
+  color: var(--text-primary);
+}
+
+.insp-text-btn[aria-pressed="true"] {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.insp-btn:focus-visible,
+.insp-icon-btn:focus-visible,
+.insp-text-btn:focus-visible,
+.insp-disclosure:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 @media (max-width: 420px) {
