@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { shouldShowFirstRunSetup } from "../lib/providerPresets";
 import type { SettingsTab } from "../lib/settingsNav";
+import { pickWelcomeMessage } from "../lib/welcomeMessages";
 import { useChatStore } from "../store/chatStore";
 import { InputBar } from "./InputBar";
 import { MessageBubble } from "./MessageBubble";
@@ -160,7 +161,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
             className="select-none text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
             style={{ color: "var(--text-primary)" }}
           >
-            {tr(lang, "何をお手伝いしましょうか？", "What can I help you with?")}
+            {pickWelcomeMessage(currentSession.id, lang)}
           </h1>
           {isServerStarting && (
             <p

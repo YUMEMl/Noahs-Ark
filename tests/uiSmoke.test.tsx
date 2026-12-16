@@ -13,6 +13,11 @@ import { ToggleSwitch } from "../src/components/ToggleSwitch";
 import { SelectMenu } from "../src/components/ui/SelectMenu";
 import { APP_VERSION } from "../src/lib/i18n";
 import { SETTINGS_NAV_ENTRIES } from "../src/lib/settingsNav";
+import {
+  getWelcomePromptPool,
+  pickWelcomeMessage,
+  resetWelcomeMessageCacheForTests,
+} from "../src/lib/welcomeMessages";
 import { useChatStore } from "../src/store/chatStore";
 import {
   DEFAULT_AUTO_ROUTER_CONFIG,
@@ -235,15 +240,27 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(sidebarHtml).toContain("width:240px");
     expect(sidebarHtml).toContain(`v${APP_VERSION}`);
 
+    resetWelcomeMessageCacheForTests();
+    const expectedJa = pickWelcomeMessage("sess-ui-1", "ja");
     const emptyJa = renderStatic(<ChatView />);
-    expect(emptyJa).toContain("何をお手伝いしましょうか？");
+    expect(emptyJa).toContain(expectedJa);
     expect(emptyJa).toContain("ui-composer-shell");
     expect(emptyJa).toContain("noahs-ark-9b");
     expect(emptyJa).not.toMatch(/<select\b/i);
 
     seedStore("en", false);
+    const expectedEn = pickWelcomeMessage("sess-ui-1", "en");
     const emptyEn = renderStatic(<ChatView />);
-    expect(emptyEn).toContain("What can I help you with?");
+    expect(emptyEn).toContain(expectedEn.replace(/'/g, "&#x27;"));
+
+    // Consecutive new chats never repeat back-to-back even if RNG collides, while same session stays stable
+    resetWelcomeMessageCacheForTests();
+    const first = pickWelcomeMessage("chat-a", "ja", { hour: 9, randomFn: () => 0 });
+    const firstRepeat = pickWelcomeMessage("chat-a", "ja", { hour: 9, randomFn: () => 0.9 });
+    const second = pickWelcomeMessage("chat-b", "ja", { hour: 9, randomFn: () => 0 });
+    expect(firstRepeat).toBe(first);
+    expect(second).not.toBe(first);
+    expect(getWelcomePromptPool(9).length).toBeGreaterThanOrEqual(19);
 
     seedStore("en", true);
     useChatStore.setState({
