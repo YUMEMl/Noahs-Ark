@@ -588,12 +588,12 @@ function CodeBlock({
   );
 }
 
-// Argument keys used by the agent tools (src-tauri/src/tools): path, query, command.
-const TOOL_SUMMARY_KEYS = ["path", "query", "command"] as const;
+// Argument keys used by the agent & MCP tools (src-tauri/src/tools): path, subdir, query, command, focus, url.
+const TOOL_SUMMARY_KEYS = ["path", "subdir", "query", "command", "focus", "url"] as const;
 
 /** One-line summary shown after the tool name, e.g. `"setApiUrl"` or `src/lib/endpoint.ts`. */
 function toolCallSummary(tc: ToolCallRecord): string {
-  if (tc.filePath) return tc.filePath;
+  if (tc.filePath) return formatCommandForApproval(tc.filePath).display;
   let args: unknown = null;
   try {
     args = JSON.parse(tc.arguments);
@@ -605,13 +605,19 @@ function toolCallSummary(tc: ToolCallRecord): string {
     for (const key of TOOL_SUMMARY_KEYS) {
       const value = record[key];
       if (typeof value === "string" && value.trim()) {
-        const text = value.trim().replace(/\s+/g, " ");
+        const text = formatCommandForApproval(value.trim().replace(/\s+/g, " ")).display;
         return key === "query" ? `"${text}"` : text;
+      }
+    }
+    if (Array.isArray(record.steps) && record.steps.length > 0) {
+      const first = record.steps[0] as Record<string, unknown> | null;
+      if (first && typeof first.title === "string" && first.title.trim()) {
+        return formatCommandForApproval(first.title.trim().replace(/\s+/g, " ")).display;
       }
     }
   }
   const raw = tc.arguments.trim().replace(/\s+/g, " ");
-  return raw === "{}" ? "" : raw;
+  return raw === "{}" ? "" : formatCommandForApproval(raw).display;
 }
 
 /** Target file from a unified diff header (`+++ b/<path>`), used when the record has no filePath. */
@@ -994,7 +1000,7 @@ function MessageBubbleInner({
                         }
                         aria-expanded={hasDetail ? detailOpen : undefined}
                         disabled={!hasDetail}
-                        title={tc.arguments || tc.name}
+                        title={formatCommandForApproval(tc.arguments || tc.name).display}
                       >
                         <span
                           className={`assistant-tool-call-mark ${tc.ok ? "is-ok" : "is-error"}`}

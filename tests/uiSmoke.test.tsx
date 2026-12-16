@@ -14,6 +14,7 @@ import {
 import { ModelProfileUsagePicker } from "../src/components/input/ModelProfileUsagePicker";
 import { CompareView } from "../src/components/CompareView";
 import { InputBar } from "../src/components/InputBar";
+import { MessageBubble } from "../src/components/MessageBubble";
 import { PlusActionMenu } from "../src/components/input/PlusActionMenu";
 import { QuickAskModal } from "../src/components/QuickAskModal";
 import { RightDrawer } from "../src/components/RightDrawer";
@@ -664,5 +665,108 @@ describe("UI component render smoke & design-system invariants", () => {
     });
     const serverDrawerEn = renderStatic(<RightDrawer />);
     expect(serverDrawerEn).toContain("Choose a detected model (1)");
+  });
+
+  test("compact tool-call rows, standalone file diffs, revert states, and spoof escaping render cleanly", () => {
+    seedStore("en", false);
+    const htmlEn = renderStatic(
+      <MessageBubble
+        isStreaming={false}
+        message={{
+          id: "msg-tools-1",
+          role: "assistant",
+          content: "Updated endpoint handler.",
+          createdAt: "2026-12-17T00:00:00Z",
+          toolCalls: [
+            {
+              id: "tc-1",
+              name: "list_files",
+              arguments: JSON.stringify({ subdir: "src/lib" }),
+              result: "src/lib/endpoint.ts",
+              ok: true,
+            },
+            {
+              id: "tc-2",
+              name: "update_plan",
+              arguments: JSON.stringify({ steps: [{ title: "Audit origin reset", status: "in_progress" }] }),
+              result: "ok",
+              ok: true,
+            },
+            {
+              id: "tc-3",
+              name: "run_command",
+              arguments: JSON.stringify({ command: "git\u180Estatus" }),
+              result: "blocked",
+              ok: false,
+            },
+            {
+              id: "tc-4",
+              name: "write_file",
+              arguments: JSON.stringify({ path: "src/lib/endpoint.ts", content: "new" }),
+              result: "Wrote src/lib/endpoint.ts",
+              ok: true,
+              filePath: "src/lib/endpoint.ts",
+              checkpointId: "cp-1",
+              reverted: false,
+              diff: "--- a/src/lib/endpoint.ts\n+++ b/src/lib/endpoint.ts\n@@ -1,1 +1,1 @@\n-old\n+new",
+            },
+            {
+              id: "tc-5",
+              name: "write_file",
+              arguments: JSON.stringify({ path: "src/lib/old.ts", content: "x" }),
+              result: "Wrote src/lib/old.ts",
+              ok: true,
+              checkpointId: "cp-2",
+              reverted: true,
+              diff: "--- a/src/lib/old.ts\n+++ b/src/lib/old.ts\n@@ -1,1 +1,1 @@\n-a\n+x",
+            },
+          ],
+        }}
+      />,
+    );
+    // 1) Green Complete state & compact 1-line tool summaries (including subdir, steps fallback, and U+180E escaping)
+    expect(htmlEn).toContain("assistant-activity-state is-complete");
+    expect(htmlEn).toContain("src/lib</span>");
+    expect(htmlEn).toContain("Audit origin reset</span>");
+    expect(htmlEn).toContain("git⟦U+180E⟧status");
+    expect(htmlEn).toContain("is-error");
+    // Tool results remain collapsed until clicked
+    expect(htmlEn).not.toContain('class="activity-tool-result"');
+    // 2) Standalone file diff block strips ---/+++ headers and renders Revert / Reverted
+    expect(htmlEn).toContain('class="activity-file-diffs"');
+    expect(htmlEn).not.toContain("--- a/src/lib/endpoint.ts");
+    expect(htmlEn).not.toContain("+++ b/src/lib/endpoint.ts");
+    expect(htmlEn).toContain(">Revert</button>");
+    expect(htmlEn).toContain(">Reverted</span>");
+    // Fallback diffTargetPath extracted src/lib/old.ts from +++ b/ header
+    expect(htmlEn).toContain('title="src/lib/old.ts"');
+
+    // 3) Streaming disables Revert button and keeps In progress state
+    const htmlStreaming = renderStatic(
+      <MessageBubble
+        isStreaming={true}
+        message={{
+          id: "msg-tools-2",
+          role: "assistant",
+          content: "",
+          createdAt: "2026-12-17T00:00:00Z",
+          toolCalls: [
+            {
+              id: "tc-s1",
+              name: "write_file",
+              arguments: "{}",
+              result: "ok",
+              ok: true,
+              filePath: "a.ts",
+              checkpointId: "cp-s1",
+              diff: "--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-1\n+2",
+            },
+          ],
+        }}
+      />,
+    );
+    expect(htmlStreaming).toContain("In progress");
+    expect(htmlStreaming).not.toContain("is-complete");
+    expect(htmlStreaming).toMatch(/<button[^>]*class="activity-file-diff-action"[^>]*disabled=""/);
   });
 });
