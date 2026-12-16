@@ -157,7 +157,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         {/* Ollama / ChatGPT calm typographic hero */}
         <div className="mb-8 flex w-full max-w-[768px] flex-col items-center px-4 text-center">
           <h1
-            className="text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
+            className="select-none text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
             style={{ color: "var(--text-primary)" }}
           >
             {tr(lang, "何をお手伝いしましょうか？", "What can I help you with?")}

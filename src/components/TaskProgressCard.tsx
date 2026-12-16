@@ -20,16 +20,26 @@ interface TaskProgressCardProps {
 function StepIcon({ status }: { status: PlanStepStatus }) {
   switch (status) {
     case "done":
-      return <Check className="h-3 w-3 shrink-0 text-emerald-400" />;
+      return (
+        <Check
+          className="h-3.5 w-3.5 shrink-0"
+          style={{ color: "var(--activity-success)" }}
+        />
+      );
     case "in_progress":
       return (
         <Loader2
           className="h-3 w-3 shrink-0 animate-spin"
-          style={{ color: "var(--text-secondary)" }}
+          style={{ color: "var(--activity-progress)" }}
         />
       );
     case "failed":
-      return <XCircle className="h-3 w-3 shrink-0 text-rose-400" />;
+      return (
+        <XCircle
+          className="h-3.5 w-3.5 shrink-0"
+          style={{ color: "var(--activity-error)" }}
+        />
+      );
     case "skipped":
       return (
         <MinusCircle
@@ -81,17 +91,17 @@ export function TaskProgressCard({
   if (!titleText && !hasSteps) return null;
 
   return (
-    <div className="mb-2 text-xs">
+    <div className="assistant-task-progress text-xs">
       <button
         type="button"
         onClick={() => hasSteps && setExpanded((prev) => !prev)}
         disabled={!hasSteps}
-        className={`-ml-2 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded-lg px-2 py-1 text-left font-mono text-[11.5px] transition-colors duration-100 ${
+        className={`assistant-activity-toggle -ml-2 flex w-[calc(100%+0.5rem)] items-center gap-2 rounded-lg px-2 py-1 text-left text-[12px] transition-colors duration-100 ${
           hasSteps
-            ? "cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.045]"
+            ? "cursor-pointer"
             : "cursor-default"
         }`}
-        style={{ color: "var(--text-secondary)" }}
+        style={{ color: "var(--text-primary)" }}
         aria-expanded={hasSteps ? expanded : undefined}
       >
         {hasSteps ? (
@@ -124,24 +134,24 @@ export function TaskProgressCard({
         <div className="accordion-grid" data-open={expanded}>
           <div className="accordion-inner">
             <ul
-              className="ml-1.5 mt-1.5 space-y-1 border-l pl-3.5 py-0.5"
+              className="assistant-task-steps ml-1.5 mt-1.5 space-y-1 border-l pl-3.5 py-1"
               style={{ borderColor: "var(--border-strong)" }}
             >
               {progress.steps.map((step, idx) => (
                 <li
                   key={`${step.title}-${idx}`}
-                  className="flex items-center gap-2 font-mono text-[11px] leading-snug"
+                  className="flex items-start gap-2 text-[11.5px] leading-relaxed"
                   style={{
                     color:
                       step.status === "in_progress"
                         ? "var(--text-primary)"
                         : step.status === "failed"
-                          ? "#f87171"
+                          ? "var(--activity-error)"
                           : "var(--text-muted)",
                   }}
                 >
-                  <StepIcon status={step.status} />
-                  <span className="truncate">{step.title}</span>
+                  <span className="mt-0.5"><StepIcon status={step.status} /></span>
+                  <span className="min-w-0 flex-1 break-words">{step.title}</span>
                 </li>
               ))}
             </ul>

@@ -5,12 +5,14 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
+  FileCode2,
   FolderOpen,
   FolderPlus,
   X,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sliders,
   Square,
@@ -27,7 +29,7 @@ import {
 import { ToggleSwitch } from "./ToggleSwitch";
 import { SelectMenu } from "./ui/SelectMenu";
 
-type DrawerTab = "params" | "rag" | "memory" | "server";
+type DrawerTab = "params" | "rag" | "memory" | "server" | "changes";
 
 /**
  * Flat native right inspector drawer.
@@ -39,6 +41,7 @@ export function RightDrawer() {
 
   const config = useChatStore((s) => s.config);
   const currentSession = useChatStore((s) => s.currentSession);
+  const revertFileCheckpoint = useChatStore((s) => s.revertFileCheckpoint);
   const connectionStatus = useChatStore((s) => s.connectionStatus);
   const lastLatencyMs = useChatStore((s) => s.lastLatencyMs);
   const ragSources = useChatStore((s) => s.ragSources);
@@ -69,6 +72,9 @@ export function RightDrawer() {
   );
 
   const [memoryInput, setMemoryInput] = useState("");
+  const [activeTab, setActiveTab] = useState<DrawerTab>(tab);
+  const [expandedChangeId, setExpandedChangeId] = useState<string | null>(null);
+  const [revertingChangeId, setRevertingChangeId] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [gbnfOpen, setGbnfOpen] = useState(false);
 
@@ -91,6 +97,8 @@ export function RightDrawer() {
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
   const [sysPromptOpen, setSysPromptOpen] = useState(false);
+
+  useEffect(() => setActiveTab(tab), [tab]);
 
   useEffect(() => {
     void refreshGpuTelemetry();
@@ -222,11 +230,21 @@ export function RightDrawer() {
   };
 
   const lang = resolveLanguage(config.ui.language);
+  const fileChanges = (currentSession?.messages ?? [])
+    .flatMap((message) =>
+      (message.toolCalls ?? []).map((call, index) => ({
+        id: call.checkpointId || `${message.id}-${index}`,
+        call,
+      })),
+    )
+    .filter(({ call }) => Boolean(call.diff || call.checkpointId))
+    .reverse();
   const tabs: { id: DrawerTab; label: string; icon: typeof Sliders }[] = [
     { id: "params", label: tr(lang, "推論", "Sampling"), icon: Sliders },
     { id: "rag", label: "RAG", icon: BookOpen },
     { id: "memory", label: tr(lang, "メモリ", "Memory"), icon: Brain },
     { id: "server", label: tr(lang, "サーバー", "Server"), icon: Cpu },
+    { id: "changes", label: tr(lang, "変更", "Changes"), icon: FileCode2 },
   ];
 
   return (
@@ -250,22 +268,24 @@ export function RightDrawer() {
         </button>
       </div>
 
-      {/* Segmented tab bar groups the four inspector views. */}
-      <div className="px-3 pb-3 pt-1">
+      <div className="inspector-tabs-wrap px-3 pb-3 pt-1">
         <div
-          className="grid grid-cols-4 gap-0.5 rounded-xl p-1"
+          className="inspector-tabs grid grid-cols-5 gap-0.5 rounded-xl p-1"
           style={{ backgroundColor: "var(--bg-muted)" }}
         >
           {tabs.map((item) => {
             const Icon = item.icon;
-            const active = tab === item.id;
+            const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
-                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-all duration-100 ${
-                  active ? "shadow-sm" : "opacity-70 hover:opacity-100"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  if (item.id !== "changes") setTab(item.id);
+                }}
+                className={`inspector-tab flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-all duration-150 ${
+                  active ? "is-active shadow-sm" : "opacity-70 hover:opacity-100"
                 }`}
                 style={{
                   backgroundColor: active ? "var(--bg-elevated)" : "transparent",
@@ -280,8 +300,113 @@ export function RightDrawer() {
         </div>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto px-3.5 py-4">
-        {tab === "params" && (
+      <div className="inspector-content flex-1 space-y-5 overflow-y-auto px-3.5 py-4">
+        {activeTab === "changes" && (
+          <section className="space-y-3">
+            <header className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">
+                  {tr(lang, "ファイル変更", "File changes")}
+                </h2>
+                <span className="rounded-full px-2 py-0.5 text-[10px] tabular-nums" style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}>
+                  {fileChanges.length}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                {tr(lang, "エージェントが編集したファイルの差分を確認し、必要なら元に戻せます。", "Review agent file edits and restore a file to its saved checkpoint.")}
+              </p>
+            </header>
+
+            {fileChanges.length === 0 ? (
+              <div className="inspector-empty-state rounded-xl border px-4 py-8 text-center" style={{ borderColor: "var(--border-subtle)", background: "var(--bg-surface)" }}>
+                <FileCode2 className="mx-auto mb-2 h-5 w-5" style={{ color: "var(--text-muted)" }} />
+                <p className="text-xs font-medium">{tr(lang, "ファイル変更はありません", "No file changes yet")}</p>
+                <p className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                  {tr(lang, "エージェントがワークスペースのファイルを編集すると、ここに表示されます。", "Workspace edits made by the agent will appear here.")}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {fileChanges.map(({ id, call }) => {
+                  const diff = call.diff ?? "";
+                  const additions = diff.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++ ")).length;
+                  const deletions = diff.split("\n").filter((line) => line.startsWith("-") && !line.startsWith("--- ")).length;
+                  const expanded = expandedChangeId === id;
+                  const reverting = revertingChangeId === id;
+
+                  return (
+                    <article key={id} className="inspector-change-card rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)", background: "var(--bg-surface)" }}>
+                      <div className="flex items-start gap-2.5">
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg" style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}>
+                          <FileCode2 className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="break-all text-[11.5px] font-semibold leading-relaxed" title={call.filePath ?? call.name}>
+                            {call.filePath || call.name}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
+                            <span style={{ color: "var(--activity-success)" }}>+{additions}</span>
+                            <span style={{ color: "var(--activity-error)" }}>−{deletions}</span>
+                            <span style={{ color: "var(--text-muted)" }}>{call.reverted ? tr(lang, "復元済み", "Restored") : tr(lang, "変更を保存済み", "Checkpoint saved")}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedChangeId(expanded ? null : id)}
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[10.5px] font-medium transition-colors"
+                          style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+                          aria-expanded={expanded}
+                        >
+                          {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                          {expanded ? tr(lang, "差分を閉じる", "Hide changes") : tr(lang, "変更内容を表示", "Show changes")}
+                        </button>
+                        {call.checkpointId && !call.reverted && (
+                          <button
+                            type="button"
+                            disabled={reverting}
+                            onClick={() => {
+                              if (!call.checkpointId) return;
+                              setRevertingChangeId(id);
+                              void revertFileCheckpoint(call.checkpointId).finally(() => setRevertingChangeId(null));
+                            }}
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[10.5px] font-medium transition-colors disabled:opacity-45"
+                            style={{ borderColor: "var(--border-strong)", color: "var(--text-primary)" }}
+                            title={tr(lang, "このチェックポイントからファイルを復元", "Restore this file from its checkpoint")}
+                          >
+                            <RotateCcw className={`h-3 w-3 ${reverting ? "animate-spin" : ""}`} />
+                            {reverting ? tr(lang, "復元中...", "Restoring...") : tr(lang, "元に戻す", "Revert")}
+                          </button>
+                        )}
+                      </div>
+
+                      {expanded && (
+                        <div className="inspector-change-diff mt-3 max-h-72 overflow-auto rounded-lg border py-1 font-mono text-[10px] leading-relaxed" style={{ borderColor: "var(--border-subtle)", background: "var(--code-bg)" }}>
+                          {diff ? diff.split("\n").map((line, index) => {
+                            const added = line.startsWith("+") && !line.startsWith("+++");
+                            const removed = line.startsWith("-") && !line.startsWith("---");
+                            const hunk = line.startsWith("@@");
+                            return (
+                              <div key={index} className={`whitespace-pre px-2.5 py-0.5 ${added ? "activity-diff-add" : removed ? "activity-diff-delete" : hunk ? "activity-diff-hunk" : ""}`} style={!added && !removed && !hunk ? { color: "var(--text-secondary)" } : undefined}>
+                                {line || " "}
+                              </div>
+                            );
+                          }) : (
+                            <p className="px-3 py-2 font-sans" style={{ color: "var(--text-muted)" }}>{tr(lang, "差分データはありません", "No diff data available")}</p>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "params" && (
           <>
             {/* Elevated telemetry card */}
             <div className="ui-card divide-y text-[11px]" style={hairline}>
@@ -750,7 +875,7 @@ export function RightDrawer() {
           </>
         )}
 
-        {tab === "rag" && (
+        {activeTab === "rag" && (
           <>
             <div
               className="flex items-center justify-between rounded-lg border px-3 py-2.5"
@@ -996,7 +1121,7 @@ export function RightDrawer() {
           </>
         )}
 
-        {tab === "memory" && (
+        {activeTab === "memory" && (
           <>
             <div className="flex gap-1.5">
               <input
@@ -1088,7 +1213,7 @@ export function RightDrawer() {
           </>
         )}
 
-        {tab === "server" && (
+        {activeTab === "server" && (
           <>
             <div
               className="rounded-lg border p-2.5"

@@ -2,11 +2,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Cloud,
-  Cpu,
   Gauge,
   RefreshCw,
-  Server,
 } from "lucide-react";
 import type { RefObject } from "react";
 import { tr } from "../../lib/i18n";
@@ -70,9 +67,6 @@ export function ModelProfileUsagePicker({
     currentSession?.model ||
     models[0] ||
     tr(lang, "モデル未選択", "No model");
-  const modelSizeLabel = activeModelName.match(
-    /(?:^|[-_\s])(\d+(?:\.\d+)?[bm])(?:[-_\s]|$)/i,
-  )?.[1]?.toUpperCase();
   const allModels =
     currentSession?.model && !models.includes(currentSession.model)
       ? [currentSession.model, ...models]
@@ -172,27 +166,9 @@ export function ModelProfileUsagePicker({
           .filter(Boolean)
           .join(" · ")}
       >
-        <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
         <span className="truncate font-semibold tracking-tight">
           {activeModelName}
         </span>
-        {modelSizeLabel && (
-          <span
-            className="shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium"
-            style={{
-              borderColor: "var(--border-subtle)",
-              backgroundColor: "var(--accent-soft)",
-              color: "var(--text-secondary)",
-            }}
-            aria-label={tr(
-              lang,
-              `モデル規模 ${modelSizeLabel}`,
-              `Model size ${modelSizeLabel}`,
-            )}
-          >
-            {modelSizeLabel}
-          </span>
-        )}
         <span
           className="hidden min-w-0 truncate text-[11px] font-normal sm:inline"
           style={{ color: "var(--text-muted)" }}
@@ -260,11 +236,6 @@ export function ModelProfileUsagePicker({
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        {isLocalEndpoint ? (
-                          <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
-                        ) : (
-                          <Cloud className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
-                        )}
                         <span className="truncate font-semibold">
                           {m}
                         </span>
@@ -316,10 +287,6 @@ export function ModelProfileUsagePicker({
                   {(config?.profiles ?? []).map((p) => {
                     const isProfActive =
                       activeProfile?.id === p.id;
-                    const profLocal =
-                      /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(
-                        p.apiUrl,
-                      );
                     return (
                       <button
                         key={p.id}
@@ -340,16 +307,6 @@ export function ModelProfileUsagePicker({
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          {profLocal ? (
-                            <Server
-                              className="h-3.5 w-3.5 shrink-0"
-                              style={{
-                                color: "var(--text-muted)",
-                              }}
-                            />
-                          ) : (
-                            <Cloud className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-muted)" }} />
-                          )}
                           <span className="flex min-w-0 flex-col items-start">
                             <span className="max-w-full truncate">{p.name}</span>
                             {p.defaultModel.trim() && (

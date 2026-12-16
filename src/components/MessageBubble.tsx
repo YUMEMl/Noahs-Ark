@@ -854,13 +854,11 @@ export function MessageBubble({
       )}
 
       {toolCalls.length > 0 && (
-        <div className="mb-2 text-xs">
+        <div className="assistant-activity-group text-xs">
           <button
             type="button"
             onClick={() => setToolsOpen((v) => !v)}
-            className={`-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11.5px] transition-colors duration-100 ${
-              isLight ? "hover:bg-black/[0.04]" : "hover:bg-white/[0.045]"
-            }`}
+            className="assistant-activity-toggle -ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition-colors duration-100"
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={toolsOpen}
           >
@@ -886,27 +884,25 @@ export function MessageBubble({
           <div className="accordion-grid" data-open={toolsOpen}>
             <div className="accordion-inner">
               <div
-                className="ml-1.5 mt-1.5 space-y-2 border-l pl-3.5 py-0.5"
+                className="assistant-tool-call-list ml-1.5 mt-1.5 space-y-1.5 border-l pl-3.5 py-0.5"
                 style={{ borderColor: "var(--border-strong)" }}
               >
                 {toolCalls.map((tc, idx) => (
                   <div
                     key={`${tc.name}-${idx}`}
-                    className="rounded-lg border px-2.5 py-2 font-mono text-[11px]"
+                    className="assistant-tool-call rounded-lg px-2.5 py-2 text-[11px]"
                     style={{
                       backgroundColor: "var(--bg-surface)",
-                      borderColor: "var(--border-subtle)",
                     }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className="flex items-center gap-1.5 font-medium"
+                        className="assistant-tool-call-title flex min-w-0 items-center gap-1.5 font-medium"
                         style={{ color: "var(--text-primary)" }}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            tc.ok ? "bg-emerald-400" : "bg-rose-400"
-                          }`}
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: tc.ok ? "var(--activity-success)" : "var(--activity-error)" }}
                         />
                         {tc.name}
                         {tc.filePath && (
@@ -921,7 +917,7 @@ export function MessageBubble({
                       <div className="flex items-center gap-2">
                         {tc.checkpointId &&
                           (tc.reverted ? (
-                            <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-sans text-[10px] text-emerald-400">
+                            <span className="activity-status activity-status-success font-sans text-[10px]">
                               {tr(lang, "復元済み", "Reverted")}
                             </span>
                           ) : (
@@ -938,7 +934,7 @@ export function MessageBubble({
                                   setRevertingId(null),
                                 );
                               }}
-                              className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-sans text-[10px] transition hover:bg-black/10 disabled:opacity-45 dark:hover:bg-white/[0.08]"
+                              className="activity-revert inline-flex items-center gap-1 rounded-full border px-2 py-1 font-sans text-[10px] transition disabled:opacity-45"
                               style={{
                                 borderColor: "var(--border-strong)",
                                 color: "var(--text-primary)",
@@ -956,11 +952,7 @@ export function MessageBubble({
                             </button>
                           ))}
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium ${
-                            tc.ok
-                              ? "bg-emerald-500/10 text-emerald-400"
-                              : "bg-rose-500/10 text-rose-400"
-                          }`}
+                          className={`activity-status text-[9.5px] font-medium ${tc.ok ? "activity-status-success" : "activity-status-error"}`}
                         >
                           {tc.ok ? "ok" : "error"}
                         </span>
@@ -968,7 +960,7 @@ export function MessageBubble({
                     </div>
                     {tc.arguments && !tc.diff && (
                       <div
-                        className="mt-0.5 truncate text-[10.5px]"
+                        className="activity-tool-arguments mt-1 truncate text-[10.5px]"
                         style={{ color: "var(--text-muted)" }}
                       >
                         {tc.arguments}
@@ -976,7 +968,7 @@ export function MessageBubble({
                     )}
                     {tc.diff && (
                       <div
-                        className="my-1.5 max-h-56 overflow-auto rounded border font-mono text-[10.5px] leading-relaxed"
+                        className="activity-diff my-2 max-h-56 overflow-auto rounded-lg border font-mono text-[10.5px] leading-relaxed"
                         style={{
                           backgroundColor: "var(--code-bg)",
                           borderColor: "var(--border-subtle)",
@@ -995,11 +987,11 @@ export function MessageBubble({
                               key={li}
                               className={`whitespace-pre px-2 py-0.5 ${
                                 isAdd
-                                  ? "bg-emerald-500/15 text-emerald-300"
+                                  ? "activity-diff-add"
                                   : isDel
-                                    ? "bg-rose-500/15 text-rose-300"
+                                    ? "activity-diff-delete"
                                     : isHunk
-                                      ? "bg-sky-500/10 text-sky-400"
+                                      ? "activity-diff-hunk"
                                       : isHeader
                                         ? "font-semibold opacity-75"
                                         : ""
@@ -1018,10 +1010,9 @@ export function MessageBubble({
                     )}
                     {tc.result && (
                       <pre
-                        className="!my-1 max-h-36 overflow-auto whitespace-pre-wrap rounded border px-2 py-1.5 text-[10.5px]"
+                        className="activity-tool-result !my-2 max-h-36 overflow-auto whitespace-pre-wrap rounded-lg px-3 py-2 text-[10.5px]"
                         style={{
                           backgroundColor: "var(--code-bg)",
-                          borderColor: "var(--border-subtle)",
                           color: "var(--text-secondary)",
                         }}
                       >
@@ -1037,11 +1028,11 @@ export function MessageBubble({
       )}
 
       {ragSources.length > 0 && (
-        <div className="mb-2.5 text-xs">
+        <div className="assistant-activity-group text-xs">
           <button
             type="button"
             onClick={() => setRagOpen((v) => !v)}
-            className="flex items-center gap-1.5 py-0.5 font-mono text-[11.5px] transition-colors duration-100 hover:opacity-100"
+            className="assistant-activity-toggle flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] transition-colors duration-100"
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={ragOpen}
           >
@@ -1068,7 +1059,7 @@ export function MessageBubble({
           <div className="accordion-grid" data-open={ragOpen}>
             <div className="accordion-inner">
               <div
-                className="ml-1.5 mt-1.5 space-y-2 border-l pl-3.5 py-0.5"
+                className="assistant-activity-detail ml-1.5 mt-1.5 space-y-2 border-l pl-3.5 py-1"
                 style={{ borderColor: "var(--border-strong)" }}
               >
                 {ragSources.map((src) => (
@@ -1102,13 +1093,11 @@ export function MessageBubble({
       )}
 
       {parsed.reasoning && (
-        <div className="mb-3 text-xs">
+        <div className="assistant-activity-group text-xs">
           <button
             type="button"
             onClick={() => setThinkOpen((v) => !v)}
-            className={`-ml-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors duration-100 ${
-              isLight ? "hover:bg-black/[0.045]" : "hover:bg-white/[0.06]"
-            }`}
+            className="assistant-activity-toggle -ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium transition-colors duration-100"
             style={{ color: "var(--text-secondary)" }}
             aria-expanded={thinkOpen}
           >
@@ -1150,7 +1139,7 @@ export function MessageBubble({
           <div className="accordion-grid" data-open={thinkOpen}>
             <div className="accordion-inner">
               <div
-                className="ml-1.5 mt-2 whitespace-pre-wrap break-words border-l-2 pl-4 py-0.5 text-[12.5px] leading-relaxed"
+                className="assistant-thinking-content ml-1.5 mt-2 whitespace-pre-wrap break-words border-l pl-4 py-1 text-[12.5px] leading-relaxed"
                 style={{
                   borderColor: "var(--border-strong)",
                   color: "var(--text-secondary)",
@@ -1386,7 +1375,7 @@ export function MessageBubble({
 
             {metricsText && (
               <span
-                className="flex items-center gap-1 font-mono text-[10.5px] tabular-nums"
+                className="assistant-message-metrics flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums"
                 style={{ color: "var(--text-muted)" }}
               >
                 <Gauge className="h-3 w-3 opacity-70" />
