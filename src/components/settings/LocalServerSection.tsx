@@ -77,8 +77,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
   const lang = resolveLanguage(ui.language);
 
   const patchUi = async (patch: Partial<typeof ui>) => {
-    await updateUiPreferences({ ...ui, ...patch });
-    onSavedPulse();
+    if (await updateUiPreferences({ ...ui, ...patch })) onSavedPulse();
   };
 
   const handlePickServerFile = async (
@@ -104,8 +103,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             ? withSyncedModelPath(serverDraft, selected)
             : { ...serverDraft, [field]: selected };
         setServerDraft(next);
-        void updateServerConfig(next);
-        onSavedPulse();
+        void updateServerConfig(next).then((ok) => ok && onSavedPulse());
       }
     } catch (err) {
       setServerErr(err instanceof Error ? err.message : String(err));
@@ -285,8 +283,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         onChange={(v) => {
           const next = { ...serverDraft, autoStart: v };
           setServerDraft(next);
-          void updateServerConfig(next);
-          onSavedPulse();
+          void updateServerConfig(next).then((ok) => ok && onSavedPulse());
         }}
         ariaLabel={tr(lang, "アプリ起動時に自動起動", "Auto-start on launch")}
       />
@@ -319,8 +316,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         onChange={(v) => {
           const next = { ...serverDraft, autoStopOnExit: v };
           setServerDraft(next);
-          void updateServerConfig(next);
-          onSavedPulse();
+          void updateServerConfig(next).then((ok) => ok && onSavedPulse());
         }}
         ariaLabel={tr(
           lang,
@@ -347,8 +343,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 }))
               }
               onBlur={() => {
-                void updateServerConfig(serverDraft);
-                onSavedPulse();
+                void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
               }}
               placeholder="llama-server.exe"
               className={`${inputCls} flex-1 font-mono`}
@@ -395,8 +390,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                       )
                     : serverDraft;
                 setServerDraft(next);
-                void updateServerConfig(next);
-                onSavedPulse();
+                void updateServerConfig(next).then((ok) => ok && onSavedPulse());
               }}
               placeholder="model.gguf"
               className={`${inputCls} flex-1 font-mono`}
@@ -423,7 +417,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div>
           <label className="mb-1 block text-[11px] font-medium">
-            Port
+            {tr(lang, "ポート", "Port")}
           </label>
           <input
             type="number"
@@ -447,8 +441,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               const next = { ...serverDraft, port: valid };
               setPortInput(String(valid));
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             className={`${inputCls} font-mono`}
             style={inputStyle}
@@ -456,7 +449,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-medium">
-            Context (-c)
+            {tr(lang, "コンテキスト長 (-c)", "Context length (-c)")}
           </label>
           <input
             type="number"
@@ -480,8 +473,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               const next = { ...serverDraft, ctxSize: valid };
               setCtxInput(String(valid));
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             className={`${inputCls} font-mono`}
             style={inputStyle}
@@ -505,8 +497,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     };
                     setCtxInput(String(preset.value));
                     setServerDraft(next);
-                    void updateServerConfig(next);
-                    onSavedPulse();
+                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
                   }}
                   className="rounded-md border px-1.5 py-0.5 font-mono text-[10px] transition-colors duration-100"
                   style={{
@@ -529,7 +520,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-medium">
-            KV Cache
+            {tr(lang, "KV キャッシュ", "KV cache")}
           </label>
           <SelectMenu
             value={serverDraft.kvCacheType}
@@ -539,8 +530,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 kvCacheType: val,
               };
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             className="w-full font-mono"
             options={[
@@ -565,8 +555,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               }))
             }
             onBlur={() => {
-              void updateServerConfig(serverDraft);
-              onSavedPulse();
+              void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
             }}
             placeholder="noahs-ark-9b"
             className={`${inputCls} font-mono`}
@@ -595,7 +584,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             {tr(
               lang,
               "一定時間操作がないとモデルの VRAM を自動解放し、次の送信で自動復帰します（Ollama keep_alive 相当）",
-              "Automatically releases GPU VRAM after inactivity and reloads seamlessly on the next prompt",
+              "Frees GPU VRAM after a period of inactivity and reloads the model on your next message",
             )}
           </p>
         </div>
@@ -606,8 +595,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               const sec = Math.max(0, Math.min(86400, Number(val) || 0));
               const next = { ...serverDraft, sleepIdleSeconds: sec };
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             className="w-full font-mono"
             options={[
@@ -657,8 +645,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 const mode = val as SpeculativeMode;
                 const next = { ...serverDraft, specMode: mode };
                 setServerDraft(next);
-                void updateServerConfig(next);
-                onSavedPulse();
+                void updateServerConfig(next).then((ok) => ok && onSavedPulse());
               }}
               className="w-full"
               options={[
@@ -744,8 +731,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                       }))
                     }
                     onBlur={() => {
-                      void updateServerConfig(serverDraft);
-                      onSavedPulse();
+                      void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
                     }}
                     placeholder={
                       serverDraft.specMode === "draft"
@@ -786,8 +772,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     const nMax = Math.max(0, Math.min(32, Number(val) || 0));
                     const next = { ...serverDraft, specDraftNMax: nMax };
                     setServerDraft(next);
-                    void updateServerConfig(next);
-                    onSavedPulse();
+                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
                   }}
                   className="w-full font-mono"
                   options={[
@@ -841,7 +826,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
               {tr(
                 lang,
                 "システムプロンプト変更や履歴圧縮後の再評価を短縮します（標準 Transformer 向け。Qwen3.5 等のハイブリッド構造では自動無効化）",
-                "Reuses shifted KV chunks after prompt edits (for standard Transformer models; safely auto-disabled on hybrid architectures like Qwen3.5)",
+                "Reuses shifted KV chunks after prompt edits (standard Transformer models only; turned off automatically for hybrid models like Qwen3.5)",
               )}
             </p>
           </div>
@@ -852,8 +837,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 const chunk = Math.max(0, Math.min(65536, Number(val) || 0));
                 const next = { ...serverDraft, cacheReuse: chunk };
                 setServerDraft(next);
-                void updateServerConfig(next);
-                onSavedPulse();
+                void updateServerConfig(next).then((ok) => ok && onSavedPulse());
               }}
               className="w-full font-mono"
               options={[
@@ -898,8 +882,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             onChange={(v) => {
               const next = { ...serverDraft, withVision: v };
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             ariaLabel={tr(lang, "Vision mmproj をロード", "Load Vision mmproj")}
           />
@@ -916,8 +899,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 }))
               }
               onBlur={() => {
-                void updateServerConfig(serverDraft);
-                onSavedPulse();
+                void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
               }}
               placeholder="mmproj-*.gguf"
               className={`${inputCls} flex-1 font-mono`}
@@ -972,8 +954,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             onChange={(v) => {
               const next = { ...serverDraft, routerMode: v };
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             ariaLabel={tr(
               lang,
@@ -995,8 +976,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                   setServerDraft((s) => ({ ...s, modelsDir: e.target.value }))
                 }
                 onBlur={() => {
-                  void updateServerConfig(serverDraft);
-                  onSavedPulse();
+                  void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
                 }}
                 placeholder="C:\models"
                 className={`${inputCls} font-mono`}
@@ -1016,8 +996,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                   const val = Math.max(1, Math.min(16, Number(e.target.value) || 1));
                   const next = { ...serverDraft, modelsMax: val };
                   setServerDraft(next);
-                  void updateServerConfig(next);
-                  onSavedPulse();
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
                 }}
                 className={`${inputCls} font-mono`}
                 style={inputStyle}
@@ -1037,8 +1016,8 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             <p className="text-xs font-medium">
               {tr(
                 lang,
-                "126M ルーターも同時起動",
-                "Launch 126M Router alongside Main",
+                "自動振り分け用モデル（126M）も起動",
+                "Also start the routing model (126M)",
               )}
             </p>
             <p
@@ -1047,8 +1026,8 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             >
               {tr(
                 lang,
-                "Auto-Router 用の軽量 126M サーバーを一緒に起動・停止します",
-                "Start and stop the lightweight 126M Auto-Router server together",
+                "自動振り分け（Auto-Router）用の小さなモデルを、メインと一緒に起動・停止します",
+                "Starts and stops the small Auto-Router model together with the main model",
               )}
             </p>
           </div>
@@ -1057,13 +1036,12 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
             onChange={(v) => {
               const next = { ...serverDraft, launchRouter: v };
               setServerDraft(next);
-              void updateServerConfig(next);
-              onSavedPulse();
+              void updateServerConfig(next).then((ok) => ok && onSavedPulse());
             }}
             ariaLabel={tr(
               lang,
-              "126M ルーターも同時起動",
-              "Launch 126M Router together",
+              "自動振り分け用モデル（126M）も起動",
+              "Also start the routing model (126M)",
             )}
           />
         </div>
@@ -1084,8 +1062,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     }))
                   }
                   onBlur={() => {
-                    void updateServerConfig(serverDraft);
-                    onSavedPulse();
+                    void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
                   }}
                   placeholder="Noahs-Ark-Router-126M-F16.gguf"
                   className={`${inputCls} flex-1 font-mono`}
@@ -1138,8 +1115,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     const next = { ...serverDraft, routerPort: valid };
                     setRouterPortInput(String(valid));
                     setServerDraft(next);
-                    void updateServerConfig(next);
-                    onSavedPulse();
+                    void updateServerConfig(next).then((ok) => ok && onSavedPulse());
                   }}
                   className={`${inputCls} font-mono`}
                   style={inputStyle}
@@ -1159,8 +1135,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                     }))
                   }
                   onBlur={() => {
-                    void updateServerConfig(serverDraft);
-                    onSavedPulse();
+                    void updateServerConfig(serverDraft).then((ok) => ok && onSavedPulse());
                   }}
                   className={`${inputCls} font-mono`}
                   style={inputStyle}
@@ -1192,8 +1167,7 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
                 onChange={(v) => {
                   const next = { ...serverDraft, routerCpuOnly: v };
                   setServerDraft(next);
-                  void updateServerConfig(next);
-                  onSavedPulse();
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
                 }}
                 ariaLabel={tr(
                   lang,
@@ -1317,8 +1291,8 @@ export function LocalServerSection({ onSavedPulse }: SettingsTabProps) {
           >
             {tr(
               lang,
-              "最新の llama-server は Anthropic Messages API (/v1/messages) にネイティブ対応しています。管理起動中のローカル 9B サーバーへ Claude Code や Aider をそのまま接続できます。",
-              "Modern llama-server builds natively expose Anthropic's Messages API (/v1/messages), letting Claude Code or Aider connect directly to your managed local 9B server.",
+              "llama-server は Anthropic Messages API (/v1/messages) に対応しているので、アプリが起動したローカルサーバーに Claude Code や Aider から接続できます。",
+              "llama-server supports Anthropic's Messages API (/v1/messages), so Claude Code or Aider can connect to the local server this app started.",
             )}
           </p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

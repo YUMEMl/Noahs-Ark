@@ -42,6 +42,7 @@ import { tauriApi } from "../lib/tauri";
 import { splitThinkBlocks } from "../lib/thinkParser";
 import { useChatStore } from "../store/chatStore";
 import { openImageLightbox } from "./ImageLightbox";
+import { ConfirmButton } from "./ui/ConfirmButton";
 import { TaskProgressCard } from "./TaskProgressCard";
 import type {
   ChatMessage,
@@ -70,11 +71,13 @@ function BranchNav({
   message,
   disabled,
   isLight,
+  lang,
   onSwitchBranch,
 }: {
   message: ChatMessage;
   disabled: boolean;
   isLight: boolean;
+  lang: LanguageMode;
   onSwitchBranch?: (targetId: string) => void;
 }) {
   if (message.siblingCount <= 1 || !onSwitchBranch) return null;
@@ -98,7 +101,8 @@ function BranchNav({
         className={`rounded p-0.5 disabled:opacity-30 ${
           isLight ? "hover:text-zinc-900" : "hover:text-zinc-100"
         }`}
-        title="Previous branch"
+        title={tr(lang, "前の回答", "Previous response")}
+        aria-label={tr(lang, "前の回答", "Previous response")}
       >
         <ChevronLeft className="h-3 w-3" />
       </button>
@@ -112,7 +116,8 @@ function BranchNav({
         className={`rounded p-0.5 disabled:opacity-30 ${
           isLight ? "hover:text-zinc-900" : "hover:text-zinc-100"
         }`}
-        title="Next branch"
+        title={tr(lang, "次の回答", "Next response")}
+        aria-label={tr(lang, "次の回答", "Next response")}
       >
         <ChevronRight className="h-3 w-3" />
       </button>
@@ -280,8 +285,8 @@ function CodeBlock({
                 useChatStore.getState().setActiveArtifact({
                   title:
                     langLower === "svg" || langLower === "xml"
-                      ? "SVG Preview"
-                      : "HTML Artifact",
+                      ? tr(lang, "SVG のプレビュー", "SVG preview")
+                      : tr(lang, "HTML のプレビュー", "HTML preview"),
                   language: langLower === "xml" ? "svg" : langLower,
                   code,
                 })
@@ -294,7 +299,7 @@ function CodeBlock({
               )}
             >
               <Eye className="h-3 w-3" />
-              Preview
+              {tr(lang, "プレビュー", "Preview")}
             </button>
           )}
           {canRun && (
@@ -310,7 +315,7 @@ function CodeBlock({
               )}
             >
               <Play className="h-3 w-3 fill-current" />
-              {running ? "Running..." : "Run"}
+              {running ? tr(lang, "実行中…", "Running…") : tr(lang, "実行", "Run")}
             </button>
           )}
           {isFoldable && (
@@ -367,12 +372,12 @@ function CodeBlock({
             {copied ? (
               <>
                 <Check className="h-3 w-3 text-emerald-500" />
-                Copied
+                {tr(lang, "コピーしました", "Copied")}
               </>
             ) : (
               <>
                 <Copy className="h-3 w-3" />
-                Copy
+                {tr(lang, "コピー", "Copy")}
               </>
             )}
           </button>
@@ -528,8 +533,8 @@ function CodeBlock({
             style={{ color: "var(--text-secondary)" }}
           >
             <span>
-              Exit: {execResult.exitCode}
-              {execResult.timedOut ? " (timeout)" : ""}
+              {tr(lang, "終了コード", "Exit code")}: {execResult.exitCode}
+              {execResult.timedOut ? tr(lang, "（タイムアウト）", " (timed out)") : ""}
             </span>
             <div className="flex items-center gap-2">
               {onSendCommandOutput && (
@@ -851,6 +856,7 @@ function MessageBubbleInner({
                   message={message}
                   disabled={isStreaming}
                   isLight={isLight}
+                  lang={lang}
                   onSwitchBranch={onSwitchBranch}
                 />
                 <button
@@ -866,7 +872,7 @@ function MessageBubbleInner({
                     <Copy className="h-3 w-3" />
                   )}
                   {copied
-                    ? tr(lang, "コピー済", "Copied")
+                    ? tr(lang, "コピーしました", "Copied")
                     : tr(lang, "コピー", "Copy")}
                 </button>
                 {onEditResend && (
@@ -885,14 +891,25 @@ function MessageBubbleInner({
                   </button>
                 )}
                 {onDelete && (
-                  <button
-                    type="button"
-                    onClick={() => onDelete(message.id)}
+                  <ConfirmButton
+                    onConfirm={() => onDelete(message.id)}
                     className="flex items-center gap-1 hover:text-rose-500"
+                    armedStyle={{ color: "var(--status-error)" }}
+                    confirmTitle={tr(
+                      lang,
+                      "もう一度押すと、このメッセージと以降の回答を削除します",
+                      "Click again to delete this message and the replies after it",
+                    )}
+                    confirmLabel={
+                      <>
+                        <Trash2 className="h-3 w-3" />
+                        {tr(lang, "もう一度押して削除", "Click again to delete")}
+                      </>
+                    }
                   >
                     <Trash2 className="h-3 w-3" />
                     {tr(lang, "削除", "Delete")}
-                  </button>
+                  </ConfirmButton>
                 )}
               </div>
             )}
@@ -1353,6 +1370,7 @@ function MessageBubbleInner({
                 message={message}
                 disabled={isStreaming}
                 isLight={isLight}
+                lang={lang}
                 onSwitchBranch={onSwitchBranch}
               />
 
@@ -1370,7 +1388,7 @@ function MessageBubbleInner({
                       ? tr(lang, "コピーしました", "Copied")
                       : tr(lang, "回答をコピー", "Copy response")
                   }
-                  aria-label="Copy response"
+                  aria-label={tr(lang, "回答をコピー", "Copy response")}
                 >
                   {copied ? (
                     <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -1400,7 +1418,7 @@ function MessageBubbleInner({
                           "Read aloud (Web Speech TTS)",
                         )
                   }
-                  aria-label="Read aloud"
+                  aria-label={tr(lang, "読み上げ", "Read aloud")}
                 >
                   {speaking ? (
                     <VolumeX className="h-3.5 w-3.5" />
@@ -1424,7 +1442,7 @@ function MessageBubbleInner({
                     "再生成（新しい分岐を作成）",
                     "Regenerate (creates new branch)",
                   )}
-                  aria-label="Regenerate"
+                  aria-label={tr(lang, "再生成", "Regenerate")}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -1444,26 +1462,38 @@ function MessageBubbleInner({
                     "ここまでの会話を新しいチャットとして複製",
                     "Fork conversation up to this message into a new chat",
                   )}
-                  aria-label="Fork conversation"
+                  aria-label={tr(lang, "ここから新しいチャットに分ける", "Fork into a new chat")}
                 >
                   <GitFork className="h-3.5 w-3.5" />
                 </button>
               )}
 
               {onDelete && (
-                <button
-                  type="button"
-                  onClick={() => onDelete(message.id)}
+                <ConfirmButton
+                  onConfirm={() => onDelete(message.id)}
                   className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-100 ${
                     isLight
                       ? "text-zinc-500 hover:bg-rose-500/10 hover:text-rose-600"
                       : "text-zinc-400 hover:bg-rose-500/10 hover:text-rose-400"
                   }`}
-                  title={tr(lang, "分岐を削除", "Delete branch")}
-                  aria-label="Delete branch"
+                  armedClassName="flex h-7 items-center gap-1 rounded-lg bg-rose-500/10 px-2 text-[11.5px] font-medium"
+                  armedStyle={{ color: "var(--status-error)" }}
+                  title={tr(lang, "この回答を削除", "Delete this response")}
+                  aria-label={tr(lang, "この回答を削除", "Delete this response")}
+                  confirmTitle={tr(
+                    lang,
+                    "もう一度押すと、この回答を削除します",
+                    "Click again to delete this response",
+                  )}
+                  confirmLabel={
+                    <>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {tr(lang, "削除する", "Delete")}
+                    </>
+                  }
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                </ConfirmButton>
               )}
             </div>
 

@@ -138,7 +138,7 @@ export function PlusActionMenu({
             {[
               {
                 id: "auto",
-                label: "Auto-Router (126M)",
+                label: tr(lang, "自動振り分け", "Auto routing"),
                 icon: Route,
                 active: routerCfg.enabled,
                 toggle: () =>

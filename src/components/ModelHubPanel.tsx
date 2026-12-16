@@ -6,6 +6,7 @@ import {
   recommendRuntimeBackend,
 } from "../lib/modelRecommendations";
 import { tauriApi } from "../lib/tauri";
+import type { ChatStoreToast } from "../store/chatStore";
 import { SelectMenu } from "./ui/SelectMenu";
 import type {
   DownloadProgressEvent,
@@ -37,7 +38,7 @@ interface ModelHubPanelProps {
   detectedRuntime?: boolean;
   detectedModelAlias?: string;
   onApplyDownloadedModel: (role: string, savedPath: string) => void;
-  onToast: (message: string, kind?: "success" | "info") => void;
+  onToast: ChatStoreToast;
 }
 
 export function ModelHubPanel({
@@ -150,8 +151,8 @@ export function ModelHubPanel({
       onApplyDownloadedModel(item.role, saved);
     } catch (err) {
       onToast(
-        err instanceof Error ? err.message : String(err),
-        "info",
+        `${tr(lang, `${item.name} をダウンロードできませんでした`, `Couldn't download ${item.name}`)}: ${err instanceof Error ? err.message : String(err)}`,
+        "error",
       );
     }
   };
@@ -226,7 +227,10 @@ export function ModelHubPanel({
       );
       onApplyDownloadedModel(file.role, saved);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err), "info");
+      onToast(
+        `${tr(lang, `${file.filename} をダウンロードできませんでした`, `Couldn't download ${file.filename}`)}: ${err instanceof Error ? err.message : String(err)}`,
+        "error",
+      );
     }
   };
 
@@ -274,7 +278,10 @@ export function ModelHubPanel({
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setRuntimeErr(msg);
-      onToast(msg, "info");
+      onToast(
+        `${tr(lang, "ランタイムを導入できませんでした", "Couldn't install the runtime")}: ${msg}`,
+        "error",
+      );
     }
   };
 
@@ -480,7 +487,7 @@ export function ModelHubPanel({
                         : runtimeProg.phase === "done"
                           ? tr(lang, "導入完了", "Installed")
                           : runtimeProg.phase === "error"
-                            ? runtimeProg.error || "Error"
+                            ? tr(lang, "失敗しました", "Failed")
                             : `${runtimeProg.percent.toFixed(1)}%`}
                 </span>
                 {runtimeProg.totalBytes > 0 && (
@@ -916,7 +923,7 @@ export function ModelHubPanel({
                                     : prog.phase === "done"
                                       ? tr(lang, "完了", "Done")
                                       : prog.phase === "error"
-                                        ? prog.error || "Error"
+                                        ? tr(lang, "失敗しました", "Failed")
                                         : `${prog.percent.toFixed(1)}%`}
                                 </span>
                                 {prog.totalBytes > 0 && (
@@ -1117,7 +1124,7 @@ export function ModelHubPanel({
                           : prog.phase === "done"
                             ? tr(lang, "完了", "Done")
                             : prog.phase === "error"
-                              ? prog.error || "Error"
+                              ? tr(lang, "失敗しました", "Failed")
                               : `${prog.percent.toFixed(1)}%`}
                       </span>
                       {prog.totalBytes > 0 && (

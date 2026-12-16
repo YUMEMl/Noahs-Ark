@@ -5,6 +5,38 @@ import { tauriApi } from "../lib/tauri";
 import { useChatStore } from "../store/chatStore";
 import type { ImageAttachment } from "../types/llm";
 
+const TEMP_CHAT_PREF_KEY = "noahs_ark_quick_ask_temp_chat";
+
+/**
+ * クリップボードの文を入力欄に足す。入力中の文は消さない。
+ * - プリセット（prefix あり）: 「指示文 + 貼り付けた内容」の後ろに、入力中の文を残す
+ * - 通常の貼り付け: カーソル位置（なければ末尾）に挿入する
+ */
+export function mergeClipboardIntoPrompt(
+  prev: string,
+  clip: string,
+  prefix: string,
+  cursor: number | null,
+): { text: string; cursor: number } {
+  if (prefix) {
+    const head = `${prefix}${clip}`;
+    const text = prev.trim() ? `${head}\n\n${prev}` : head;
+    return { text, cursor: head.length };
+  }
+  if (!clip) return { text: prev, cursor: cursor ?? prev.length };
+  const at = cursor === null ? prev.length : Math.min(Math.max(cursor, 0), prev.length);
+  const text = `${prev.slice(0, at)}${clip}${prev.slice(at)}`;
+  return { text, cursor: at + clip.length };
+}
+
+function readTempChatPref(): boolean {
+  try {
+    return window.localStorage.getItem(TEMP_CHAT_PREF_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 interface QuickAskModalProps {
   open: boolean;
   onClose: () => void;
@@ -12,7 +44,8 @@ interface QuickAskModalProps {
 
 export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
   const [prompt, setPrompt] = useState("");
-  const [useTempChat, setUseTempChat] = useState(false);
+  // どこからでも呼べる機能なので、既定では開いている会話に混ぜず一時チャットで聞く（選択は記憶する）
+  const [useTempChat, setUseTempChat] = useState(readTempChatPref);
   const [capturedImage, setCapturedImage] = useState<ImageAttachment | null>(null);
   const [capturing, setCapturing] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -21,7 +54,6 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
   const lang = resolveLanguage(config?.ui.language);
   const sendMessage = useChatStore((s) => s.sendMessage);
   const createTemporarySession = useChatStore((s) => s.createTemporarySession);
-  const showToast = useChatStore((s) => s.showToast);
 
   useEffect(() => {
     if (!open) return;
@@ -61,15 +93,22 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
   ];
 
   const pasteClipboard = async (prefix = "") => {
+    let clip = "";
     try {
-      const clip = await navigator.clipboard.readText();
-      setPrompt((prev) => `${prefix}${clip || prev}`);
-      inputRef.current?.focus();
+      clip = await navigator.clipboard.readText();
     } catch {
-      if (prefix) {
-        setPrompt((prev) => `${prefix}${prev}`);
-      }
+      // 読み取れないときはプリセットの指示文だけを足す
     }
+    const el = inputRef.current;
+    const cursor = el && document.activeElement === el ? el.selectionStart : null;
+    const next = mergeClipboardIntoPrompt(prompt, clip, prefix, cursor);
+    setPrompt(next.text);
+    window.requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(next.cursor, next.cursor);
+    });
   };
 
   const handleCaptureScreen = async () => {
@@ -80,7 +119,9 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
       setCapturedImage(img);
       inputRef.current?.focus();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "info");
+      useChatStore
+        .getState()
+        .showError("画面をキャプチャできませんでした", "Couldn't capture the screen", err);
     } finally {
       setCapturing(false);
     }
@@ -112,6 +153,13 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      onKeyDown={(e) => {
+        // ボタンなどテキスト欄以外にフォーカスがあっても Esc で閉じる（生成は止めない）
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
     >
       <div
         className="w-full max-w-[600px] overflow-hidden rounded-xl border shadow-2xl"
@@ -127,7 +175,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
         >
           <div className="flex items-center gap-2 text-xs font-medium">
             <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-            <span>Quick Ask</span>
+            <span>{tr(lang, "クイック質問", "Quick Ask")}</span>
             <span
               className="rounded px-1.5 py-0.5 font-mono text-[10px]"
               style={{
@@ -142,7 +190,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
             type="button"
             onClick={onClose}
             className="rounded p-1 transition hover:bg-black/10 dark:hover:bg-white/10"
-            aria-label="Close Quick Ask"
+            aria-label={tr(lang, "閉じる", "Close")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -188,8 +236,8 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
             }}
             placeholder={tr(
               lang,
-              "すぐ質問する（Enter で送信 / Shift+Enter で改行 / Esc で閉じる）...",
-              "Ask anything (Enter to send / Shift+Enter for newline / Esc to close)...",
+              "質問を入力",
+              "Ask a question",
             )}
             className="w-full resize-none rounded-md border p-2.5 text-sm outline-none focus:border-[var(--accent)]"
             style={{
@@ -211,7 +259,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
                 }}
               >
                 <ClipboardPaste className="h-3 w-3" />
-                {tr(lang, "クリップボード貼付", "Paste Clipboard")}
+                {tr(lang, "クリップボードから貼り付け", "Paste from clipboard")}
               </button>
               <button
                 type="button"
@@ -226,7 +274,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
                 <Camera className="h-3 w-3" />
                 {capturing
                   ? tr(lang, "撮影中...", "Capturing...")
-                  : tr(lang, "画面キャプチャ", "Capture Screen")}
+                  : tr(lang, "画面をキャプチャ", "Capture screen")}
               </button>
               {presets.map((p) => (
                 <button
@@ -252,9 +300,21 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
                 <input
                   type="checkbox"
                   checked={useTempChat}
-                  onChange={(e) => setUseTempChat(e.target.checked)}
+                  onChange={(e) => {
+                    setUseTempChat(e.target.checked);
+                    try {
+                      window.localStorage.setItem(
+                        TEMP_CHAT_PREF_KEY,
+                        e.target.checked ? "1" : "0",
+                      );
+                    } catch {
+                      // 保存できなくても今回の選択は有効
+                    }
+                  }}
                 />
-                {tr(lang, "一時チャット", "Temp Chat")}
+                {useTempChat
+                  ? tr(lang, "一時チャットで聞く", "Ask in a temporary chat")
+                  : tr(lang, "今のチャットに送る", "Send to the current chat")}
               </label>
               <button
                 type="button"

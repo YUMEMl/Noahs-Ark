@@ -16,6 +16,7 @@ export const isMaskedKey = (v: string) =>
 export const THEME_OPTIONS: {
   id: ThemeMode;
   label: string;
+  labelEn: string;
   bg: string;
   side: string;
   bubble: string;
@@ -23,7 +24,8 @@ export const THEME_OPTIONS: {
 }[] = [
   {
     id: "dark",
-    label: "Charcoal",
+    label: "ダーク",
+    labelEn: "Dark",
     bg: "#212121",
     side: "#171717",
     bubble: "#2f2f2f",
@@ -31,7 +33,8 @@ export const THEME_OPTIONS: {
   },
   {
     id: "midnight",
-    label: "Midnight",
+    label: "ミッドナイト",
+    labelEn: "Midnight",
     bg: "#0a0c0f",
     side: "#0e1014",
     bubble: "#191d26",
@@ -39,7 +42,8 @@ export const THEME_OPTIONS: {
   },
   {
     id: "light",
-    label: "Light",
+    label: "ライト",
+    labelEn: "Light",
     bg: "#f7f8fa",
     side: "#f0f2f5",
     bubble: "#e8ecf2",
@@ -84,8 +88,8 @@ export const PERMISSION_ROWS: {
     level: "auto_review",
     title: "自動レビュー",
     titleEn: "Auto-Review",
-    desc: "安全な読み取りコマンドのみ自動実行します",
-    descEn: "Auto-run safe read-only commands; prompt for writes/risky ops",
+    desc: "読み取り専用のコマンドは自動で実行し、それ以外は実行前に確認します",
+    descEn: "Runs read-only commands automatically and asks before anything else",
   },
   {
     level: "allow_all",
@@ -120,8 +124,8 @@ export const VRAM_PRESETS: {
     labelEn: "Relaxed (Recommended)",
     ctxLabel: "32K ctx",
     ctxLabelEn: "32K ctx",
-    desc: "9B + 126M 同時稼働時に空き VRAM 約 2.2 GB を確保します",
-    descEn: "Keeps ~2.2 GB VRAM headroom with 9B + 126M running together",
+    desc: "チャット用と自動振り分け用のモデルを同時に動かしても、VRAM を約 2.2 GB 空けておきます",
+    descEn: "Leaves ~2.2 GB of VRAM free with the chat and routing models running",
   },
   {
     level: "balanced",

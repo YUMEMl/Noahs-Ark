@@ -28,6 +28,7 @@ import {
   withSyncedModelPath,
 } from "../lib/settingsUtils";
 import { type RightDrawerTab, useChatStore } from "../store/chatStore";
+import { ConfirmButton } from "./ui/ConfirmButton";
 import {
   GBNF_PRESETS,
   type RagIndexReport,
@@ -107,7 +108,13 @@ export function RightDrawer() {
   const [serverBusy, setServerBusy] = useState(false);
   const [serverErr, setServerErr] = useState<string | null>(null);
   const [sysPromptOpen, setSysPromptOpen] = useState(false);
+  // 入力中は下書きだけを持ち、フォーカスが外れたときに 1 回保存する（設定画面と同じ）
+  const [sysPromptDraft, setSysPromptDraft] = useState(config?.systemPrompt ?? "");
   const [logsOpen, setLogsOpen] = useState(false);
+
+  useEffect(() => {
+    setSysPromptDraft(config?.systemPrompt ?? "");
+  }, [config?.systemPrompt]);
 
   // App.tsx の単一 6 秒タイマーで定期更新されるため、ここでは開いた直後の即時取得のみ行う
   useEffect(() => {
@@ -517,7 +524,7 @@ export function RightDrawer() {
             <div className="insp-summary">
               <div className="flex items-center justify-between gap-3">
                 <span className="min-w-0 truncate text-[13px] font-medium">
-                  {currentSession?.model || "default"}
+                  {currentSession?.model || tr(lang, "モデル未選択", "No model selected")}
                 </span>
                 <span
                   className="insp-meta flex shrink-0 items-center gap-1.5"
@@ -591,7 +598,7 @@ export function RightDrawer() {
                         description: pp.description,
                       };
                     })}
-                    ariaLabel="Parameter preset"
+                    ariaLabel={tr(lang, "パラメータのプリセット", "Parameter preset")}
                   />
                 </div>
               )}
@@ -839,8 +846,13 @@ export function RightDrawer() {
                   <div className="accordion-inner">
                     <textarea
                       rows={4}
-                      value={config.systemPrompt}
-                      onChange={(e) => void setSystemPrompt(e.target.value)}
+                      value={sysPromptDraft}
+                      onChange={(e) => setSysPromptDraft(e.target.value)}
+                      onBlur={() => {
+                        if (sysPromptDraft !== config.systemPrompt) {
+                          void setSystemPrompt(sysPromptDraft);
+                        }
+                      }}
                       placeholder={tr(
                         lang,
                         "モデルの役割や回答スタイルを指定",
@@ -952,7 +964,7 @@ export function RightDrawer() {
               </div>
 
               <div className="insp-row">
-                <span className="insp-label">Min score</span>
+                <span className="insp-label">{tr(lang, "最小スコア", "Min score")}</span>
                 <input
                   type="number"
                   min={0}
@@ -1085,13 +1097,25 @@ export function RightDrawer() {
                     {ragSources.length})
                   </span>
                   {ragSources.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void ragClearIndex()}
+                    <ConfirmButton
+                      onConfirm={() => {
+                        ragClearIndex().catch((err) =>
+                          useChatStore
+                            .getState()
+                            .showError("RAG のソースを削除できませんでした", "Couldn't remove RAG sources", err),
+                        );
+                      }}
                       className="insp-text-btn hover:text-rose-400"
+                      armedStyle={{ color: "var(--status-error)" }}
+                      confirmTitle={tr(
+                        lang,
+                        `もう一度押すと ${ragSources.length} 件のソースをすべて削除します（取り消せません）`,
+                        `Click again to remove all ${ragSources.length} sources. This can't be undone.`,
+                      )}
+                      confirmLabel={tr(lang, "もう一度押して削除", "Click again to remove")}
                     >
                       {tr(lang, "全削除", "Clear all")}
-                    </button>
+                    </ConfirmButton>
                   )}
                 </div>
                 <div className="mt-2 max-h-60 overflow-y-auto">
@@ -1200,7 +1224,7 @@ export function RightDrawer() {
                                         {src.docName}
                                       </p>
                                       <p className="insp-meta text-[10px]">
-                                        {src.chunkCount} chunks
+                                        {tr(lang, `${src.chunkCount} チャンク`, `${src.chunkCount} chunks`)}
                                       </p>
                                     </div>
                                   </label>
@@ -1208,7 +1232,7 @@ export function RightDrawer() {
                                     type="button"
                                     onClick={() => void ragDeleteSource(src.docPath)}
                                     className="insp-icon-btn hover:text-rose-400"
-                                    aria-label={`Remove ${src.docName}`}
+                                    aria-label={tr(lang, `${src.docName} を削除`, `Remove ${src.docName}`)}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -1236,13 +1260,19 @@ export function RightDrawer() {
                 <div className="flex items-center gap-2">
                   <span className="insp-meta">{memories.length}</span>
                   {memories.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void clearMemories()}
+                    <ConfirmButton
+                      onConfirm={() => void clearMemories()}
                       className="insp-text-btn hover:text-rose-400"
+                      armedStyle={{ color: "var(--status-error)" }}
+                      confirmTitle={tr(
+                        lang,
+                        `もう一度押すと ${memories.length} 件のメモリをすべて削除します（取り消せません）`,
+                        `Click again to delete all ${memories.length} memories. This can't be undone.`,
+                      )}
+                      confirmLabel={tr(lang, "もう一度押して削除", "Click again to delete")}
                     >
                       {tr(lang, "全削除", "Clear all")}
-                    </button>
+                    </ConfirmButton>
                   )}
                 </div>
               </div>
@@ -1349,11 +1379,15 @@ export function RightDrawer() {
                       ? "starting"
                       : serverStatus.running
                         ? "running"
-                        : "stopped"
+                        : serverStatus.phase === "error"
+                          ? "error"
+                          : "stopped"
                   }
                 />
                 {serverStatus.phase === "starting"
                   ? tr(lang, "起動中…", "Starting…")
+                  : !serverStatus.running && serverStatus.phase === "error"
+                    ? tr(lang, "起動に失敗しました", "Failed to start")
                   : serverStatus.running
                     ? serverStatus.mainExternal
                       ? tr(lang, "外部プロセスで稼働中", "Running externally")
@@ -1367,7 +1401,7 @@ export function RightDrawer() {
               {serverStatus.routerRunning && (
                 <div className="insp-meta mt-1 flex items-center gap-1.5">
                   <span className="insp-dot" data-state="running" />
-                  {tr(lang, "126M ルーターも稼働中", "126M router running")}
+                  {tr(lang, "自動振り分け用のモデルも動作中", "Routing model running")}
                 </div>
               )}
               {(canConnectToServer || (threeTierPreset && !config.server.autoStart)) && (
@@ -1384,7 +1418,17 @@ export function RightDrawer() {
                   {threeTierPreset && !config.server.autoStart && (
                     <button
                       type="button"
-                      onClick={() => void applyThreeTierPresetAndStart()}
+                      onClick={async () => {
+                        setServerBusy(true);
+                        setServerErr(null);
+                        try {
+                          // 失敗の通知はストア側（エラートースト）で行う
+                          await applyThreeTierPresetAndStart();
+                        } finally {
+                          setServerBusy(false);
+                        }
+                      }}
+                      disabled={serverBusy}
                       className="insp-btn"
                     >
                       {tr(lang, "3-Tier 構成で起動", "Start 3-tier setup")}
@@ -1392,9 +1436,15 @@ export function RightDrawer() {
                   )}
                 </div>
               )}
-              {serverErr && (
-                <p className="mt-2 text-[11px]" style={{ color: "var(--activity-error)" }}>
-                  {serverErr}
+              {(serverErr ||
+                (!serverStatus.running &&
+                  serverStatus.phase === "error" &&
+                  serverStatus.lastError)) && (
+                <p
+                  className="mt-2 break-words text-[11px]"
+                  style={{ color: "var(--activity-error)" }}
+                >
+                  {serverErr ?? serverStatus.lastError}
                 </p>
               )}
             </div>
@@ -1480,7 +1530,7 @@ export function RightDrawer() {
                       label: m.name,
                       badge: `${(m.sizeMb / 1024).toFixed(1)} GB`,
                     }))}
-                    ariaLabel="Detected GGUF models"
+                    ariaLabel={tr(lang, "見つかった GGUF モデル", "Detected GGUF models")}
                   />
                 )}
               </div>

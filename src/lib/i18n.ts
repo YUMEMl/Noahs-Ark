@@ -12,8 +12,7 @@ export function resolveLanguage(lang?: string | null): LanguageMode {
 }
 
 /**
- * Lightweight zero-dependency bilingual helper (Japanese / English).
- * Keeps UI copy strictly typed and instant-switching without page reload.
+ * 表示言語に合わせて日本語か英語の文を返す。
  */
 export function tr(lang: LanguageMode, ja: string, en: string): string {
   return lang === "en" ? en : ja;

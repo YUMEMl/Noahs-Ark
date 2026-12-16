@@ -26,8 +26,7 @@ export function KeybindingsTab({ onSavedPulse }: SettingsTabProps) {
   };
 
   const patchUi = async (patch: Partial<typeof ui>) => {
-    await updateUiPreferences({ ...ui, ...patch });
-    onSavedPulse();
+    if (await updateUiPreferences({ ...ui, ...patch })) onSavedPulse();
   };
 
   const handleShortcutChange = async (field: keyof ShortcutMap, raw: string) => {

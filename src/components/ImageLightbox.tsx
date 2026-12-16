@@ -69,8 +69,7 @@ export function ImageLightbox() {
         step(-1);
       }
     };
-    // Capture phase so Esc closes the viewer before other global handlers
-    // (e.g. stopping generation) see it.
+    // capture で先に受け取り、伝播も止める。App の Esc（生成停止）は bubble で動くので届かない。
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);

@@ -61,7 +61,7 @@ function StepIcon({ status }: { status: PlanStepStatus }) {
 }
 
 /**
- * OpenCode-style quiet 1-line monospace task accordion with hairline left rail.
+ * エージェントの作業手順（計画と進み具合）を 1 行の見出しで畳んで表示する。
  */
 export function TaskProgressCard({
   progress,

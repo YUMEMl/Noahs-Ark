@@ -22,6 +22,7 @@ import { ChatView } from "./components/ChatView";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { ToastBanner } from "./components/Toast";
+import { ConfirmButton } from "./components/ui/ConfirmButton";
 import { ImageLightbox } from "./components/ImageLightbox";
 import { NativeContextMenu } from "./components/NativeContextMenu";
 import { LanguageSetupScreen } from "./components/LanguageSetupScreen";
@@ -426,14 +427,16 @@ export default function App() {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && headerMoreRef.current?.open) {
+        event.preventDefault();
         headerMoreRef.current.open = false;
       }
     };
     window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
+    // capture: Esc の生成停止（bubble）より先にメニューを閉じる
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, []);
 
@@ -527,16 +530,6 @@ export default function App() {
           });
           return;
         }
-      } else if (e.key === "Escape") {
-        if (paletteOpen) {
-          setPaletteOpen(false);
-        } else if (settingsOpen) {
-          setSettingsOpen(false);
-        } else if (compareMode && isCompareRunning) {
-          void abortCompare();
-        } else if (isStreaming) {
-          void abortCurrentSession();
-        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -548,15 +541,38 @@ export default function App() {
     shortcuts.toggleSidebar,
     shortcuts.toggleInspector,
     shortcuts.openSettings,
+    settingsOpen,
+    setCompareMode,
+    createSession,
+    toggleSidebar,
+    toggleRightDrawer,
+  ]);
+
+  // Esc は bubble フェーズで最後に受け取る。メニュー・候補・ライトボックス・会話内検索などが
+  // Esc を使った場合は preventDefault() しているので、ここでは何もしない。
+  useEffect(() => {
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || needsLanguageSetup) return;
+      if (e.isComposing) return;
+      if (paletteOpen) {
+        setPaletteOpen(false);
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (compareMode && isCompareRunning) {
+        void abortCompare();
+      } else if (isStreaming) {
+        void abortCurrentSession();
+      }
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [
+    needsLanguageSetup,
     paletteOpen,
     settingsOpen,
     compareMode,
     isCompareRunning,
     isStreaming,
-    setCompareMode,
-    createSession,
-    toggleSidebar,
-    toggleRightDrawer,
     abortCompare,
     abortCurrentSession,
   ]);
@@ -631,7 +647,7 @@ export default function App() {
         color: "var(--text-primary)",
       }}
     >
-      {/* Seamless native frameless titlebar (ChatGPT / Ollama borderless style) */}
+      {/* フレームなしウィンドウ用の自前タイトルバー（ドラッグ領域とウィンドウ操作） */}
       <header
         data-tauri-drag-region
         onDoubleClick={() => handleWindowAction("max")}
@@ -662,8 +678,8 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("min")}
                 className={winCtrlCls}
-                title="Minimize"
-                aria-label="Minimize"
+                title={tr(lang, "最小化", "Minimize")}
+                aria-label={tr(lang, "最小化", "Minimize")}
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
@@ -671,8 +687,8 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("max")}
                 className={winCtrlCls}
-                title="Maximize / Restore"
-                aria-label="Maximize / Restore"
+                title={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
+                aria-label={tr(lang, "最大化 / 元に戻す", "Maximize / Restore")}
               >
                 <Square className="h-3 w-3" />
               </button>
@@ -680,8 +696,8 @@ export default function App() {
                 type="button"
                 onClick={() => handleWindowAction("close")}
                 className="flex h-full w-11 items-center justify-center text-zinc-400 transition-colors duration-100 hover:bg-rose-600 hover:text-white"
-                title="Close"
-                aria-label="Close"
+                title={tr(lang, "閉じる", "Close")}
+                aria-label={tr(lang, "閉じる", "Close")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -750,11 +766,12 @@ export default function App() {
 
               {savedIndicator && (
                 <span
-                  className="ml-2 inline-flex items-center gap-1 font-mono text-[10.5px]"
+                  role="status"
+                  className="ml-2 inline-flex items-center gap-1 text-[11px]"
                   style={{ color: "var(--text-muted)" }}
                 >
                   <Check className="h-3 w-3 text-emerald-400" />
-                  {tr(lang, "保存済", "Saved")}
+                  {tr(lang, "保存しました", "Saved")}
                 </span>
               )}
             </div>
@@ -877,8 +894,8 @@ export default function App() {
                   style={{ backgroundColor: "var(--nav-active-bg)" }}
                   title={tr(
                     lang,
-                    "完全オフラインロック有効中（ローカル以外への全通信を遮断）",
-                    "Offline Mode active (all non-local network traffic blocked)",
+                    "オフラインロック中：localhost 以外への通信を止めています",
+                    "Offline Lock on: all non-localhost traffic is blocked",
                   )}
                 >
                   {tr(lang, "オフラインロック", "Offline Lock")}
@@ -912,7 +929,7 @@ export default function App() {
                     ? tr(lang, "スリープ中", "Sleeping")
                     : `${lastLatencyMs ?? 0}ms`
                   : connectionStatus === "error"
-                    ? tr(lang, "未接続", "Offline")
+                    ? tr(lang, "未接続", "Not connected")
                     : tr(lang, "待機", "Idle")}
               </button>
             </div>
@@ -950,16 +967,27 @@ export default function App() {
                           <Download className="h-3.5 w-3.5" />
                           {tr(lang, "セッション JSON を保存", "Export session JSON")}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
+                        <ConfirmButton
+                          onConfirm={() => {
                             closeHeaderMore();
                             void clearCurrentSession();
                           }}
+                          armedStyle={{ color: "var(--status-error)" }}
+                          confirmTitle={tr(
+                            lang,
+                            "もう一度押すと、このチャットのメッセージをすべて削除します",
+                            "Click again to delete every message in this chat",
+                          )}
+                          confirmLabel={
+                            <>
+                              <Eraser className="h-3.5 w-3.5" />
+                              {tr(lang, "もう一度押して削除", "Click again to clear")}
+                            </>
+                          }
                         >
                           <Eraser className="h-3.5 w-3.5" />
                           {tr(lang, "メッセージをクリア", "Clear messages")}
-                        </button>
+                        </ConfirmButton>
                       </>
                     )}
                     <button

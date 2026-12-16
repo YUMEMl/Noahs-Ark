@@ -4,7 +4,7 @@
 
 :root {
   color-scheme: dark;
-  /* ChatGPT / Ollama native charcoal surface hierarchy (borderless depth) */
+  /* 面の明るさの段階（アプリ背景・サイドバー・浮いた面） */
   --bg-app: #212121;
   --bg-sidebar: #171717;
   --bg-surface: #272727;
@@ -44,7 +44,7 @@
   --hero-accent-2: #a1a1aa;
   --hero-accent-3: #f4f4f5;
 
-  /* High-contrast monochrome primary action (ChatGPT / Ollama style) */
+  /* 主ボタンの色（白黒の高コントラスト） */
   --accent: #ffffff;
   --accent-hover: #e5e5e5;
   --accent-fg: #171717;
@@ -66,7 +66,7 @@
   --syn-number: #d19a66;
   --syn-type: #e5c07b;
   --syn-func: #61afef;
-  --syn-attr: #56b6c2;
+  --syn-op: #56b6c2;
 
   /* Native micro-animation tokens */
   --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -160,7 +160,7 @@ html.light {
   --syn-number: #c2410c;
   --syn-type: #a16207;
   --syn-func: #1d4ed8;
-  --syn-attr: #0e7490;
+  --syn-op: #0e7490;
 }
 
 /* Accent palettes — solid pill highlight for active Settings nav */
@@ -493,7 +493,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
   transform: scale(1.14);
 }
 
-/* Unified Obsidian Monochrome Design System Primitives */
+/* 共通部品（ポップオーバー・入力欄の枠など） */
 .ui-popover {
   background-color: var(--bg-popover);
   border: 1px solid var(--border-strong);
@@ -596,31 +596,31 @@ select option {
   background: rgba(140, 148, 160, 0.38);
 }
 
-/* Syntax highlight tokens */
-.syn-keyword {
+/* Syntax highlight tokens: class names follow SyntaxTokenKind in lib/syntaxHighlight.ts */
+.syn-kw {
   color: var(--syn-keyword);
 }
-.syn-string {
+.syn-str {
   color: var(--syn-string);
 }
-.syn-comment {
+.syn-com {
   color: var(--syn-comment);
   font-style: italic;
 }
-.syn-number {
+.syn-num {
   color: var(--syn-number);
 }
 .syn-type {
   color: var(--syn-type);
 }
-.syn-func {
+.syn-fn {
   color: var(--syn-func);
 }
-.syn-attr {
-  color: var(--syn-attr);
+.syn-op {
+  color: var(--syn-op);
 }
 
-/* Reading typography (editorial precision) */
+/* 回答本文（Markdown）の文字組み */
 .markdown-body {
   line-height: 1.78;
   letter-spacing: -0.006em;
@@ -790,20 +790,6 @@ html.is-panel-resizing .panel-resize-handle::after {
 
 .composer-toolbar {
   row-gap: 0.5rem;
-}
-
-.composer-toolbar-main > button,
-.composer-toolbar-main > div > button,
-.composer-toolbar-send > button {
-  min-height: 30px;
-  border-radius: 9999px;
-  font-size: 11px;
-}
-
-.composer-toolbar-main > button:hover:not(:disabled),
-.composer-toolbar-main > div > button:hover:not(:disabled),
-.composer-toolbar-send > button:hover:not(:disabled) {
-  background-color: var(--bg-surface-hover);
 }
 
 .header-more-menu {
@@ -1189,8 +1175,7 @@ button.activity-file-diff-action:focus-visible {
   50% { opacity: 0.35; }
 }
 
-/* Inspector — flat rows (Ollama / Codex style): structure comes from hairlines
-   and spacing, not nested cards. Mono is reserved for paths and logs. */
+/* インスペクター：カードを重ねず、罫線と余白で区切る。等幅フォントはパスとログだけに使う */
 .insp-summary {
   padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--border-subtle);
@@ -1329,6 +1314,10 @@ input[type="range"].insp-range {
   background: var(--activity-success);
 }
 
+.insp-dot[data-state="error"] {
+  background: var(--status-error);
+}
+
 .insp-dot[data-state="starting"] {
   background: var(--text-secondary);
   animation: server-status-pulse 1.2s ease-in-out infinite;
@@ -1460,6 +1449,11 @@ input[type="range"].insp-range {
 .assistant-message-content .markdown-body pre,
 .assistant-message-content pre {
   margin-block: 1rem;
+}
+
+/* 入力に合わせて高さを伸ばす（上限は max-h-48、超えたら中でスクロール） */
+.composer-textarea {
+  field-sizing: content;
 }
 
 .composer-textarea::placeholder {
@@ -1833,7 +1827,7 @@ input[type="range"].insp-range {
   background: var(--bg-surface-hover);
 }
 
-/* ChatGPT / Ollama flat borderless sidebar actions */
+/* サイドバー上部の操作ボタン */
 .sidebar-primary-action {
   background-color: transparent;
   color: var(--text-primary);

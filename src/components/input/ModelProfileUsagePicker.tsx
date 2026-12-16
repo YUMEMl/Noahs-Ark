@@ -247,7 +247,7 @@ export function ModelProfileUsagePicker({
 
       {modelMenuOpen && (
         <div className="animate-popover-in absolute bottom-full left-0 z-50 mb-2.5 flex items-end gap-2">
-          {/* Main Unified Model + Profile Popover (LEFT) */}
+          {/* モデルと接続プロファイルの選択（左）。使用状況は右側に開く */}
           <div className="ui-popover w-[300px] p-1.5">
             <div className="max-h-[210px] overflow-y-auto">
               <div className="flex items-center justify-between px-2.5 py-1">
@@ -342,8 +342,8 @@ export function ModelProfileUsagePicker({
                     <HardDrive className="h-3 w-3" />
                     {tr(
                       lang,
-                      `ローカル GGUF 切替 (${runnableLocalGgufs.length})`,
-                      `Local GGUF Hot-Swap (${runnableLocalGgufs.length})`,
+                      `このPCのモデル (${runnableLocalGgufs.length})`,
+                      `Models on this PC (${runnableLocalGgufs.length})`,
                     )}
                   </span>
                   <button
@@ -624,7 +624,7 @@ export function ModelProfileUsagePicker({
                 }}
               >
                 <span>
-                  {tr(lang, "126M ルーター", "126M Router")}
+                  {tr(lang, "自動振り分け", "Auto routing")}
                 </span>
                 <span className="font-mono">
                   {routerCfg.enabled

@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import { useChatStore } from "../../store/chatStore";
+import { ConfirmButton } from "../ui/ConfirmButton";
 import {
   GroupSheet,
   HAIRLINE_STYLE as hairline,
@@ -22,18 +23,35 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
   if (!config) return null;
   const lang = resolveLanguage(config.ui.language);
 
+  const handleAddMemory = async () => {
+    const text = newMemoryText.trim();
+    if (!text) return;
+    setNewMemoryText("");
+    if (await addMemory(text)) {
+      onSavedPulse();
+    } else {
+      setNewMemoryText(text);
+    }
+  };
+
   return (
   <GroupSheet
     label={`${tr(lang, "保存済みメモリ", "Saved Memories")} (${memories.length})`}
     action={
       memories.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => void clearMemories()}
+        <ConfirmButton
+          onConfirm={() => void clearMemories()}
           className="text-[11px] text-rose-400 hover:underline"
+          armedClassName="text-[11px] font-semibold text-rose-400 hover:underline"
+          confirmTitle={tr(
+            lang,
+            `もう一度押すと ${memories.length} 件のメモリをすべて削除します（取り消せません）`,
+            `Click again to delete all ${memories.length} memories. This can't be undone.`,
+          )}
+          confirmLabel={tr(lang, "もう一度押して削除", "Click again to delete")}
         >
-          {tr(lang, "すべて削除", "Clear All")}
-        </button>
+          {tr(lang, "すべて削除", "Clear all")}
+        </ConfirmButton>
       ) : undefined
     }
   >
@@ -45,9 +63,7 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
         onKeyDown={(e) => {
           if (e.key === "Enter" && newMemoryText.trim()) {
             e.preventDefault();
-            void addMemory(newMemoryText.trim());
-            setNewMemoryText("");
-            onSavedPulse();
+            void handleAddMemory();
           }
         }}
         placeholder={tr(
@@ -60,12 +76,7 @@ export function MemoryTab({ onSavedPulse }: SettingsTabProps) {
       />
       <button
         type="button"
-        onClick={() => {
-          if (!newMemoryText.trim()) return;
-          void addMemory(newMemoryText.trim());
-          setNewMemoryText("");
-          onSavedPulse();
-        }}
+        onClick={() => void handleAddMemory()}
         disabled={!newMemoryText.trim()}
         className={secondaryBtnCls}
         style={{ borderColor: "var(--border-subtle)" }}

@@ -197,8 +197,9 @@ pub async fn ensure_port_available(host: &str, port: u16) -> Result<(), String> 
     if let Ok(Ok(_stream)) =
         tokio::time::timeout(std::time::Duration::from_millis(250), connect_fut).await
     {
-        return Err(format!(
+        return Err(crate::i18n::tr_fmt!(
             "ポート {} は既に別のプロセスが使用中です。二重起動と VRAM 枯渇を防ぐため起動を中止しました。",
+            "Port {} is already in use by another process. The server was not started, to avoid a duplicate launch running out of VRAM.",
             port
         ));
     }
@@ -257,21 +258,24 @@ pub async fn verify_external_llama_compatibility(
         .send()
         .await
         .map_err(|e| {
-            format!(
+            crate::i18n::tr_fmt!(
                 "ポート {} で応答中の外部プロセスから /props を取得できません ({})。別サービスがポートを使用中の可能性があります。",
+                "Couldn't read /props from the process on port {} ({}). Another service may be using this port.",
                 cfg.port, e
             )
         })?;
     if !resp.status().is_success() {
-        return Err(format!(
+        return Err(crate::i18n::tr_fmt!(
             "ポート {} で別のサービスが稼働中です (/props HTTP {})。既存プロセスを停止するかポートを変更してください。",
+            "Another service is running on port {} (/props HTTP {}). Stop it or choose a different port.",
             cfg.port,
             resp.status()
         ));
     }
     let json = resp.json::<serde_json::Value>().await.map_err(|_| {
-        format!(
+        crate::i18n::tr_fmt!(
             "ポート {} で応答中のプロセスは互換 llama-server ではありません (/props JSON 解析失敗)。",
+            "The process on port {} isn't a compatible llama-server (couldn't parse /props).",
             cfg.port
         )
     })?;
@@ -303,9 +307,11 @@ pub async fn verify_external_llama_compatibility(
             let matches_expected = (!expected_base.is_empty() && remote_base == expected_base)
                 || (!alias_lower.is_empty() && remote_base == alias_lower);
             if !matches_expected {
-                return Err(format!(
-                    "ポート {} では既に別モデル ({}) の外部 llama-server が稼働中です。モデルを切り替えるには外部プロセスを停止してください。 / External llama-server on port {} is serving a different model ({}).",
-                    cfg.port, remote_base, cfg.port, remote_base
+                return Err(crate::i18n::tr_fmt!(
+                    "ポート {} では別のモデル ({}) の外部 llama-server が動いています。モデルを切り替えるには、その外部プロセスを止めてください。",
+                    "An external llama-server on port {} is serving a different model ({}). Stop it to switch models.",
+                    cfg.port,
+                    remote_base
                 ));
             }
         }
@@ -317,9 +323,10 @@ pub async fn verify_external_llama_compatibility(
             .and_then(|m| m.get("vision"))
             .and_then(|v| v.as_bool());
         if remote_vision == Some(false) {
-            return Err(format!(
-                "ポート {} で稼働中の外部 llama-server は Vision (--mmproj) 無効で起動されています。外部プロセスを停止してから再試行してください。 / External llama-server on port {} was started without Vision (--mmproj).",
-                cfg.port, cfg.port
+            return Err(crate::i18n::tr_fmt!(
+                "ポート {} の外部 llama-server は Vision（画像入力・--mmproj）なしで起動されています。その外部プロセスを止めてから、もう一度試してください。",
+                "The external llama-server on port {} was started without image input (--mmproj). Stop it and try again.",
+                cfg.port
             ));
         }
     }
@@ -895,7 +902,7 @@ fn spawn_llama_process(
 
     let child = cmd
         .spawn()
-        .map_err(|e| format!("llama-server の起動に失敗しました: {}", e))?;
+        .map_err(|e| crate::i18n::tr_fmt!("llama-server の起動に失敗しました: {}","Couldn't start llama-server: {}", e))?;
 
     #[cfg(windows)]
     if kill_on_drop {
@@ -979,8 +986,9 @@ impl ServerManager {
                     self.main_pid = None;
                     if self.phase == "starting" || self.phase == "ready" {
                         self.phase = "error".to_string();
-                        self.last_error = Some(format!(
+                        self.last_error = Some(crate::i18n::tr_fmt!(
                             "主力 llama-server が予期せず終了しました ({})",
+                            "The main llama-server exited unexpectedly ({})",
                             exit_status
                         ));
                     }
@@ -994,8 +1002,9 @@ impl ServerManager {
                     self.router_pid = None;
                     if self.phase == "starting" {
                         self.phase = "error".to_string();
-                        self.last_error = Some(format!(
+                        self.last_error = Some(crate::i18n::tr_fmt!(
                             "126M ルーター llama-server が予期せず終了しました ({})",
+                            "The routing llama-server exited unexpectedly ({})",
                             exit_status
                         ));
                     }
@@ -1050,62 +1059,70 @@ impl ServerManager {
         let need_spawn_any =
             !main_already_healthy || (cfg.launch_router && !router_already_healthy);
         if need_spawn_any && !bin.is_file() {
-            return Err(format!("実行ファイルが見つかりません: {}", bin.display()));
+            return Err(crate::i18n::tr_fmt!("実行ファイルが見つかりません: {}","Executable not found: {}", bin.display()));
         }
         if !main_already_healthy {
             if cfg.router_mode {
                 let models_dir = Path::new(cfg.models_dir.trim());
                 if crate::tools::is_symlink_or_junction(models_dir) {
-                    return Err(format!(
+                    return Err(crate::i18n::tr_fmt!(
                         "[SECURITY_BLOCKED] シンボリックリンク/ジャンクションのモデルフォルダは使用できません: {}",
+                        "[SECURITY_BLOCKED] A symlinked or junctioned model folder can't be used: {}",
                         cfg.models_dir.trim()
                     ));
                 }
                 if !models_dir.is_dir() {
-                    return Err(format!(
+                    return Err(crate::i18n::tr_fmt!(
                         "ルーターモードの GGUF モデルフォルダが見つかりません: {}",
+                        "GGUF model folder for router mode not found: {}",
                         cfg.models_dir.trim()
                     ));
                 }
                 if !cfg.models_preset_path.trim().is_empty() {
                     let preset_path = Path::new(cfg.models_preset_path.trim());
                     if crate::tools::is_symlink_or_junction(preset_path) {
-                        return Err(format!(
+                        return Err(crate::i18n::tr_fmt!(
                             "[SECURITY_BLOCKED] シンボリックリンク/ジャンクションのプリセットファイルは使用できません: {}",
+                            "[SECURITY_BLOCKED] A symlinked or junctioned preset file can't be used: {}",
                             cfg.models_preset_path.trim()
                         ));
                     }
                     if !preset_path.is_file() {
-                        return Err(format!(
+                        return Err(crate::i18n::tr_fmt!(
                             "プリセット INI ファイルが見つかりません: {}",
+                            "Preset INI file not found: {}",
                             cfg.models_preset_path.trim()
                         ));
                     }
                 }
             } else {
                 if !Path::new(cfg.model_path.trim()).is_file() {
-                    return Err(format!(
+                    return Err(crate::i18n::tr_fmt!(
                         "GGUF モデルが見つかりません: {}",
+                        "GGUF model not found: {}",
                         cfg.model_path.trim()
                     ));
                 }
                 if cfg.with_vision && !Path::new(cfg.mmproj_path.trim()).is_file() {
-                    return Err(format!(
+                    return Err(crate::i18n::tr_fmt!(
                         "Vision mmproj ファイルが見つかりません: {}",
+                        "Vision mmproj file not found: {}",
                         cfg.mmproj_path.trim()
                     ));
                 }
                 if cfg.uses_draft_model() {
                     let draft_path = Path::new(cfg.spec_draft_model_path.trim());
                     if crate::tools::is_symlink_or_junction(draft_path) {
-                        return Err(format!(
+                        return Err(crate::i18n::tr_fmt!(
                             "[SECURITY_BLOCKED] シンボリックリンク/ジャンクションのドラフトモデルは使用できません: {}",
+                            "[SECURITY_BLOCKED] A symlinked or junctioned draft model can't be used: {}",
                             cfg.spec_draft_model_path.trim()
                         ));
                     }
                     if !draft_path.is_file() {
-                        return Err(format!(
+                        return Err(crate::i18n::tr_fmt!(
                             "ドラフト GGUF モデルが見つかりません: {}",
+                            "Draft GGUF model not found: {}",
                             cfg.spec_draft_model_path.trim()
                         ));
                     }
@@ -1116,8 +1133,9 @@ impl ServerManager {
             && !router_already_healthy
             && !Path::new(cfg.router_model_path.trim()).is_file()
         {
-            return Err(format!(
+            return Err(crate::i18n::tr_fmt!(
                 "ルーター GGUF モデルが見つかりません: {}",
+                "Routing GGUF model not found: {}",
                 cfg.router_model_path.trim()
             ));
         }
@@ -1126,9 +1144,11 @@ impl ServerManager {
             let mut mgr = shared.lock().await;
             mgr.refresh_exited();
             if mgr.has_managed_main() || mgr.has_managed_router() {
-                return Err(
-                    "ローカルサーバーはすでに稼働中です。先に停止してください。".to_string(),
-                );
+                return Err(crate::i18n::pick(
+                    "ローカルサーバーはすでに動いています。先に停止してください。",
+                    "The local server is already running. Stop it first.",
+                )
+                .to_string());
             }
 
             mgr.set_auto_stop_on_exit(cfg.auto_stop_on_exit);
@@ -1414,8 +1434,9 @@ fn spawn_readiness_watcher(
             return;
         }
         mgr.phase = "error".to_string();
-        mgr.last_error = Some(format!(
+        mgr.last_error = Some(crate::i18n::tr_fmt!(
             "サーバー起動がタイムアウトしました (mainReady={}, routerReady={})",
+            "Timed out waiting for the server to start (mainReady={}, routerReady={})",
             main_ready, router_ready
         ));
         {

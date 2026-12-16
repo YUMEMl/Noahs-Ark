@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod gguf;
 pub mod hub;
+pub mod i18n;
 pub mod mcp;
 pub mod metrics;
 pub mod native_webview;

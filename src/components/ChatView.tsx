@@ -137,11 +137,13 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
           searchInputRef.current?.select();
         });
       } else if (e.key === "Escape" && chatSearchOpen) {
+        e.preventDefault();
         setChatSearchOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    // capture: Esc の生成停止（App の bubble リスナー）より先に検索バーを閉じる
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [chatSearchOpen, messages.length]);
 
   useEffect(() => {
@@ -264,13 +266,12 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
 
   if (!currentSession) {
     return (
-      <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">
-        Initializing...
-      </div>
+      // 起動直後の一瞬だけなので、文言は出さない
+      <div className="flex flex-1" aria-busy="true" />
     );
   }
 
-  // Linear / Raycast / Ollama 準拠の静かで余計な装飾のない空状態
+  // 会話が空のときの画面（挨拶・接続状態・プロンプトのチップ）
   if (messages.length === 0 && !streamingMessage) {
     const presets = config?.promptPresets ?? [];
     const isServerStarting = serverStatus.phase === "starting";
@@ -292,7 +293,6 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
 
     return (
       <div className="chat-empty-state flex flex-1 flex-col items-center justify-center pb-20">
-        {/* Ollama / ChatGPT calm typographic hero */}
         <div className="mb-8 flex w-full max-w-[768px] flex-col items-center px-4 text-center">
           <h1
             className="select-none text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]"
@@ -324,8 +324,8 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
               <span className="truncate">
                 {tr(
                   lang,
-                  `ローカルサーバー（主力モデル${config?.server.launchRouter ? " + 126M ルーター" : ""}）を起動しています...`,
-                  `Starting local server (Main${config?.server.launchRouter ? " + 126M Router" : ""})...`,
+                  "ローカルサーバーを起動しています…",
+                  "Starting the local server…",
                 )}
               </span>
               <span
@@ -525,8 +525,8 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   <span>
                     {tr(
                       lang,
-                      "初回セットアップ：ローカル推論の 1 クリック導入、またはクラウド API 接続を選択できます",
-                      "Quick Setup: Install local llama-server + model in 1 click, or connect a Cloud API",
+                      "はじめに：このPCにモデルを入れるか、クラウド API に接続してください",
+                      "Getting started: install a model on this PC, or connect a cloud API",
                     )}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">

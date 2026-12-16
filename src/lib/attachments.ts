@@ -8,7 +8,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB (巨大画像は 
 export const MAX_EXTRACTABLE_DOC_BYTES = 8 * 1024 * 1024; // 8 MB (PDF / DOCX Pure-Rust 抽出上限)
 
 const INLINE_TEXT_FULL_LIMIT = 512 * 1024; // 512 KB 以下は全文展開
-const LARGE_TEXT_HEAD_BYTES = 64 * 1024; // 512 KB 超〜5GB は先頭 64KB + 末尾 16KB をゼロ OOM スライス
+const LARGE_TEXT_HEAD_BYTES = 64 * 1024; // 512 KB を超えるテキストは先頭 64KB と末尾 16KB だけを読む（全体をメモリに載せない）
 const LARGE_TEXT_TAIL_BYTES = 16 * 1024;
 const IMAGE_AUTO_COMPRESS_THRESHOLD = 4 * 1024 * 1024; // 4 MB 超は canvas で安全リサイズ
 const VIDEO_KEYFRAME_COUNT = 4;

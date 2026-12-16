@@ -11,14 +11,14 @@ export const WELCOME_PROMPTS: readonly WelcomePromptEntry[] = [
   { ja: "何から始めましょうか？", en: "Where should we begin?" },
   { ja: "気になっていることはありますか？", en: "What's on your mind?" },
   { ja: "どんな作業を進めましょうか？", en: "What are you working on?" },
-  { ja: "相談したいことがあればどうぞ。", en: "Ready when you are." },
+  { ja: "相談したいことがあればどうぞ。", en: "Anything you'd like to talk through?" },
   { ja: "一緒に整理しましょうか？", en: "Let's think it through together." },
   {
     ja: "コードでも文章でも、何でもどうぞ。",
     en: "Code, writing, or ideas — ask anything.",
   },
-  { ja: "今取り組みたいことは何ですか？", en: "What's on the agenda?" },
-  { ja: "アイデアを形にしましょうか？", en: "Got an idea to explore?" },
+  { ja: "今取り組みたいことは何ですか？", en: "What do you want to work on now?" },
+  { ja: "試してみたいアイデアはありますか？", en: "Got an idea to explore?" },
   {
     ja: "調べたいことや試したいことはありますか？",
     en: "What would you like to explore?",
@@ -26,10 +26,10 @@ export const WELCOME_PROMPTS: readonly WelcomePromptEntry[] = [
   { ja: "今日のタスクを片付けましょう。", en: "Let's get something done." },
   {
     ja: "詰まっているところはありますか？",
-    en: "Stuck on something? Let's solve it.",
+    en: "Stuck on something?",
   },
   { ja: "何について話しましょうか？", en: "What should we talk about?" },
-  { ja: "新しいチャットへようこそ。", en: "Fresh slate. What's next?" },
+  { ja: "新しいチャットです。何をしましょうか？", en: "New chat. What's next?" },
   {
     ja: "設計・実装・調査、どれから進めますか？",
     en: "Design, debug, or research — where to start?",
@@ -64,8 +64,8 @@ function timeAwarePrompt(hour: number): WelcomePromptEntry {
     };
   }
   return {
-    ja: "夜更かし作業ですか？何でも手伝いますよ。",
-    en: "Burning the midnight oil? How can I help?",
+    ja: "遅くまでお疲れさまです。何をしましょうか？",
+    en: "Working late? What can I help with?",
   };
 }
 

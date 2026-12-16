@@ -30,6 +30,18 @@ import {
   type SettingsTabProps,
 } from "./shared";
 
+/** スライダーの値を変えるキー。Tab などでフォーカスが移っただけのときは保存しない。 */
+const RANGE_ADJUST_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
 const CONTEXT_LIMIT_STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144];
 
 function contextSliderIndex(value: number | null | undefined): number {
@@ -142,15 +154,18 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
   ];
 
   const patchParams = async (patch: Partial<ModelParams>) => {
-    await updateParams({ ...activeParams, ...patch });
-    onSavedPulse();
+    const changed = (Object.keys(patch) as (keyof ModelParams)[]).some(
+      (key) => patch[key] !== activeParams[key],
+    );
+    if (!changed) return;
+    if (await updateParams({ ...activeParams, ...patch })) onSavedPulse();
   };
 
   const handleAddParamPreset = async () => {
     const name = newParamPresetName.trim();
     if (!name) return;
     const p = activeParams;
-    await updateParamPresets([
+    const ok = await updateParamPresets([
       ...(config.paramPresets ?? []),
       {
         id: `pp-${Date.now()}`,
@@ -159,6 +174,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         params: p,
       },
     ]);
+    if (!ok) return;
     setNewParamPresetName("");
     onSavedPulse();
   };
@@ -167,10 +183,11 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     const name = newPresetName.trim();
     const content = systemPromptDraft.trim();
     if (!name || !content) return;
-    await updatePromptPresets([
+    const ok = await updatePromptPresets([
       ...config.promptPresets,
       { id: `custom-${Date.now()}`, name, content },
     ]);
+    if (!ok) return;
     setNewPresetName("");
     onSavedPulse();
   };
@@ -182,9 +199,20 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
       action={
         <button
           type="button"
-          onClick={() => {
-            void updateParams(DEFAULT_MODEL_PARAMS);
+          onClick={async () => {
+            const before = activeParams;
+            if (!(await updateParams(DEFAULT_MODEL_PARAMS))) return;
             onSavedPulse();
+            useChatStore.getState().showToast(
+              tr(lang, "パラメータを初期値に戻しました", "Parameters reset to defaults"),
+              "info",
+              {
+                action: {
+                  label: tr(lang, "元に戻す", "Undo"),
+                  run: () => void updateParams(before),
+                },
+              },
+            );
           }}
           className={secondaryBtnCls}
           style={{
@@ -228,8 +256,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    void updateParams(pp.params);
-                    onSavedPulse();
+                    void updateParams(pp.params).then((ok) => ok && onSavedPulse());
                   }}
                   className="min-w-0 flex-1 text-left"
                 >
@@ -345,6 +372,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
               }
             }}
             onKeyUp={(e) => {
+              if (!RANGE_ADJUST_KEYS.has(e.key)) return;
               const value = Number(e.currentTarget.value);
               setTempDraft(value);
               void patchParams({ temperature: value });
@@ -392,6 +420,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
               }
             }}
             onKeyUp={(e) => {
+              if (!RANGE_ADJUST_KEYS.has(e.key)) return;
               const value = Number(e.currentTarget.value);
               setTopPDraft(value);
               void patchParams({ topP: value });
@@ -411,7 +440,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div className="sampling-param-field">
           <label className="mb-1 block text-xs font-medium">
-            Max Tokens
+            {tr(lang, "最大トークン数", "Max tokens")}
           </label>
           <input
             type="number"
@@ -431,7 +460,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         </div>
         <div className="sampling-param-field">
           <label className="mb-1 block text-xs font-medium">
-            Reasoning Effort
+            {tr(lang, "推論の深さ (Reasoning effort)", "Reasoning effort")}
           </label>
           <SelectMenu
             value={activeParams.reasoningEffort ?? ""}
@@ -554,6 +583,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             }
           }}
           onKeyUp={(e) => {
+            if (!RANGE_ADJUST_KEYS.has(e.key)) return;
             const selectedIndex = Number(e.currentTarget.value);
             const value = CONTEXT_LIMIT_STOPS[selectedIndex - 1] ?? null;
             void patchParams({ contextLimit: value });
@@ -588,8 +618,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
           <span className="text-xs font-medium">
             {tr(
               lang,
-              "詳細サンプラー（Top-K / Min-P / DRY / Mirostat / XTC / GBNF）",
-              "Advanced Samplers (Top-K / Min-P / DRY / Mirostat / XTC / GBNF)",
+              "詳細なサンプリング設定（Top-K / Min-P / DRY / XTC / GBNF）",
+              "Advanced sampling (Top-K / Min-P / DRY / XTC / GBNF)",
             )}
           </span>
           {showAdvancedSamplers ? (
@@ -626,37 +656,37 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                       isInt: false,
                     },
                     {
-                      label: "Repeat Pen.",
+                      label: tr(lang, "繰り返しペナルティ", "Repeat penalty"),
                       field: "repeatPenalty",
                       ph: "1.06",
                       isInt: false,
                     },
                     {
-                      label: "DRY Mult.",
+                      label: tr(lang, "DRY 倍率", "DRY multiplier"),
                       field: "dryMultiplier",
                       ph: "0.8",
                       isInt: false,
                     },
                     {
-                      label: "Presence",
+                      label: tr(lang, "存在ペナルティ", "Presence penalty"),
                       field: "presencePenalty",
                       ph: "0.0",
                       isInt: false,
                     },
                     {
-                      label: "Frequency",
+                      label: tr(lang, "頻度ペナルティ", "Frequency penalty"),
                       field: "frequencyPenalty",
                       ph: "0.0",
                       isInt: false,
                     },
                     {
-                      label: "XTC Prob.",
+                      label: tr(lang, "XTC 確率", "XTC probability"),
                       field: "xtcProbability",
                       ph: "0.0",
                       isInt: false,
                     },
                     {
-                      label: "Seed",
+                      label: tr(lang, "シード", "Seed"),
                       field: "seed",
                       ph: tr(lang, "自動", "Auto"),
                       isInt: true,
@@ -713,7 +743,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium">
-                    GBNF Grammar
+                    {tr(lang, "出力文法 (GBNF)", "Output grammar (GBNF)")}
                   </label>
                   <textarea
                     rows={2}
@@ -805,8 +835,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
           onChange={(e) => setSystemPromptDraft(e.target.value)}
           onBlur={() => {
             if (systemPromptDraft !== config.systemPrompt) {
-              void setSystemPrompt(systemPromptDraft);
-              onSavedPulse();
+              void setSystemPrompt(systemPromptDraft).then((ok) => ok && onSavedPulse());
             }
           }}
           className={inputCls}
@@ -854,8 +883,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
               type="button"
               onClick={() => {
                 setSystemPromptDraft(preset.content);
-                void setSystemPrompt(preset.content);
-                onSavedPulse();
+                void setSystemPrompt(preset.content).then((ok) => ok && onSavedPulse());
               }}
               className="prompt-preset-select flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
             >

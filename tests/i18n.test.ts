@@ -53,7 +53,8 @@ describe("i18n helpers and EN/JA parity", () => {
 
       for (let i = 0; i < lines.length; i += 1) {
         const s = lines[i].trim();
-        const trStarts = (s.match(/\btr\(/g) ?? []).length;
+        // tr(ja, en) と showError(ja, en) はどちらも日英の組を受け取る
+        const trStarts = (s.match(/\b(?:tr|showError)\(/g) ?? []).length;
         if (trStarts > 0) {
           trDepth += trStarts;
         }

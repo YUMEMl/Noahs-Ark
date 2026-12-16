@@ -54,7 +54,8 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
     config?.autoReviewCustomPrompt ?? "",
   );
   const [newPrefixInput, setNewPrefixInput] = useState("");
-  const [autoReviewErr, setAutoReviewErr] = useState<string | null>(null);
+  // 「すべて許可」は確認なしでコマンドを実行させるため、2 回押したときだけ切り替える
+  const [confirmAllowAll, setConfirmAllowAll] = useState(false);
 
   useEffect(() => {
     setRouterSamplePrompt((prev) => {
@@ -84,12 +85,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
   const patchRouter = async (patch: Partial<typeof routerCfg>) => {
     setRouterErr(null);
     const next = { ...routerCfg, ...patch };
-    try {
-      await setRouterConfig(next);
-      onSavedPulse();
-    } catch (err) {
-      setRouterErr(err instanceof Error ? err.message : String(err));
-    }
+    if (await setRouterConfig(next)) onSavedPulse();
   };
 
   const commitRouterTextFields = async () => {
@@ -151,30 +147,21 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
   const handleAddPrefix = async () => {
     const candidate = newPrefixInput.trim().toLowerCase();
     if (!candidate) return;
-    setAutoReviewErr(null);
     const cur = config.autoReviewExtraReadonlyPrefixes ?? [];
     const next = cur.includes(candidate) ? cur : [...cur, candidate];
-    try {
-      await updateAutoReviewConfig(autoReviewPromptDraft, next);
+    if (await updateAutoReviewConfig(autoReviewPromptDraft, next)) {
       setNewPrefixInput("");
       onSavedPulse();
-    } catch (err) {
-      setAutoReviewErr(err instanceof Error ? err.message : String(err));
     }
   };
 
   const handleRemovePrefix = async (prefix: string) => {
-    setAutoReviewErr(null);
     const cur = config.autoReviewExtraReadonlyPrefixes ?? [];
-    try {
-      await updateAutoReviewConfig(
-        autoReviewPromptDraft,
-        cur.filter((p) => p !== prefix),
-      );
-      onSavedPulse();
-    } catch (err) {
-      setAutoReviewErr(err instanceof Error ? err.message : String(err));
-    }
+    const ok = await updateAutoReviewConfig(
+      autoReviewPromptDraft,
+      cur.filter((p) => p !== prefix),
+    );
+    if (ok) onSavedPulse();
   };
 
   const handleCommitAutoReviewPrompt = async () => {
@@ -184,16 +171,11 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
     ) {
       return;
     }
-    setAutoReviewErr(null);
-    try {
-      await updateAutoReviewConfig(
-        autoReviewPromptDraft,
-        config.autoReviewExtraReadonlyPrefixes ?? [],
-      );
-      onSavedPulse();
-    } catch (err) {
-      setAutoReviewErr(err instanceof Error ? err.message : String(err));
-    }
+    const ok = await updateAutoReviewConfig(
+      autoReviewPromptDraft,
+      config.autoReviewExtraReadonlyPrefixes ?? [],
+    );
+    if (ok) onSavedPulse();
   };
 
   return (
@@ -201,8 +183,8 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
     <GroupSheet
       label={tr(
         lang,
-        "Auto-Router（126M 意図分類）",
-        "Auto-Router (126M Intent Classifier)",
+        "自動振り分け（Auto-Router・126M 意図分類モデル）",
+        "Auto routing (Auto-Router, 126M intent model)",
       )}
     >
       <div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -392,8 +374,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
         <ToggleSwitch
           checked={config.agentMode}
           onChange={(v) => {
-            void setAgentMode(v);
-            onSavedPulse();
+            void setAgentMode(v).then((ok) => ok && onSavedPulse());
           }}
           ariaLabel={tr(lang, "自律エージェント", "Agent Mode")}
         />
@@ -420,8 +401,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
         <ToggleSwitch
           checked={config.rag.enabled}
           onChange={(v) => {
-            void updateRagConfig({ ...config.rag, enabled: v });
-            onSavedPulse();
+            void updateRagConfig({ ...config.rag, enabled: v }).then((ok) => ok && onSavedPulse());
           }}
           ariaLabel={tr(lang, "ローカルRAG", "Local RAG")}
         />
@@ -448,8 +428,7 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
         <ToggleSwitch
           checked={config.webSearchEnabled}
           onChange={(v) => {
-            void setWebSearchEnabled(v);
-            onSavedPulse();
+            void setWebSearchEnabled(v).then((ok) => ok && onSavedPulse());
           }}
           ariaLabel={tr(lang, "Web検索", "Web Search")}
         />
@@ -467,8 +446,15 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             key={row.level}
             type="button"
             onClick={() => {
-              void updatePermissionLevel(row.level);
-              onSavedPulse();
+              if (row.level === "allow_all" && !selected && !confirmAllowAll) {
+                setConfirmAllowAll(true);
+                return;
+              }
+              setConfirmAllowAll(false);
+              void updatePermissionLevel(row.level).then((ok) => ok && onSavedPulse());
+            }}
+            onBlur={() => {
+              if (row.level === "allow_all") setConfirmAllowAll(false);
             }}
             className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors duration-100 hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
             style={hairline}
@@ -477,12 +463,25 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
               <p className="text-xs font-medium">
                 {lang === "en" ? row.titleEn : row.title}
               </p>
-              <p
-                className="mt-0.5 text-[11px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {lang === "en" ? row.descEn : row.desc}
-              </p>
+              {row.level === "allow_all" && confirmAllowAll ? (
+                <p
+                  className="mt-0.5 text-[11px] font-medium"
+                  style={{ color: "var(--status-error)" }}
+                >
+                  {tr(
+                    lang,
+                    "もう一度押すと、確認なしですべてのコマンドを実行します",
+                    "Click again to run every command without asking",
+                  )}
+                </p>
+              ) : (
+                <p
+                  className="mt-0.5 text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {lang === "en" ? row.descEn : row.desc}
+                </p>
+              )}
             </div>
             <span
               className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
@@ -567,9 +566,6 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             {tr(lang, "追加", "Add")}
           </button>
         </div>
-        {autoReviewErr && (
-          <p className="text-xs text-rose-400">{autoReviewErr}</p>
-        )}
         {extraPrefixes.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {extraPrefixes.map((prefix) => (
@@ -605,9 +601,17 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
       lang={lang}
       servers={config.mcpServers ?? []}
       onSaveServers={async (next) => {
-        const updated = await tauriApi.updateMcpServers(next);
-        useChatStore.setState({ config: updated });
-        onSavedPulse();
+        try {
+          const updated = await tauriApi.updateMcpServers(next);
+          useChatStore.setState({ config: updated });
+          onSavedPulse();
+          return true;
+        } catch (err) {
+          useChatStore
+            .getState()
+            .showError("MCP サーバーを保存できませんでした", "Couldn't save MCP servers", err);
+          return false;
+        }
       }}
       onToast={showToast}
     />

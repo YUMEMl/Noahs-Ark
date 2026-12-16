@@ -1,5 +1,5 @@
 import { Ban, Check, Hand, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { tr } from "../../lib/i18n";
 import type { LanguageMode, PermissionLevel } from "../../types/llm";
 
@@ -32,8 +32,8 @@ export function getPermissionOptions(lang: LanguageMode): {
       title: tr(lang, "自動レビュー", "Auto-Review"),
       desc: tr(
         lang,
-        "エージェントがコマンドをレビュー",
-        "Auto-allow safe read-only commands; prompt for writes/risky ops",
+        "読み取りは自動、変更は確認",
+        "Auto-run safe reads, ask before changes",
       ),
     },
     {
@@ -69,7 +69,7 @@ interface PermissionPickerProps {
   setPermMenuOpen: (v: boolean | ((prev: boolean) => boolean)) => void;
   setPlusMenuOpen: (v: boolean) => void;
   permMenuRef: RefObject<HTMLDivElement | null>;
-  updatePermissionLevel: (level: PermissionLevel) => Promise<void>;
+  updatePermissionLevel: (level: PermissionLevel) => Promise<unknown>;
 }
 
 export function PermissionPicker({
@@ -83,6 +83,11 @@ export function PermissionPicker({
   updatePermissionLevel,
 }: PermissionPickerProps) {
   const permissionOptions = getPermissionOptions(lang);
+  // 「すべて許可」は確認なしでコマンドを実行させるため、2 回押したときだけ切り替える
+  const [confirmAllowAll, setConfirmAllowAll] = useState(false);
+  useEffect(() => {
+    if (!permMenuOpen) setConfirmAllowAll(false);
+  }, [permMenuOpen]);
   return (
   <div ref={permMenuRef} className="relative">
     <button
@@ -111,11 +116,7 @@ export function PermissionPicker({
           className="px-2.5 py-1.5 text-[11px] font-medium"
           style={{ color: "var(--text-muted)" }}
         >
-          {tr(
-            lang,
-            "コマンド実行の承認ポリシー",
-            "Command execution approval policy",
-          )}
+          {tr(lang, "コマンドの実行", "Running commands")}
         </div>
         <div className="space-y-0.5">
           {permissionOptions.map((opt) => {
@@ -125,6 +126,14 @@ export function PermissionPicker({
                 key={opt.level}
                 type="button"
                 onClick={() => {
+                  if (
+                    opt.level === "allow_all" &&
+                    !selected &&
+                    !confirmAllowAll
+                  ) {
+                    setConfirmAllowAll(true);
+                    return;
+                  }
                   setPermMenuOpen(false);
                   void updatePermissionLevel(opt.level);
                 }}
@@ -149,12 +158,25 @@ export function PermissionPicker({
                   <div className="text-xs font-medium leading-tight">
                     {opt.title}
                   </div>
-                  <div
-                    className="mt-0.5 text-[11px]"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    {opt.desc}
-                  </div>
+                  {opt.level === "allow_all" && confirmAllowAll ? (
+                    <div
+                      className="mt-0.5 text-[11px] font-medium"
+                      style={{ color: "var(--status-error)" }}
+                    >
+                      {tr(
+                        lang,
+                        "もう一度押すと、確認なしですべてのコマンドを実行します",
+                        "Click again to run every command without asking",
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className="mt-0.5 text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {opt.desc}
+                    </div>
+                  )}
                 </div>
                 {selected && (
                   <Check

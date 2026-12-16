@@ -251,7 +251,7 @@ export function NativeContextMenu() {
             .showToast(
               tr(lang, `画像を${action === "copyImage" ? "コピー" : "保存"}できませんでした: ${detail}`,
                 `Could not ${action === "copyImage" ? "copy" : "save"} the image: ${detail}`),
-              "info",
+              "error",
             );
         }
       }

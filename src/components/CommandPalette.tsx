@@ -103,7 +103,11 @@ export function CommandPalette({
               "会話コンテキストを圧縮 (要約)",
               "Compact conversation context (summarize)",
             ),
-            meta: `${currentSession.messages.length} msgs`,
+            meta: tr(
+              lang,
+              `${currentSession.messages.length} 件`,
+              `${currentSession.messages.length} messages`,
+            ),
             icon: <Minimize2 className="h-4 w-4 text-zinc-400" />,
             run: () => void compactSession(4),
           },
@@ -114,10 +118,9 @@ export function CommandPalette({
       section: "Actions",
       label: tr(
         lang,
-        "ローカル推論サーバーを自動検出して接続",
-        "Auto-discover and connect to local inference server",
+        "起動中のローカルサーバーを探して接続",
+        "Find and connect to a running local server",
       ),
-      meta: "1235/8080/1234/11434",
       icon: <Radar className="h-4 w-4 text-emerald-400" />,
       run: () => void autoDiscoverAndConnect(),
     },
@@ -126,8 +129,8 @@ export function CommandPalette({
       section: "Actions",
       label: tr(
         lang,
-        `Auto-Router (126M 意図分類) を ${config?.router?.enabled ? "OFF" : "ON"} に切り替え`,
-        `Turn Auto-Router (126M intent classifier) ${config?.router?.enabled ? "OFF" : "ON"}`,
+        `自動振り分けを${config?.router?.enabled ? "オフ" : "オン"}にする`,
+        `Turn auto routing ${config?.router?.enabled ? "off" : "on"}`,
       ),
       meta: config?.router?.model ?? DEFAULT_AUTO_ROUTER_CONFIG.model,
       icon: <Route className="h-4 w-4 text-zinc-400" />,
@@ -192,8 +195,8 @@ export function CommandPalette({
       section: "Actions",
       label: tr(
         lang,
-        "モデル一覧を再取得 (/v1/models)",
-        "Refresh models list (/v1/models)",
+        "モデル一覧を更新",
+        "Refresh models",
       ),
       icon: <RefreshCw className="h-4 w-4 text-zinc-400" />,
       run: () => void refreshModels(),
@@ -203,8 +206,8 @@ export function CommandPalette({
       section: "Actions",
       label: tr(
         lang,
-        `テーマを切替（現在: ${config?.ui.theme === "midnight" ? "Midnight" : isLight ? "Light" : "Graphite"}）`,
-        `Cycle theme (current: ${config?.ui.theme === "midnight" ? "Midnight" : isLight ? "Light" : "Graphite"})`,
+        `テーマを切り替える（現在: ${config?.ui.theme === "midnight" ? "ミッドナイト" : isLight ? "ライト" : "ダーク"}）`,
+        `Switch theme (current: ${config?.ui.theme === "midnight" ? "Midnight" : isLight ? "Light" : "Dark"})`,
       ),
       icon: isLight ? (
         <Moon className="h-4 w-4 text-zinc-500" />
@@ -230,8 +233,8 @@ export function CommandPalette({
       section: "Actions",
       label: tr(
         lang,
-        "設定・GBNF・サンプリングを開く",
-        "Open Settings, GBNF & Sampling",
+        "設定を開く",
+        "Open Settings",
       ),
       meta: "Ctrl+,",
       icon: <Settings className="h-4 w-4 text-zinc-400" />,
@@ -258,7 +261,7 @@ export function CommandPalette({
       id: `sess-${s.id}`,
       section: "Sessions",
       label: s.title,
-      meta: `${s.messageCount} msgs`,
+      meta: tr(lang, `${s.messageCount} 件`, `${s.messageCount} messages`),
       icon: <MessageSquare className="h-3.5 w-3.5 text-zinc-500" />,
       run: () => {
         setCompareMode(false);
@@ -313,8 +316,8 @@ export function CommandPalette({
             onKeyDown={handleKeyDown}
             placeholder={tr(
               lang,
-              "アクション・モデル・チャットを検索... (↑↓ 選択 · Enter 実行)",
-              "Search actions, models, chats... (↑↓ Select · Enter Run)",
+              "コマンドやチャットを検索",
+              "Search commands and chats",
             )}
             autoFocus
             className="flex-1 bg-transparent text-sm placeholder-zinc-500 outline-none"
@@ -344,8 +347,12 @@ export function CommandPalette({
               return (
                 <div key={entry.id}>
                   {showHeader && (
-                    <div className="mt-1.5 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 first:mt-0">
-                      {entry.section}
+                    <div className="mt-1.5 px-2 py-1 text-[11px] font-medium text-zinc-500 first:mt-0">
+                      {entry.section === "Actions"
+                        ? tr(lang, "操作", "Actions")
+                        : entry.section === "Models"
+                          ? tr(lang, "モデル", "Models")
+                          : tr(lang, "チャット", "Chats")}
                     </div>
                   )}
                   <button

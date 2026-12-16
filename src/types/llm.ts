@@ -515,6 +515,8 @@ export interface SessionSummary {
   temporary?: boolean;
   preview: string;
   createdAt: string;
+  /** 最後にメッセージが付いた時刻（古いバックエンドでは無いことがある） */
+  updatedAt?: string;
 }
 
 export interface ConnectionCheckResult {

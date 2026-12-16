@@ -87,7 +87,9 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
         "success",
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "info");
+      useChatStore
+        .getState()
+        .showError("サーバーを起動できませんでした", "Couldn't start the server", err);
     } finally {
       setServerBusy(false);
     }
@@ -102,7 +104,9 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
         "info",
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), "info");
+      useChatStore
+        .getState()
+        .showError("サーバーを停止できませんでした", "Couldn't stop the server", err);
     } finally {
       setServerBusy(false);
     }
@@ -173,8 +177,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
             key={preset.level}
             type="button"
             onClick={() => {
-              void setVramProtection(preset.level);
-              onSavedPulse();
+              void setVramProtection(preset.level).then((ok) => ok && onSavedPulse());
             }}
             className="runtime-vram-option flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-100 hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
             data-selected={selected}
@@ -337,8 +340,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
                 onClick={() => {
                   const next = withSyncedModelPath(serverDraft, entry.path);
                   setServerDraft(next);
-                  void updateServerConfig(next);
-                  onSavedPulse();
+                  void updateServerConfig(next).then((ok) => ok && onSavedPulse());
                 }}
                 className="gguf-model-row flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
                 style={hairline}
@@ -378,8 +380,7 @@ export function RuntimeTab({ onSavedPulse }: SettingsTabProps) {
         );
         latestDraftRef.current = next;
         setServerDraft(next);
-        void updateServerConfig(next);
-        onSavedPulse();
+        void updateServerConfig(next).then((ok) => ok && onSavedPulse());
       }}
       onToast={showToast}
     />

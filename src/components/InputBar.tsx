@@ -289,8 +289,8 @@ export function InputBar({ centered = false }: InputBarProps) {
       cmd: "/web",
       desc: tr(
         lang,
-        `Web 検索コンテキスト注入を ${config?.webSearchEnabled ? "OFF" : "ON"} に切替`,
-        `Turn Web Search injection ${config?.webSearchEnabled ? "OFF" : "ON"}`,
+        `Web 検索を${config?.webSearchEnabled ? "オフ" : "オン"}にする`,
+        `Turn web search ${config?.webSearchEnabled ? "off" : "on"}`,
       ),
       run: async () => {
         if (!config) return;
@@ -298,8 +298,8 @@ export function InputBar({ centered = false }: InputBarProps) {
           setSlashFeedback(
             tr(
               lang,
-              "完全オフラインロック有効中は Web 検索を有効化できません",
-              "Disable Offline Mode first to enable Web Search",
+              "オフラインロック中は Web 検索をオンにできません",
+              "Turn off Offline Lock to use web search",
             ),
           );
           setTimeout(() => setSlashFeedback(null), 2500);
@@ -312,8 +312,8 @@ export function InputBar({ centered = false }: InputBarProps) {
       cmd: "/offline",
       desc: tr(
         lang,
-        `完全オフラインロック (Airplane Mode) を ${config?.offlineMode ? "OFF" : "ON"} に切替`,
-        `Turn Offline Mode (Airplane Mode) ${config?.offlineMode ? "OFF" : "ON"}`,
+        `オフラインロックを${config?.offlineMode ? "オフ" : "オン"}にする`,
+        `Turn Offline Lock ${config?.offlineMode ? "off" : "on"}`,
       ),
       run: async () => {
         if (!config) return;
@@ -373,8 +373,8 @@ export function InputBar({ centered = false }: InputBarProps) {
               )
             : tr(
                 lang,
-                "標準ポート (1235/8080/1234/11434) で稼働中サーバーが見つかりません",
-                "No running server found on standard ports (1235/8080/1234/11434)",
+                "起動中のローカルサーバーが見つかりませんでした",
+                "No running local server found",
               ),
         );
         setTimeout(() => setSlashFeedback(null), 2500);
@@ -415,8 +415,8 @@ export function InputBar({ centered = false }: InputBarProps) {
       cmd: "/auto",
       desc: tr(
         lang,
-        "Auto-Router (126M 意図分類) の ON/OFF を切替",
-        "Toggle Auto-Router (126M intent classifier)",
+        `自動振り分けを${routerCfg.enabled ? "オフ" : "オン"}にする`,
+        `Turn auto routing ${routerCfg.enabled ? "off" : "on"}`,
       ),
       run: async () => {
         const next = !routerCfg.enabled;
@@ -508,6 +508,8 @@ export function InputBar({ centered = false }: InputBarProps) {
       });
       return;
     }
+    // 生成中は下書きだけ書ける。コマンドの実行は生成が終わってから。
+    if (isStreaming) return;
     setText("");
     void item.run?.();
   };
@@ -698,18 +700,20 @@ export function InputBar({ centered = false }: InputBarProps) {
       }
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setPermMenuOpen(false);
-        setPlusMenuOpen(false);
-        setModelMenuOpen(false);
-        setUsagePanelOpen(false);
-      }
+      if (e.key !== "Escape") return;
+      if (!permMenuOpen && !plusMenuOpen && !modelMenuOpen) return;
+      // メニューを閉じるだけにして、生成停止（App の bubble リスナー）には渡さない
+      e.preventDefault();
+      setPermMenuOpen(false);
+      setPlusMenuOpen(false);
+      setModelMenuOpen(false);
+      setUsagePanelOpen(false);
     };
     document.addEventListener("mousedown", onDocClick);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDocClick);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [permMenuOpen, plusMenuOpen, modelMenuOpen]);
 
@@ -717,6 +721,18 @@ export function InputBar({ centered = false }: InputBarProps) {
     currentSession &&
       (currentSession.isStreaming || streamingMessages[currentSession.id]),
   );
+
+  // 生成が終わったら入力欄に戻る（ほかの入力欄やボタンにフォーカスがあるときは奪わない）
+  const wasStreamingRef = useRef(isStreaming);
+  useEffect(() => {
+    const finished = wasStreamingRef.current && !isStreaming;
+    wasStreamingRef.current = isStreaming;
+    if (!finished) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === textareaRef.current) {
+      textareaRef.current?.focus();
+    }
+  }, [isStreaming]);
   const hasGrammar = Boolean(currentSession?.params.grammar?.trim());
   const ragEnabled = Boolean(config?.rag.enabled);
   const totalAttachmentCount = images.length + attachments.length;
@@ -1103,7 +1119,6 @@ export function InputBar({ centered = false }: InputBarProps) {
           }}
         />
 
-        {/* Unified elevated rounded composer shell */}
         <div
           className={`ui-composer-shell relative ${
             dragging ? "ring-1 ring-[var(--accent)]" : ""
@@ -1118,8 +1133,8 @@ export function InputBar({ centered = false }: InputBarProps) {
               >
                 {tr(
                   lang,
-                  "スラッシュコマンド（↑↓ 選択 · Enter 実行）",
-                  "Slash commands (↑↓ Select · Enter Run)",
+                  "コマンド",
+                  "Commands",
                 )}
               </div>
               {matchedSlash.map((item, idx) => (
@@ -1167,8 +1182,8 @@ export function InputBar({ centered = false }: InputBarProps) {
               >
                 {tr(
                   lang,
-                  "@ Workspace ファイル参照（↑↓ 選択 · Enter / Tab で添付）",
-                  "@ Workspace file mention (↑↓ Select · Enter / Tab Attach)",
+                  "ワークスペースのファイル",
+                  "Workspace files",
                 )}
               </div>
               {!config?.workspaceDir ? (
@@ -1178,8 +1193,8 @@ export function InputBar({ centered = false }: InputBarProps) {
                 >
                   {tr(
                     lang,
-                    "左サイドバーの「プロジェクト」からフォルダを選択すると、@ファイル名で安全に添付できます。",
-                    'Select a folder under "Workspace" in the sidebar to safely attach files with @filename.',
+                    "サイドバーの「ワークスペースを開く」でフォルダを選ぶと、@ でファイルを添付できます",
+                    "Open a workspace in the sidebar to attach its files with @",
                   )}
                 </div>
               ) : matchedMentions.length === 0 ? (
@@ -1251,7 +1266,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       setImageSizes((prev) => prev.filter((_, i) => i !== idx));
                     }}
                     className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white hover:bg-rose-600"
-                    aria-label={`Remove ${img.name}`}
+                    aria-label={tr(lang, `${img.name} を外す`, `Remove ${img.name}`)}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1295,7 +1310,7 @@ export function InputBar({ centered = false }: InputBarProps) {
                       )
                     }
                     className="text-zinc-400 hover:text-rose-400"
-                    aria-label={`Remove ${file.name}`}
+                    aria-label={tr(lang, `${file.name} を外す`, `Remove ${file.name}`)}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1312,8 +1327,8 @@ export function InputBar({ centered = false }: InputBarProps) {
             <p className="px-4 pt-2 text-xs text-zinc-400">
               {tr(
                 lang,
-                "メディアを処理中（圧縮／動画キーフレーム抽出）...",
-                "Processing media (compression / video keyframes)...",
+                "添付を準備しています…",
+                "Preparing attachments…",
               )}
             </p>
           )}
@@ -1343,13 +1358,13 @@ export function InputBar({ centered = false }: InputBarProps) {
               compacting
                 ? tr(
                     lang,
-                    "過去の会話を要約して圧縮中...",
-                    "Compacting conversation context...",
+                    "これまでの会話を要約しています…",
+                    "Summarizing the conversation so far…",
                   )
-                : tr(lang, "何でも質問してください...", "Ask anything...")
+                : tr(lang, "メッセージを入力", "Message")
             }
-            disabled={isStreaming || compacting}
-            className="composer-textarea max-h-48 min-h-[54px] w-full resize-none bg-transparent px-5 pb-2 pt-4 text-[15px] leading-relaxed outline-none disabled:opacity-50"
+            disabled={compacting}
+            className="composer-textarea max-h-48 min-h-[54px] w-full resize-none overflow-y-auto bg-transparent px-5 pb-2 pt-4 text-[15px] leading-relaxed outline-none disabled:opacity-50"
             style={{ color: "var(--text-primary)" }}
           />
 
@@ -1411,12 +1426,12 @@ export function InputBar({ centered = false }: InputBarProps) {
                       }}
                       title={tr(
                         lang,
-                        "Auto-Router 有効中（クリックで OFF）",
-                        "Auto-Router active (click to disable)",
+                        "自動振り分けがオン（クリックでオフ）",
+                        "Auto routing is on (click to turn off)",
                       )}
                     >
                       <Route className="h-3 w-3" />
-                      Auto
+                      {tr(lang, "自動", "Auto")}
                     </button>
                   )}
                   {config.agentMode && (
@@ -1430,12 +1445,12 @@ export function InputBar({ centered = false }: InputBarProps) {
                       }}
                       title={tr(
                         lang,
-                        "Agent Mode 有効中（クリックで OFF）",
-                        "Agent Mode active (click to disable)",
+                        "エージェントがオン（クリックでオフ）",
+                        "Agent is on (click to turn off)",
                       )}
                     >
                       <Bot className="h-3 w-3" />
-                      Agent
+                      {tr(lang, "エージェント", "Agent")}
                     </button>
                   )}
                   {ragEnabled && (
@@ -1451,8 +1466,8 @@ export function InputBar({ centered = false }: InputBarProps) {
                       }}
                       title={tr(
                         lang,
-                        "ローカル RAG 有効中（クリックで OFF）",
-                        "Local RAG active (click to disable)",
+                        "RAG がオン（クリックでオフ）",
+                        "RAG is on (click to turn off)",
                       )}
                     >
                       <BookOpen className="h-3 w-3" />
@@ -1460,20 +1475,20 @@ export function InputBar({ centered = false }: InputBarProps) {
                     </button>
                   )}
                   {config.offlineMode && (
-                    <button
-                      type="button"
-                      onClick={() => void setOfflineMode(false)}
-                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] text-amber-400 transition-colors duration-100 hover:opacity-80"
+                    // 誤クリックでロックが外れないよう、ここは表示だけにする（解除は設定から）
+                    <span
+                      role="status"
+                      className="inline-flex h-6 cursor-default items-center gap-1 rounded-md px-1.5 text-[10.5px] text-amber-400"
                       style={{ backgroundColor: "var(--nav-active-bg)" }}
                       title={tr(
                         lang,
-                        "完全オフラインロック有効中（ローカル以外への全通信を遮断・クリックで OFF）",
-                        "Offline Mode active (all non-local network calls blocked · click to disable)",
+                        "オフラインロック中：localhost 以外への通信を止めています。解除は 設定 > 一般 から",
+                        "Offline Lock on: all non-localhost traffic is blocked. Turn it off in Settings > General",
                       )}
                     >
                       <Plane className="h-3 w-3" />
-                      {tr(lang, "オフライン", "Offline")}
-                    </button>
+                      {tr(lang, "オフラインロック", "Offline Lock")}
+                    </span>
                   )}
                   {config.webSearchEnabled && !config.offlineMode && (
                     <button
@@ -1486,8 +1501,8 @@ export function InputBar({ centered = false }: InputBarProps) {
                       }}
                       title={tr(
                         lang,
-                        "Web 検索有効中（クリックで OFF）",
-                        "Web Search active (click to disable)",
+                        "Web 検索がオン（クリックでオフ）",
+                        "Web search is on (click to turn off)",
                       )}
                     >
                       <Globe className="h-3 w-3" />
@@ -1496,13 +1511,18 @@ export function InputBar({ centered = false }: InputBarProps) {
                   )}
                   {hasGrammar && (
                     <span
-                      className="inline-flex h-6 items-center rounded-md px-1.5 font-mono text-[10px]"
+                      className="inline-flex h-6 items-center rounded-md px-1.5 text-[10.5px]"
                       style={{
                         backgroundColor: "var(--nav-active-bg)",
                         color: "var(--text-muted)",
                       }}
+                      title={tr(
+                        lang,
+                        "出力文法 (GBNF) で回答の形式を固定しています",
+                        "An output grammar (GBNF) is fixing the response format",
+                      )}
                     >
-                      GBNF
+                      {tr(lang, "出力形式を固定", "Format locked")}
                     </span>
                   )}
                 </div>
@@ -1583,7 +1603,7 @@ export function InputBar({ centered = false }: InputBarProps) {
           </div>
         </div>
 
-        {/* ステータスバー OFF 時は会話中のみコンポーザー直下に静かなコンテキスト長を表示（空画面は静寂を保つ） */}
+        {/* ステータスバーがオフのときだけ、会話中に限って入力欄の下にコンテキスト量を出す */}
         {!centered && config?.ui.showStatusBar !== true && (
           <div
             className="mt-2 flex items-center justify-center gap-3 px-2 font-mono text-[11px] tabular-nums"

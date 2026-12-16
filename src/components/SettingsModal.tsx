@@ -24,8 +24,7 @@ interface SettingsModalProps {
 }
 
 /**
- * Full-screen native Settings shell with instant auto-save
- * and modular per-tab components backed by Zustand.
+ * 設定画面の外枠（左のナビと、選んだタブの中身）。各タブは変更をその場で保存する。
  */
 export function SettingsModal({
   tab,
@@ -46,7 +45,7 @@ export function SettingsModal({
         color: "var(--text-primary)",
       }}
     >
-      {/* 左 240px ナビゲーション（ChatGPT / Ollama フラットレール） */}
+      {/* 左のナビゲーション（幅 240px） */}
       <nav
         className="settings-sidebar flex w-[240px] shrink-0 flex-col px-2.5 py-4"
         style={{

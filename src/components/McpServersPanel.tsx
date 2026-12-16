@@ -3,13 +3,15 @@ import { useState } from "react";
 import { tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
 import type { LanguageMode, McpServerConfig, McpToolInfo } from "../types/llm";
+import type { ChatStoreToast } from "../store/chatStore";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 interface McpServersPanelProps {
   lang: LanguageMode;
   servers: McpServerConfig[];
-  onSaveServers: (next: McpServerConfig[]) => Promise<void>;
-  onToast: (message: string, kind?: "success" | "info") => void;
+  /** 保存に成功したら true。失敗の通知は呼び出し側が行う。 */
+  onSaveServers: (next: McpServerConfig[]) => Promise<boolean>;
+  onToast: ChatStoreToast;
 }
 
 export function McpServersPanel({
@@ -43,13 +45,28 @@ export function McpServersPanel({
         enabled: true,
       },
     ];
-    await onSaveServers(next);
+    if (!(await onSaveServers(next))) return;
     setName("");
     setCommand("");
     setArgsText("");
     onToast(
       tr(lang, `MCP サーバー「${cleanName}」を追加しました`, `Added MCP server "${cleanName}"`),
       "success",
+    );
+  };
+
+  const handleRemove = async (srv: McpServerConfig) => {
+    const before = servers;
+    if (!(await onSaveServers(before.filter((s) => s.id !== srv.id)))) return;
+    onToast(
+      tr(lang, `「${srv.name}」を削除しました`, `Removed "${srv.name}"`),
+      "info",
+      {
+        action: {
+          label: tr(lang, "元に戻す", "Undo"),
+          run: () => void onSaveServers(before),
+        },
+      },
     );
   };
 
@@ -67,7 +84,10 @@ export function McpServersPanel({
         "success",
       );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err), "info");
+      onToast(
+        `${tr(lang, "ツールを取得できませんでした", "Couldn't list tools")}: ${err instanceof Error ? err.message : String(err)}`,
+        "error",
+      );
     } finally {
       setDiscoveringId(null);
     }
@@ -111,8 +131,8 @@ export function McpServersPanel({
         <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
           {tr(
             lang,
-            "任意の MCP stdio サーバー（Obsidian / GitHub / Postgres / Filesystem 等）を登録できます。ツール実行には現在の権限レベル（Off 拒否・AutoReview）が適用されます。",
-            "Connect standard MCP stdio servers (Obsidian, GitHub, Postgres, Filesystem, etc.). Tool calls strictly follow your active permission level.",
+            "MCP の stdio サーバー（Obsidian・GitHub・Postgres・Filesystem など）を追加できます。ツールの実行は、コマンド実行権限の設定に従います。",
+            "Add MCP stdio servers (Obsidian, GitHub, Postgres, Filesystem, and more). Tool calls follow your command permission setting.",
           )}
         </p>
 
@@ -207,11 +227,9 @@ export function McpServersPanel({
                       />
                       <button
                         type="button"
-                        onClick={() =>
-                          void onSaveServers(servers.filter((s) => s.id !== srv.id))
-                        }
+                        onClick={() => void handleRemove(srv)}
                         className="rounded p-1 text-zinc-400 hover:text-rose-400"
-                        aria-label={`Delete ${srv.name}`}
+                        aria-label={tr(lang, `${srv.name} を削除`, `Remove ${srv.name}`)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

@@ -150,6 +150,7 @@ impl AppState {
                     fresh
                 }
             };
+            crate::i18n::set_ui_language(&config.ui.language);
 
             let mut sessions = HashMap::new();
             for s in loaded_sessions {

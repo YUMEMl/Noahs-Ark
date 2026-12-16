@@ -308,6 +308,24 @@ pub struct SessionSummary {
     #[serde(default)]
     pub preview: String,
     pub created_at: String,
+    /// 最後にメッセージが付いた時刻（なければ作成時刻）。サイドバーの「今日／昨日」分けに使う
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// 会話ツリーの中で一番新しいメッセージの時刻。読めない時刻は無視し、なければ作成時刻を返す。
+fn last_activity_at(s: &Session) -> String {
+    s.nodes
+        .iter()
+        .chain(s.messages.iter())
+        .filter_map(|m| {
+            chrono::DateTime::parse_from_rfc3339(&m.created_at)
+                .ok()
+                .map(|t| (t, &m.created_at))
+        })
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, raw)| raw.clone())
+        .unwrap_or_else(|| s.created_at.clone())
 }
 
 impl From<&Session> for SessionSummary {
@@ -337,6 +355,7 @@ impl From<&Session> for SessionSummary {
             temporary: s.temporary,
             preview,
             created_at: s.created_at.clone(),
+            updated_at: last_activity_at(s),
         }
     }
 }

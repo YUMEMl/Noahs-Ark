@@ -25,8 +25,7 @@ interface SelectMenuProps {
 }
 
 /**
- * Clean headless-inspired custom select popover.
- * Eliminates harsh OS-native white/gray <select> menus across all themes.
+ * テーマに合わせて描く選択メニュー。WebView2 標準の <select> の一覧はテーマ色に追従しないため自前で描く。
  */
 export function SelectMenu({
   value,
@@ -57,14 +56,16 @@ export function SelectMenu({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // 一覧を閉じるだけにする（設定画面を閉じる Esc とは別）
+        e.preventDefault();
         setOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDocClick);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
 

@@ -19,6 +19,7 @@ import { useState } from "react";
 import { filterSessions } from "../lib/exportMarkdown";
 import { APP_VERSION, resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
+import { ConfirmButton } from "./ui/ConfirmButton";
 import type { SessionSummary } from "../types/llm";
 
 interface SidebarProps {
@@ -77,18 +78,29 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     if (!workspaceDir || indexingWs) return;
     setIndexingWs(true);
     try {
-      await ragIndexPath(workspaceDir);
-      if (config && !config.rag.enabled) {
+      const report = await ragIndexPath(workspaceDir);
+      const turnedOn = Boolean(config && !config.rag.enabled);
+      if (config && turnedOn) {
         await updateRagConfig({ ...config.rag, enabled: true });
       }
+      showToast(
+        turnedOn
+          ? tr(
+              lang,
+              `${report.filesIndexed} 件のファイルを RAG に登録し、RAG をオンにしました`,
+              `Indexed ${report.filesIndexed} files and turned on RAG`,
+            )
+          : tr(
+              lang,
+              `${report.filesIndexed} 件のファイルを RAG に登録しました`,
+              `Indexed ${report.filesIndexed} files for RAG`,
+            ),
+        "success",
+      );
     } catch (err) {
-      useChatStore.setState({
-        lastError: tr(
-          lang,
-          `RAG 登録失敗: ${err instanceof Error ? err.message : String(err)}`,
-          `RAG indexing failed: ${err instanceof Error ? err.message : String(err)}`,
-        ),
-      });
+      useChatStore
+        .getState()
+        .showError("RAG に登録できませんでした", "Couldn't index the folder for RAG", err);
     } finally {
       setIndexingWs(false);
     }
@@ -98,9 +110,20 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     ? sessions
     : filterSessions(sessions, searchQuery);
   const pinnedList = filtered.filter((s) => s.pinned);
+  // 最後にやり取りした時刻で分ける。作成日だと、昔作って今日続けたチャットが「それ以前」に沈む
+  const lastActivity = (s: (typeof filtered)[number]) =>
+    Date.parse(s.updatedAt || s.createdAt);
   const regularList = filtered.filter((s) => !s.pinned);
+  if (!searchQuery.trim()) {
+    regularList.sort((a, b) => {
+      const ta = lastActivity(a);
+      const tb = lastActivity(b);
+      if (Number.isNaN(ta) || Number.isNaN(tb)) return 0;
+      return tb - ta;
+    });
+  }
 
-  // ChatGPT-style chronological grouping for unpinned chats
+  // ピン留めしていないチャットを日付ごとに分ける
   const now = new Date();
   const startOfToday = new Date(
     now.getFullYear(),
@@ -115,7 +138,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
     { key: "older", label: tr(lang, "それ以前", "Older"), items: [] },
   ];
   for (const s of regularList) {
-    const ts = Date.parse(s.createdAt);
+    const ts = lastActivity(s);
     if (Number.isNaN(ts) || ts >= startOfToday) {
       dateGroups[0].items.push(s);
     } else if (ts >= startOfToday - msDay) {
@@ -175,7 +198,10 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 onChange={(e) => setEditTitle(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void commitRename();
-                  if (e.key === "Escape") setEditingId(null);
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setEditingId(null);
+                  }
                 }}
                 autoFocus
                 className="min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs outline-none"
@@ -190,7 +216,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 onClick={() => void commitRename()}
                 className="p-0.5 hover:opacity-80"
                 style={{ color: "var(--activity-success)" }}
-                aria-label="Save title"
+                aria-label={tr(lang, "名前を保存", "Save name")}
               >
                 <Check className="h-3.5 w-3.5" />
               </button>
@@ -223,7 +249,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 )}
               </button>
 
-              <div className="ml-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100">
+              <div className="ml-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -237,16 +263,20 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                       ? tr(lang, "ピン解除", "Unpin")
                       : tr(lang, "ピン留め", "Pin")
                   }
-                  aria-label="Toggle pin"
+                  aria-label={
+                    session.pinned
+                      ? tr(lang, "ピン解除", "Unpin")
+                      : tr(lang, "ピン留め", "Pin")
+                  }
                 >
                   <Pin className="h-3 w-3" />
                 </button>
                 {!session.temporary && (
                   <button
                     type="button"
-                    onClick={(e) => {
+                    onClick={async (e) => {
                       e.stopPropagation();
-                      void archiveSession(session.id, true);
+                      if (!(await archiveSession(session.id, true))) return;
                       showToast(
                         tr(
                           lang,
@@ -254,12 +284,18 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                           `Archived "${session.title}"`,
                         ),
                         "info",
+                        {
+                          action: {
+                            label: tr(lang, "元に戻す", "Undo"),
+                            run: () => void archiveSession(session.id, false),
+                          },
+                        },
                       );
                     }}
                     className="rounded p-1 transition-colors duration-100 hover:bg-black/10 dark:hover:bg-white/10"
                     style={{ color: "var(--text-muted)" }}
                     title={tr(lang, "アーカイブ", "Archive")}
-                    aria-label="Archive session"
+                    aria-label={tr(lang, "アーカイブ", "Archive")}
                   >
                     <Archive className="h-3 w-3" />
                   </button>
@@ -273,23 +309,28 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                   className="rounded p-1 transition-colors duration-100 hover:bg-black/10 dark:hover:bg-white/10"
                   style={{ color: "var(--text-muted)" }}
                   title={tr(lang, "名前変更", "Rename")}
-                  aria-label="Rename session"
+                  aria-label={tr(lang, "名前変更", "Rename")}
                 >
                   <Pencil className="h-3 w-3" />
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void deleteSession(session.id);
-                  }}
+                <ConfirmButton
+                  stopPropagation
+                  onConfirm={() => void deleteSession(session.id)}
                   className="rounded p-1 transition-colors duration-100 hover:bg-black/10 hover:text-rose-400 dark:hover:bg-white/10"
                   style={{ color: "var(--text-muted)" }}
+                  armedClassName="rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-black/10 dark:hover:bg-white/10"
+                  armedStyle={{ color: "var(--status-error)" }}
                   title={tr(lang, "削除", "Delete")}
-                  aria-label="Delete session"
+                  aria-label={tr(lang, "削除", "Delete")}
+                  confirmTitle={tr(
+                    lang,
+                    "もう一度押すと完全に削除します",
+                    "Click again to delete permanently",
+                  )}
+                  confirmLabel={tr(lang, "削除する", "Delete")}
                 >
                   <Trash2 className="h-3 w-3" />
-                </button>
+                </ConfirmButton>
               </div>
             </>
           )}
@@ -306,7 +347,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
         backgroundColor: "var(--bg-sidebar)",
       }}
     >
-      {/* ChatGPT / Ollama flat borderless top navigation */}
+      {/* 上部：新規チャット・検索・作業フォルダ */}
       <div className="space-y-1 px-2.5 pb-2 pt-1.5">
         <button
           type="button"
@@ -346,7 +387,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
               onClick={() => void setSearchQuery("")}
               className="absolute right-2.5 top-[9px] transition-opacity hover:opacity-100"
               style={{ color: "var(--text-muted)" }}
-              aria-label="Clear search"
+              aria-label={tr(lang, "検索をクリア", "Clear search")}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -415,7 +456,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 "このプロジェクトをローカル RAG へ登録＆有効化",
                 "Index this workspace into Local RAG and enable",
               )}
-              aria-label="Index workspace to RAG"
+              aria-label={tr(lang, "ワークスペースを RAG に登録", "Index workspace for RAG")}
             >
               <BookOpen className="h-3 w-3" />
             </button>
@@ -425,7 +466,7 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
               className="rounded-md p-1 transition-colors hover:bg-black/10 hover:text-rose-400 dark:hover:bg-white/10"
               style={{ color: "var(--text-muted)" }}
               title={tr(lang, "プロジェクト紐付けを解除", "Unlink workspace")}
-              aria-label="Clear workspace"
+              aria-label={tr(lang, "ワークスペースを閉じる", "Close workspace")}
             >
               <X className="h-3 w-3" />
             </button>
@@ -444,7 +485,6 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
         )}
       </div>
 
-      {/* ChatGPT-style date-grouped chat list */}
       <div className="flex-1 overflow-y-auto px-2 pb-2 pt-2">
         {filtered.length === 0 ? (
           <p

@@ -90,7 +90,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
     const name = newProfileName.trim();
     const apiUrl = urlDraft.trim();
     if (!name || !apiUrl) return;
-    await updateProfiles([
+    const ok = await updateProfiles([
       ...config.profiles,
       {
         id: `prof-${Date.now()}`,
@@ -100,6 +100,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
         defaultModel: modelDraft.trim(),
       },
     ]);
+    if (!ok) return;
     setNewProfileName("");
     onSavedPulse();
   };
@@ -134,8 +135,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
             onChange={(e) => setUrlDraft(e.target.value)}
             onBlur={() => {
               if (urlDraft.trim() && urlDraft.trim() !== config.apiUrl) {
-                void setApiUrl(urlDraft.trim());
-                onSavedPulse();
+                void setApiUrl(urlDraft.trim()).then((ok) => ok && onSavedPulse());
               }
             }}
             placeholder="http://127.0.0.1:1235"
@@ -164,14 +164,14 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setUrlDraft(preset.apiUrl);
-                  void setApiUrl(preset.apiUrl);
-                  if (preset.defaultModel) {
+                  let ok = await setApiUrl(preset.apiUrl);
+                  if (ok && preset.defaultModel) {
                     setModelDraft(preset.defaultModel);
-                    void setModel(preset.defaultModel);
+                    ok = await setModel(preset.defaultModel);
                   }
-                  onSavedPulse();
+                  if (ok) onSavedPulse();
                 }}
                 className="rounded-md border px-2 py-0.5 text-[10.5px] transition-colors duration-75 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                 style={{
@@ -216,14 +216,14 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
                 <button
                   key={srv.apiUrl}
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     setUrlDraft(srv.apiUrl);
-                    void setApiUrl(srv.apiUrl);
-                    if (srv.models[0]) {
+                    let ok = await setApiUrl(srv.apiUrl);
+                    if (ok && srv.models[0]) {
                       setModelDraft(srv.models[0]);
-                      void setModel(srv.models[0]);
+                      ok = await setModel(srv.models[0]);
                     }
-                    onSavedPulse();
+                    if (ok) onSavedPulse();
                   }}
                   className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
                   style={hairline}
@@ -268,8 +268,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
               onChange={(e) => setApiKeyDraft(e.target.value)}
               onBlur={() => {
                 if (apiKeyDraft !== config.apiKey) {
-                  void setApiKey(apiKeyDraft);
-                  onSavedPulse();
+                  void setApiKey(apiKeyDraft).then((ok) => ok && onSavedPulse());
                 }
               }}
               placeholder={
@@ -285,8 +284,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
                 type="button"
                 onClick={() => {
                   setApiKeyDraft("");
-                  void setApiKey("");
-                  onSavedPulse();
+                  void setApiKey("").then((ok) => ok && onSavedPulse());
                 }}
                 className="shrink-0 rounded-md border border-rose-500/30 px-2 text-[11px] text-rose-400"
               >
@@ -321,8 +319,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
             onChange={(e) => setModelDraft(e.target.value)}
             onBlur={() => {
               if (modelDraft.trim()) {
-                void setModel(modelDraft.trim());
-                onSavedPulse();
+                void setModel(modelDraft.trim()).then((ok) => ok && onSavedPulse());
               }
             }}
             list="detected-models-list"
@@ -374,7 +371,7 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
           <button
             type="button"
             onClick={() => {
-              void applyProfile(prof).then(() => onSavedPulse());
+              void applyProfile(prof).then((ok) => ok && onSavedPulse());
             }}
             className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
           >
@@ -401,11 +398,23 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
           </button>
           <button
             type="button"
-            onClick={() =>
-              void updateProfiles(
-                config.profiles.filter((p) => p.id !== prof.id),
-              )
-            }
+            onClick={async () => {
+              const before = config.profiles;
+              const ok = await updateProfiles(
+                before.filter((p) => p.id !== prof.id),
+              );
+              if (!ok) return;
+              useChatStore.getState().showToast(
+                tr(lang, `「${prof.name}」を削除しました`, `Deleted "${prof.name}"`),
+                "info",
+                {
+                  action: {
+                    label: tr(lang, "元に戻す", "Undo"),
+                    run: () => void updateProfiles(before),
+                  },
+                },
+              );
+            }}
             className="rounded p-1.5 hover:text-rose-400"
             style={{ color: "var(--text-muted)" }}
             aria-label={tr(

@@ -132,19 +132,19 @@ export function CompareView() {
                   size="sm"
                   className="w-[180px]"
                   options={models.map((m) => ({ value: m, label: m }))}
-                  ariaLabel="Compare slot model"
+                  ariaLabel={tr(lang, `${label} のモデル`, `Model for ${label}`)}
                 />
               ) : (
                 <input
                   type="text"
                   value={modelVal}
                   onChange={(e) => setModelVal(e.target.value)}
-                  placeholder="Model ID"
+                  placeholder={tr(lang, "モデル名", "Model name")}
                   className={`${inputCls} w-36`}
                 />
               )}
               <label className="flex items-center gap-1 text-[11px] text-slate-400">
-                T:
+                {tr(lang, "温度", "Temp")}
                 <input
                   type="number"
                   min={0}
@@ -165,8 +165,8 @@ export function CompareView() {
             onChange={(e) => setSysVal(e.target.value)}
             placeholder={tr(
               lang,
-              "System Prompt（スロット個別指定可）",
-              "System Prompt (per-slot override)",
+              "システムプロンプト（こちら側だけに適用）",
+              "System prompt (this side only)",
             )}
             className={`${inputCls} w-full`}
           />
@@ -182,7 +182,7 @@ export function CompareView() {
             <details className="mb-2.5 rounded-lg border border-slate-700/70 bg-slate-900/50 px-3 py-2 text-xs text-slate-400">
               <summary className="flex cursor-pointer items-center gap-1.5 font-medium text-slate-300">
                 <Brain className="h-3.5 w-3.5 text-indigo-400" />
-                Thinking Process
+                {tr(lang, "思考プロセス", "Thinking")}
               </summary>
               <div className="mt-2 whitespace-pre-wrap">{res.reasoning}</div>
             </details>
@@ -276,7 +276,7 @@ export function CompareView() {
       <div className="flex flex-1 gap-3 overflow-hidden p-3">
         {renderSlot(
           "left",
-          "Slot A",
+          "A",
           leftModel,
           setLeftModel,
           leftTemp,
@@ -286,7 +286,7 @@ export function CompareView() {
         )}
         {renderSlot(
           "right",
-          "Slot B",
+          "B",
           rightModel,
           setRightModel,
           rightTemp,
@@ -306,8 +306,8 @@ export function CompareView() {
             disabled={isRunning}
             placeholder={tr(
               lang,
-              "Slot A / B へ同時に投げるプロンプトを入力... (Enter で並列実行)",
-              "Enter prompt to send to Slot A & B simultaneously... (Enter to run)",
+              "両方のモデルに送信",
+              "Message both models",
             )}
             className={`min-h-[44px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm outline-none disabled:opacity-50 ${
               isLight
@@ -320,8 +320,8 @@ export function CompareView() {
               type="button"
               onClick={() => void abortCompare()}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-950 hover:bg-white"
-              title="Stop Both (Esc)"
-              aria-label="Stop Both"
+              title={tr(lang, "両方を停止 (Esc)", "Stop both (Esc)")}
+              aria-label={tr(lang, "両方を停止", "Stop both")}
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </button>
@@ -335,8 +335,8 @@ export function CompareView() {
                 backgroundColor: "var(--accent)",
                 color: "var(--accent-fg)",
               }}
-              title="Compare (Enter)"
-              aria-label="Run Compare"
+              title={tr(lang, "比較する (Enter)", "Compare (Enter)")}
+              aria-label={tr(lang, "比較する", "Compare")}
             >
               <ArrowUp className="h-4 w-4 stroke-[2.2]" />
             </button>

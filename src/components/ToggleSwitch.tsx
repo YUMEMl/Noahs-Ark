@@ -6,7 +6,7 @@ interface ToggleSwitchProps {
 }
 
 /**
- * Native toggle switch with 150ms snappy knob easing.
+ * オン／オフを切り替えるスイッチ（role="switch"）。
  */
 export function ToggleSwitch({
   checked,

@@ -44,6 +44,25 @@ import type {
 export type ConnectionStatus = "idle" | "connected" | "error";
 export type RightDrawerTab = "params" | "rag" | "memory" | "server" | "changes";
 
+export type ToastTone = "success" | "info" | "error";
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+export interface ToastState {
+  id: number;
+  message: string;
+  tone: ToastTone;
+  action?: ToastAction;
+}
+
+let toastSeq = 0;
+export type ChatStoreToast = (
+  message: string,
+  tone?: ToastTone,
+  options?: { action?: ToastAction; durationMs?: number },
+) => void;
+
 export interface CompareSlotResult {
   content: string;
   reasoning: string;
@@ -95,11 +114,13 @@ interface ChatStore {
   pendingCommandApproval: CommandApprovalRequest | null;
   compacting: boolean;
   lastError: string | null;
-  toast: { message: string; tone: "success" | "info" } | null;
+  toast: ToastState | null;
   initialized: boolean;
 
   respondCommandApproval: (approved: boolean) => Promise<void>;
-  showToast: (message: string, tone?: "success" | "info") => void;
+  showToast: ChatStoreToast;
+  /** 操作の失敗をエラートーストで知らせる。生成エラー（lastError）とは別の経路。 */
+  showError: (summaryJa: string, summaryEn: string, err?: unknown) => void;
   dismissToast: () => void;
 
   init: () => Promise<() => void>;
@@ -124,57 +145,57 @@ interface ChatStore {
   ) => Promise<ConnectionCheckResult>;
   refreshSessions: () => Promise<void>;
   refreshArchivedSessions: () => Promise<void>;
-  archiveSession: (sessionId: string, archived: boolean) => Promise<void>;
+  archiveSession: (sessionId: string, archived: boolean) => Promise<boolean>;
 
   createSession: () => Promise<void>;
   createTemporarySession: () => Promise<void>;
-  importSession: (session: Session) => Promise<void>;
+  importSession: (session: Session) => Promise<boolean>;
   switchSession: (sessionId: string) => Promise<void>;
   switchBranch: (targetMessageId: string) => Promise<void>;
-  renameSession: (sessionId: string, title: string) => Promise<void>;
+  renameSession: (sessionId: string, title: string) => Promise<boolean>;
   togglePinSession: (sessionId: string) => Promise<void>;
-  deleteSession: (sessionId: string) => Promise<void>;
-  clearCurrentSession: () => Promise<void>;
-  deleteMessage: (messageId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => Promise<boolean>;
+  clearCurrentSession: () => Promise<boolean>;
+  deleteMessage: (messageId: string) => Promise<boolean>;
   forkSessionFromMessage: (messageId: string) => Promise<void>;
 
-  setApiUrl: (apiUrl: string) => Promise<void>;
-  setApiKey: (apiKey: string) => Promise<void>;
-  setModel: (modelName: string) => Promise<void>;
-  updateParams: (params: ModelParams) => Promise<void>;
-  setSystemPrompt: (systemPrompt: string) => Promise<void>;
-  updatePromptPresets: (presets: SystemPromptPreset[]) => Promise<void>;
-  updateParamPresets: (presets: import("../types/llm").ParamPreset[]) => Promise<void>;
-  updateProfiles: (profiles: EndpointProfile[]) => Promise<void>;
-  applyProfile: (profile: EndpointProfile) => Promise<void>;
+  setApiUrl: (apiUrl: string) => Promise<boolean>;
+  setApiKey: (apiKey: string) => Promise<boolean>;
+  setModel: (modelName: string) => Promise<boolean>;
+  updateParams: (params: ModelParams) => Promise<boolean>;
+  setSystemPrompt: (systemPrompt: string) => Promise<boolean>;
+  updatePromptPresets: (presets: SystemPromptPreset[]) => Promise<boolean>;
+  updateParamPresets: (presets: import("../types/llm").ParamPreset[]) => Promise<boolean>;
+  updateProfiles: (profiles: EndpointProfile[]) => Promise<boolean>;
+  applyProfile: (profile: EndpointProfile) => Promise<boolean>;
   scanGgufModels: (dir?: string) => Promise<GgufModelEntry[]>;
-  updateUiPreferences: (ui: UiPreferences) => Promise<void>;
-  updatePermissionLevel: (level: PermissionLevel) => Promise<void>;
+  updateUiPreferences: (ui: UiPreferences) => Promise<boolean>;
+  updatePermissionLevel: (level: PermissionLevel) => Promise<boolean>;
   updateAutoReviewConfig: (
     customPrompt: string,
     extraReadonlyPrefixes: string[],
-  ) => Promise<void>;
-  setVramProtection: (level: VramProtectionLevel) => Promise<void>;
-  setWorkspaceDir: (dir: string) => Promise<void>;
-  setAgentMode: (enabled: boolean) => Promise<void>;
-  setWebSearchEnabled: (enabled: boolean) => Promise<void>;
-  setOfflineMode: (enabled: boolean) => Promise<void>;
-  setRouterConfig: (router: AutoRouterConfig) => Promise<void>;
+  ) => Promise<boolean>;
+  setVramProtection: (level: VramProtectionLevel) => Promise<boolean>;
+  setWorkspaceDir: (dir: string) => Promise<boolean>;
+  setAgentMode: (enabled: boolean) => Promise<boolean>;
+  setWebSearchEnabled: (enabled: boolean) => Promise<boolean>;
+  setOfflineMode: (enabled: boolean) => Promise<boolean>;
+  setRouterConfig: (router: AutoRouterConfig) => Promise<boolean>;
   testRouterConnection: (
     router?: AutoRouterConfig,
     samplePrompt?: string,
   ) => Promise<RouterTestResult>;
   refreshWorkspaceFiles: () => Promise<void>;
   refreshMemories: () => Promise<void>;
-  addMemory: (content: string) => Promise<void>;
-  deleteMemory: (id: string) => Promise<void>;
-  clearMemories: () => Promise<void>;
+  addMemory: (content: string) => Promise<boolean>;
+  deleteMemory: (id: string) => Promise<boolean>;
+  clearMemories: () => Promise<boolean>;
   toggleSidebar: () => Promise<void>;
   toggleRightDrawer: () => Promise<void>;
 
   // RAG
   refreshRagSources: () => Promise<void>;
-  updateRagConfig: (rag: RagConfig) => Promise<void>;
+  updateRagConfig: (rag: RagConfig) => Promise<boolean>;
   ragIndexPath: (path: string) => Promise<RagIndexReport>;
   ragDeleteSource: (docPath: string) => Promise<void>;
   ragClearIndex: () => Promise<void>;
@@ -182,7 +203,7 @@ interface ChatStore {
 
   // Local server
   refreshServerStatus: () => Promise<void>;
-  updateServerConfig: (server: ServerLaunchConfig) => Promise<void>;
+  updateServerConfig: (server: ServerLaunchConfig) => Promise<boolean>;
   startLocalServer: (cfg?: ServerLaunchConfig) => Promise<ServerStatus>;
   stopLocalServer: () => Promise<ServerStatus>;
   applyThreeTierPresetAndStart: () => Promise<boolean>;
@@ -306,15 +327,26 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }
   },
 
-  showToast: (message: string, tone: "success" | "info" = "success") => {
-    set({ toast: { message, tone } });
+  showToast: (message, tone = "success", options) => {
+    const id = ++toastSeq;
+    set({ toast: { id, message, tone, action: options?.action } });
     if (typeof window !== "undefined") {
+      const duration =
+        options?.durationMs ??
+        (tone === "error" ? 8000 : options?.action ? 6000 : 2600);
       window.setTimeout(() => {
-        if (get().toast?.message === message) {
+        if (get().toast?.id === id) {
           set({ toast: null });
         }
-      }, 2600);
+      }, duration);
     }
+  },
+  showError: (summaryJa, summaryEn, err) => {
+    const lang = resolveLanguage(get().config?.ui.language);
+    const summary = tr(lang, summaryJa, summaryEn);
+    const detail =
+      err === undefined ? "" : err instanceof Error ? err.message : String(err);
+    get().showToast(detail ? `${summary}: ${detail}` : summary, "error");
   },
   dismissToast: () => set({ toast: null }),
 
@@ -381,7 +413,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       await tauriApi.abortCompare();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("比較を停止できませんでした", "Couldn't stop the comparison", err);
     }
   },
 
@@ -608,7 +640,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       if (get().searchQuery !== rawQuery) return;
       set({ sessions, searchFilteredByBackend: Boolean(q) });
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("チャット一覧を読み込めませんでした", "Couldn't load chats", err);
     }
   },
 
@@ -617,7 +649,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const archivedSessions = await tauriApi.listArchivedSessions();
       set({ archivedSessions });
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("アーカイブ済みチャットを読み込めませんでした", "Couldn't load archived chats", err);
     }
   },
 
@@ -630,8 +662,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         get().refreshSessions(),
         get().refreshArchivedSessions(),
       ]);
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("アーカイブを変更できませんでした", "Couldn't update the archive", err);
+      return false;
     }
   },
 
@@ -646,7 +680,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       });
       await get().refreshSessions();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("新しいチャットを作成できませんでした", "Couldn't create a new chat", err);
     }
   },
 
@@ -662,7 +696,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       });
       await get().refreshSessions();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("一時チャットを作成できませんでした", "Couldn't create a temporary chat", err);
     }
   },
 
@@ -671,8 +705,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const imported = await tauriApi.importSession(sessionInput);
       set({ currentSession: imported, lastError: null });
       await get().refreshSessions();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("チャットを読み込めませんでした", "Couldn't import the chat", err);
+      return false;
     }
   },
 
@@ -681,7 +717,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const session = await tauriApi.switchSession(sessionId);
       set({ currentSession: session, lastError: null });
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("チャットを開けませんでした", "Couldn't open the chat", err);
     }
   },
 
@@ -696,7 +732,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set({ currentSession: updated, lastError: null });
       await get().refreshSessions();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("回答を切り替えられませんでした", "Couldn't switch responses", err);
     }
   },
 
@@ -711,8 +747,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         lastError: null,
       }));
       await get().refreshSessions();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("名前を変更できませんでした", "Couldn't rename the chat", err);
+      return false;
     }
   },
 
@@ -728,7 +766,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }));
       await get().refreshSessions();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("ピン留めを変更できませんでした", "Couldn't update the pin", err);
     }
   },
 
@@ -749,14 +787,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         get().refreshSessions(),
         get().refreshArchivedSessions(),
       ]);
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("チャットを削除できませんでした", "Couldn't delete the chat", err);
+      return false;
     }
   },
 
   clearCurrentSession: async () => {
     const { currentSession } = get();
-    if (!currentSession) return;
+    if (!currentSession) return false;
     const sessionId = currentSession.id;
     try {
       const cleared = await tauriApi.clearSessionMessages(sessionId);
@@ -770,14 +810,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         };
       });
       await get().refreshSessions();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("メッセージを削除できませんでした", "Couldn't clear messages", err);
+      return false;
     }
   },
 
   deleteMessage: async (messageId: string) => {
     const { currentSession } = get();
-    if (!currentSession) return;
+    if (!currentSession) return false;
     try {
       const updated = await tauriApi.deleteMessage(
         currentSession.id,
@@ -785,8 +827,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       );
       set({ currentSession: updated, lastError: null });
       await get().refreshSessions();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("メッセージを削除できませんでした", "Couldn't delete the message", err);
+      return false;
     }
   },
 
@@ -801,7 +845,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set({ currentSession: forked, compareMode: false, lastError: null });
       await get().refreshSessions();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("新しいチャットに分けられませんでした", "Couldn't fork the chat", err);
     }
   },
 
@@ -810,8 +854,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const config = await tauriApi.setApiUrl(apiUrl);
       set({ config, serverCtxSize: null, lastError: null });
       await get().refreshModels();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("接続先を保存できませんでした", "Couldn't save the endpoint", err);
+      return false;
     }
   },
 
@@ -822,8 +868,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       if (apiKey.trim()) {
         await get().refreshModels();
       }
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("API キーを保存できませんでした", "Couldn't save the API key", err);
+      return false;
     }
   },
 
@@ -838,8 +886,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           : currentSession,
       });
       await get().refreshSessions();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("モデルを切り替えられませんでした", "Couldn't switch models", err);
+      return false;
     }
   },
 
@@ -854,8 +904,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           : currentSession,
         lastError: null,
       });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("パラメータを保存できませんでした", "Couldn't save parameters", err);
+      return false;
     }
   },
 
@@ -867,8 +919,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         config: config ? { ...config, systemPrompt } : config,
         lastError: null,
       });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("システムプロンプトを保存できませんでした", "Couldn't save the system prompt", err);
+      return false;
     }
   },
 
@@ -876,8 +930,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updatePromptPresets(presets);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("プリセットを保存できませんでした", "Couldn't save presets", err);
+      return false;
     }
   },
 
@@ -885,8 +941,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updateParamPresets(presets);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("プリセットを保存できませんでした", "Couldn't save presets", err);
+      return false;
     }
   },
 
@@ -894,8 +952,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updateProfiles(profiles);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("接続プロファイルを保存できませんでした", "Couldn't save connection profiles", err);
+      return false;
     }
   },
 
@@ -908,8 +968,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         await get().setModel(profile.defaultModel.trim());
       }
       await get().refreshModels();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("接続プロファイルを適用できませんでした", "Couldn't apply the connection profile", err);
+      return false;
     }
   },
 
@@ -919,7 +981,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set({ ggufModels });
       return ggufModels;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("モデルを検索できませんでした", "Couldn't scan for models", err);
       return [];
     }
   },
@@ -928,8 +990,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updateUiPreferences(ui);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("設定を保存できませんでした", "Couldn't save settings", err);
+      return false;
     }
   },
 
@@ -937,8 +1001,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updatePermissionLevel(level);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("権限を変更できませんでした", "Couldn't change the permission", err);
+      return false;
     }
   },
 
@@ -952,10 +1018,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         extraReadonlyPrefixes,
       );
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      set({ lastError: msg });
-      throw err;
+      get().showError("自動レビューの設定を保存できませんでした", "Couldn't save auto-review settings", err);
+      return false;
     }
   },
 
@@ -963,10 +1029,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.setVramProtection(level);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      set({ lastError: msg });
-      throw err;
+      get().showError("VRAM 保護を変更できませんでした", "Couldn't change VRAM protection", err);
+      return false;
     }
   },
 
@@ -979,8 +1045,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       } else {
         set({ workspaceFiles: [] });
       }
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("作業フォルダを設定できませんでした", "Couldn't set the workspace folder", err);
+      return false;
     }
   },
 
@@ -988,8 +1056,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.setAgentMode(enabled);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("エージェントを切り替えられませんでした", "Couldn't toggle the agent", err);
+      return false;
     }
   },
 
@@ -997,8 +1067,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.setWebSearchEnabled(enabled);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("Web 検索を切り替えられませんでした", "Couldn't toggle web search", err);
+      return false;
     }
   },
 
@@ -1006,8 +1078,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.setOfflineMode(enabled);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("オフラインロックを切り替えられませんでした", "Couldn't toggle Offline Lock", err);
+      return false;
     }
   },
 
@@ -1015,10 +1089,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.setRouterConfig(router);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      set({ lastError: msg });
-      throw err;
+      get().showError("自動振り分けの設定を保存できませんでした", "Couldn't save auto-routing settings", err);
+      return false;
     }
   },
 
@@ -1043,7 +1117,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const memories = await tauriApi.listMemories();
       set({ memories });
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("メモリを読み込めませんでした", "Couldn't load memories", err);
     }
   },
 
@@ -1051,8 +1125,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       await tauriApi.addMemory(content);
       await get().refreshMemories();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("メモリを追加できませんでした", "Couldn't add the memory", err);
+      return false;
     }
   },
 
@@ -1060,8 +1136,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       await tauriApi.deleteMemory(id);
       await get().refreshMemories();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("メモリを削除できませんでした", "Couldn't delete the memory", err);
+      return false;
     }
   },
 
@@ -1069,8 +1147,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       await tauriApi.clearMemories();
       await get().refreshMemories();
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("メモリを削除できませんでした", "Couldn't clear memories", err);
+      return false;
     }
   },
 
@@ -1097,7 +1177,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const ragSources = await tauriApi.ragListSources();
       set({ ragSources });
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("RAG のソースを読み込めませんでした", "Couldn't load RAG sources", err);
     }
   },
 
@@ -1105,8 +1185,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updateRagConfig(rag);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("RAG の設定を保存できませんでした", "Couldn't save RAG settings", err);
+      return false;
     }
   },
 
@@ -1135,7 +1217,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const serverStatus = await tauriApi.getServerStatus();
       set({ serverStatus });
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      // 状態はサーバーイベントでも更新されるので、取得の一時的な失敗は画面に出さない
+      console.warn("getServerStatus failed", err);
     }
   },
 
@@ -1143,8 +1226,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       const config = await tauriApi.updateServerConfig(server);
       set({ config, lastError: null });
+      return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("サーバー設定を保存できませんでした", "Couldn't save server settings", err);
+      return false;
     }
   },
 
@@ -1170,17 +1255,18 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   applyThreeTierPresetAndStart: async () => {
-    const preset =
-      get().threeTierPreset ?? (await tauriApi.detectThreeTierPreset());
+    let preset: ServerLaunchConfig | null;
+    try {
+      preset = get().threeTierPreset ?? (await tauriApi.detectThreeTierPreset());
+    } catch (err) {
+      get().showError("3-Tier 構成を確認できませんでした", "Couldn't check the 3-tier setup", err);
+      return false;
+    }
     if (!preset) {
-      const lang = resolveLanguage(get().config?.ui.language);
-      set({
-        lastError: tr(
-          lang,
-          "3-Tier モデルファイルが見つかりません（llama-server.exe / メイン GGUF を確認してください）",
-          "3-Tier model files not found (check llama-server.exe and main GGUF path).",
-        ),
-      });
+      get().showError(
+        "3-Tier 構成のファイルが見つかりません。設定 > 接続・API で llama-server とモデルのパスを確認してください",
+        "Couldn't find the files for the 3-tier setup. Check the llama-server and model paths in Settings > Connection & API.",
+      );
       return false;
     }
     const existingSrv = get().config?.server;
@@ -1215,14 +1301,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         autoEnableAgent: currentRouter?.autoEnableAgent ?? true,
       });
     }
-    await get().startLocalServer(mergedPreset);
+    try {
+      await get().startLocalServer(mergedPreset);
+    } catch (err) {
+      get().showError("3-Tier 構成で起動できませんでした", "Couldn't start the 3-tier setup", err);
+      return false;
+    }
     const lang = resolveLanguage(get().config?.ui.language);
     get().showToast(
-      tr(
-        lang,
-        "3-Tier 自動起動を有効化し、サーバーを起動中...",
-        "Enabled 3-Tier auto-start and starting local server...",
-      ),
+      tr(lang, "サーバーを起動しています…", "Starting the server…"),
       "info",
     );
     return true;
@@ -1289,8 +1376,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          `モデル「${alias}」を設定しました。設定 > ローカル推論から llama-server.exe を導入してください`,
-          `Selected "${alias}". Install llama-server.exe in Settings > Local Runtime to start.`,
+          `モデル「${alias}」を選びました。起動するには 設定 > ランタイム で llama-server を導入してください`,
+          `Selected "${alias}". To start it, install llama-server in Settings > Runtime.`,
         ),
         "info",
       );
@@ -1305,8 +1392,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     get().showToast(
       tr(
         lang,
-        `ローカル GGUF を「${alias}」へ切り替え・再起動中...`,
-        `Hot-swapping local GGUF to "${alias}"...`,
+        `「${alias}」に切り替えています…`,
+        `Switching to "${alias}"…`,
       ),
       "info",
     );
@@ -1318,9 +1405,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       await get().refreshModels();
       return st.running || st.phase === "ready" || st.phase === "starting";
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      set({ lastError: msg });
-      get().showToast(msg, "info");
+      get().showError("モデルを切り替えられませんでした", "Couldn't switch models", err);
       return false;
     }
   },
@@ -1335,10 +1420,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          "外部起動中の llama-server はアプリから再起動できません。外部プロセスを停止するか -WithVision 付きで起動してください",
-          "Cannot restart an externally launched llama-server. Stop the external process first or restart it with --mmproj.",
+          "アプリの外で起動した llama-server は再起動できません。外部のプロセスを止めるか、--mmproj を付けて起動し直してください",
+          "Can't restart a llama-server that was started outside the app. Stop it, or restart it with --mmproj.",
         ),
-        "info",
+        "error",
       );
       return false;
     }
@@ -1353,10 +1438,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          "llama-server.exe またはメイン GGUF パスが未設定です",
-          "llama-server.exe or Main GGUF Model Path is not configured.",
+          "llama-server またはモデルのパスが設定されていません。設定 > 接続・API で指定してください",
+          "llama-server or the model path isn't set. Set them in Settings > Connection & API.",
         ),
-        "info",
+        "error",
       );
       return false;
     }
@@ -1388,10 +1473,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          "現在のモデルに対応する Vision 用 mmproj (.gguf) が見つかりません。設定 > ローカル推論 (Model Hub) から対応ファイルを指定してください",
-          "No compatible Vision mmproj (.gguf) found for the active model. Configure a matching mmproj in Settings > Local Runtime.",
+          "このモデル用の画像入力ファイル（mmproj）が見つかりません。設定 > 接続・API で指定してください",
+          "No image-input file (mmproj) found for this model. Set one in Settings > Connection & API.",
         ),
-        "info",
+        "error",
       );
       return false;
     }
@@ -1416,8 +1501,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       get().showToast(
         tr(
           lang,
-          "Vision (mmproj) を有効化してサーバーを再起動中...",
-          "Enabling Vision (mmproj) and restarting local server...",
+          "画像入力を有効にしてサーバーを再起動しています…",
+          "Turning on image input and restarting the server…",
         ),
         "info",
       );
@@ -1455,9 +1540,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      set({ lastError: msg });
-      get().showToast(msg, "info");
+      // 生成のやり直しに関わる失敗なので、会話内のエラーカードで伝える
+      set({ lastError: err instanceof Error ? err.message : String(err) });
       return false;
     }
   },
@@ -1473,8 +1557,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         nextStatus.routerRunning
           ? tr(
               lang,
-              "3-Tier サーバー (9B + 126M) が準備完了しました",
-              "3-Tier servers (9B + 126M) are ready",
+              "サーバーの準備ができました",
+              "The server is ready",
             )
           : tr(
               lang,
@@ -1650,7 +1734,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }));
       await get().refreshSessions();
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("生成を停止できませんでした", "Couldn't stop generation", err);
     }
   },
 
@@ -1660,7 +1744,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
       await tauriApi.abortSession(currentSession.id);
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("生成を停止できませんでした", "Couldn't stop generation", err);
     }
   },
 
@@ -1699,8 +1783,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       );
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      set({ compacting: false, lastError: msg });
+      set({ compacting: false });
+      get().showError("会話を要約できませんでした", "Couldn't compact the conversation", err);
       return false;
     }
   },
@@ -1725,7 +1809,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       );
       return true;
     } catch (err) {
-      set({ lastError: err instanceof Error ? err.message : String(err) });
+      get().showError("変更を元に戻せませんでした", "Couldn't revert the change", err);
       return false;
     }
   },

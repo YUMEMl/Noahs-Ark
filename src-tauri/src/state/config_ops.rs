@@ -58,6 +58,7 @@ impl AppState {
             &self.config.system_prompt,
             &ui.language,
         );
+        crate::i18n::set_ui_language(&ui.language);
         self.config.ui = ui;
         self.persist_config();
         Ok(())

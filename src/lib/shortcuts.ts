@@ -96,7 +96,7 @@ export function matchesCtrlShortcut(
   const normExpected = normalizeShortcutKeyChar(expected);
   if (!normExpected) return false;
 
-  // 1) 物理キーコード一致（Windows 日本語 IME の Process / 句読点変換を完全バイパス）
+  // 1) 物理キーコード一致（Windows の日本語 IME が key を "Process" や句読点に変えても一致させる）
   const expectedCode = expectedCodeForShortcut(normExpected);
   if (expectedCode && e.code === expectedCode && !e.shiftKey) {
     return true;

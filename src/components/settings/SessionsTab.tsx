@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../../lib/i18n";
 import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
-import type { DbStats, Session } from "../../types/llm";
+import { ConfirmButton } from "../ui/ConfirmButton";
+import { parseImportedSessionJson } from "../../lib/exportMarkdown";
+import type { DbStats } from "../../types/llm";
 import {
   GroupSheet,
   HAIRLINE_STYLE as hairline,
@@ -47,8 +49,9 @@ export function SessionsTab() {
   const handleImportJsonFile = async (file: File) => {
     try {
       const raw = await file.text();
-      const parsed = JSON.parse(raw) as Session;
-      await importSession(parsed);
+      // 形・型・件数の上限を検証してから取り込む（壊れた JSON や巨大なファイルをそのまま渡さない）
+      const parsed = parseImportedSessionJson(raw);
+      if (!(await importSession(parsed))) return;
       showToast(
         tr(
           lang,
@@ -57,14 +60,9 @@ export function SessionsTab() {
         ),
       );
     } catch (err) {
-      showToast(
-        tr(
-          lang,
-          `インポート失敗: ${err instanceof Error ? err.message : String(err)}`,
-          `Import failed: ${err instanceof Error ? err.message : String(err)}`,
-        ),
-        "info",
-      );
+      useChatStore
+        .getState()
+        .showError("チャットを読み込めませんでした", "Couldn't import the chat", err);
     }
   };
 
@@ -119,15 +117,15 @@ export function SessionsTab() {
                 className="mt-0.5 truncate font-mono text-[10.5px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                {sess.messageCount} msgs
+                {tr(lang, `${sess.messageCount} 件のメッセージ`, `${sess.messageCount} messages`)}
                 {sess.model ? ` · ${sess.model}` : ""}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  void archiveSession(sess.id, false);
+                onClick={async () => {
+                  if (!(await archiveSession(sess.id, false))) return;
                   showToast(
                     tr(
                       lang,
@@ -141,10 +139,9 @@ export function SessionsTab() {
               >
                 {tr(lang, "復元", "Restore")}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void deleteSession(sess.id);
+              <ConfirmButton
+                onConfirm={async () => {
+                  if (!(await deleteSession(sess.id))) return;
                   showToast(
                     tr(
                       lang,
@@ -155,9 +152,16 @@ export function SessionsTab() {
                   );
                 }}
                 className="rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
+                armedClassName="rounded-md border border-rose-500/60 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-400"
+                confirmTitle={tr(
+                  lang,
+                  "もう一度押すと完全に削除します（取り消せません）",
+                  "Click again to delete permanently. This can't be undone.",
+                )}
+                confirmLabel={tr(lang, "完全に削除", "Delete permanently")}
               >
                 {tr(lang, "削除", "Delete")}
-              </button>
+              </ConfirmButton>
             </div>
           </div>
         ))

@@ -77,10 +77,10 @@ pub async fn get_models(state: tauri::State<'_, SharedState>) -> Result<Vec<Stri
     };
     if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
         return Err(if is_en {
-            "[OFFLINE_MODE] Cannot fetch non-local model lists while Offline Mode is enabled."
+            "[OFFLINE_MODE] Cannot fetch non-local model lists while Offline Lock is on."
                 .to_string()
         } else {
-            "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外のモデル一覧を取得できません。"
+            "[OFFLINE_MODE] オフラインロック中はローカル以外のモデル一覧を取得できません。"
                 .to_string()
         });
     }
@@ -110,10 +110,10 @@ pub async fn check_connection(
             model_count: 0,
             models: Vec::new(),
             error: Some(if is_en {
-                "[OFFLINE_MODE] Cannot connect to non-local APIs while Offline Mode is enabled."
+                "[OFFLINE_MODE] Cannot connect to non-local APIs while Offline Lock is on."
                     .to_string()
             } else {
-                "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API へ接続できません。"
+                "[OFFLINE_MODE] オフラインロック中はローカル以外の API へ接続できません。"
                     .to_string()
             }),
             server_ctx_size: None,
@@ -708,8 +708,11 @@ pub async fn run_compare(
     };
     if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
         return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API で並列比較を実行できません。"
-                .to_string(),
+            crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中はローカル以外の API で並列比較を実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so comparisons can only use local APIs.",
+            )
+            .to_string(),
         );
     }
 
@@ -982,14 +985,28 @@ pub async fn execute_shell_command(
                 // Workspace が紐付いている場合は任意 cwd によるワークスペース外脱出を禁止
                 let safe = resolve_safe_workspace_path(&default_cwd, &custom, false)?;
                 if !safe.is_dir() {
-                    return Err("指定された作業ディレクトリが存在しません".to_string());
+                    return Err(crate::i18n::pick(
+                        "指定された作業フォルダが見つかりません",
+                        "The specified working folder doesn't exist",
+                    )
+                    .to_string());
                 }
                 Some(safe.to_string_lossy().to_string())
             } else {
                 let canon = std::fs::canonicalize(&custom)
-                    .map_err(|e| format!("作業ディレクトリの解決に失敗しました: {}", e))?;
+                    .map_err(|e| {
+                        crate::i18n::tr_fmt!(
+                            "作業フォルダのパスを解決できませんでした: {}",
+                            "Couldn't resolve the working folder: {}",
+                            e
+                        )
+                    })?;
                 if !canon.is_dir() {
-                    return Err("指定された作業ディレクトリが存在しません".to_string());
+                    return Err(crate::i18n::pick(
+                        "指定された作業フォルダが見つかりません",
+                        "The specified working folder doesn't exist",
+                    )
+                    .to_string());
                 }
                 Some(canon.to_string_lossy().to_string())
             }
@@ -1088,10 +1105,10 @@ pub async fn test_router_connection(
     };
     if offline_mode && !crate::config::is_local_llm_endpoint(&cfg.api_url) {
         return Err(if is_en {
-            "[OFFLINE_MODE] Cannot test a non-local Auto-Router endpoint while Offline Mode is enabled."
+            "[OFFLINE_MODE] Cannot test a non-local Auto-Router endpoint while Offline Lock is on."
                 .to_string()
         } else {
-            "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の Auto-Router へ接続テストできません。"
+            "[OFFLINE_MODE] オフラインロック中はローカル以外の Auto-Router へ接続テストできません。"
                 .to_string()
         });
     }
@@ -1299,8 +1316,11 @@ pub async fn compact_session(
         if guard.config.offline_mode && !crate::config::is_local_llm_endpoint(&guard.config.api_url)
         {
             return Err(
-                "[OFFLINE_MODE] 完全オフラインロック有効中はローカル以外の API で圧縮要約を実行できません。"
-                    .to_string(),
+                crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中はローカル以外の API で圧縮要約を実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so the conversation can only be compacted with a local API.",
+            )
+            .to_string(),
             );
         }
         guard.begin_compaction(&session_id, keep_recent.unwrap_or(4))?
@@ -1345,8 +1365,11 @@ pub async fn inspect_gguf(
         let offline = state.lock().await.config.offline_mode;
         if offline {
             return Err(
-                "[OFFLINE_MODE] 完全オフラインロック有効中はリモート GGUF URL を検査できません。"
-                    .to_string(),
+                crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中はリモート GGUF URL を検査できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so remote GGUF URLs can't be checked.",
+            )
+            .to_string(),
             );
         }
         let client = crate::hub::build_hub_http_client();
@@ -1589,8 +1612,11 @@ pub async fn search_hf_gguf_models(
 ) -> Result<Vec<crate::hub::HfGgufRepoResult>, String> {
     if state.lock().await.config.offline_mode {
         return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中は Hugging Face GGUF 検索を実行できません。"
-                .to_string(),
+            crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中は Hugging Face GGUF 検索を実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so Hugging Face search is unavailable.",
+            )
+            .to_string(),
         );
     }
     crate::hub::search_huggingface_gguf_models(
@@ -1646,8 +1672,11 @@ pub async fn download_hub_model(
 ) -> Result<String, String> {
     if state.lock().await.config.offline_mode {
         return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中は Model Hub ダウンロードを実行できません。"
-                .to_string(),
+            crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中は Model Hub ダウンロードを実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so models can't be downloaded.",
+            )
+            .to_string(),
         );
     }
     let cancel_rx = {
@@ -1721,8 +1750,11 @@ pub async fn check_llama_runtime_release(
 ) -> Result<crate::runtime_hub::RuntimeReleaseInfo, String> {
     if state.lock().await.config.offline_mode {
         return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中は最新ランタイム確認を実行できません。"
-                .to_string(),
+            crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中は最新ランタイム確認を実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so the latest runtime can't be checked.",
+            )
+            .to_string(),
         );
     }
     crate::runtime_hub::fetch_latest_llama_cpp_release(
@@ -1741,8 +1773,11 @@ pub async fn install_llama_runtime(
 ) -> Result<crate::runtime_hub::RuntimeInstallResult, String> {
     if state.lock().await.config.offline_mode {
         return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中はランタイム自動導入を実行できません。"
-                .to_string(),
+            crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中はランタイム自動導入を実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so the runtime can't be installed.",
+            )
+            .to_string(),
         );
     }
     let dl_id = crate::runtime_hub::RUNTIME_DOWNLOAD_ID.to_string();
@@ -1859,8 +1894,11 @@ pub async fn check_app_update(
 ) -> Result<crate::updater::AppUpdateInfo, String> {
     if state.lock().await.config.offline_mode {
         return Err(
-            "[OFFLINE_MODE] 完全オフラインロック有効中は更新確認を実行できません。"
-                .to_string(),
+            crate::i18n::pick(
+                "[OFFLINE_MODE] オフラインロック中は更新確認を実行できません。",
+                "[OFFLINE_MODE] Offline Lock is on, so updates can't be checked.",
+            )
+            .to_string(),
         );
     }
     let current_exe = std::env::current_exe()
@@ -1890,9 +1928,9 @@ pub async fn install_app_update(
     };
     if offline_mode {
         return Err(if is_en {
-            "[OFFLINE_MODE] Cannot install app updates while Offline Mode is enabled.".to_string()
+            "[OFFLINE_MODE] Cannot install app updates while Offline Lock is on.".to_string()
         } else {
-            "[OFFLINE_MODE] 完全オフラインロック有効中はアプリ更新を実行できません。".to_string()
+            "[OFFLINE_MODE] オフラインロック中はアプリ更新を実行できません。".to_string()
         });
     }
 

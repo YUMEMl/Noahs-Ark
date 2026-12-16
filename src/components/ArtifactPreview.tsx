@@ -5,7 +5,7 @@ import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
 
 /**
- * Claude Artifacts / ChatGPT Canvas 相当のサンドボックス・ライブプレビューパネル。
+ * 回答内の HTML / SVG をその場で表示するプレビューパネル。
  * iframe は `sandbox="allow-scripts"` のみ付与（`allow-same-origin` なし）のため
  * 親アプリの Tauri IPC や DOM / ストレージへ一切アクセスできない。
  */
@@ -21,7 +21,7 @@ export function ArtifactPreview() {
 
   const isSvg = artifact.language.toLowerCase() === "svg";
   const hasInlineScript = !isSvg && /<script[\s>]/i.test(artifact.code);
-  // プレビュー iframe から 127.0.0.1 ローカル推論サーバーや外部への通信・<base>乗っ取り・meta refresh を完全遮断
+  // プレビューからの通信（127.0.0.1 の推論サーバーを含む）、<base> の差し替え、meta refresh を CSP で止める
   const STRICT_ARTIFACT_CSP =
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; base-uri \'none\'; form-action \'none\';"/>';
   const sanitizeHtmlForPreview = (raw: string): string => {
@@ -87,7 +87,7 @@ export function ArtifactPreview() {
               }`}
             >
               <Eye className="h-3 w-3" />
-              Preview
+              {tr(lang, "プレビュー", "Preview")}
             </button>
             <button
               type="button"
@@ -103,7 +103,7 @@ export function ArtifactPreview() {
               }`}
             >
               <Code2 className="h-3 w-3" />
-              Code
+              {tr(lang, "コード", "Code")}
             </button>
           </div>
 

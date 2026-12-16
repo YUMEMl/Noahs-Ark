@@ -877,3 +877,42 @@ fn fresh_install_requires_language_setup_while_upgraded_db_skips_it() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn session_summary_updated_at_tracks_latest_message() {
+    let mut state = AppState::with_in_memory_db();
+    let sid = state.current_session_id.clone();
+    let summary = |state: &AppState| {
+        state
+            .list_sessions()
+            .into_iter()
+            .find(|s| s.id == sid)
+            .unwrap()
+    };
+
+    // メッセージがまだ無いときは作成時刻を返す
+    let fresh = summary(&state);
+    assert_eq!(fresh.updated_at, fresh.created_at);
+
+    state
+        .begin_user_turn(&sid, "質問".to_string(), vec![])
+        .unwrap();
+    {
+        let session = state.sessions.get_mut(&sid).unwrap();
+        session.created_at = "2020-01-01T00:00:00Z".to_string();
+        for (i, m) in session
+            .nodes
+            .iter_mut()
+            .chain(session.messages.iter_mut())
+            .enumerate()
+        {
+            m.created_at = if i == 0 {
+                "not a timestamp".to_string()
+            } else {
+                "2026-12-01T09:30:00+09:00".to_string()
+            };
+        }
+    }
+    // 読めない時刻は無視し、一番新しいメッセージの時刻を元の表記のまま返す
+    assert_eq!(summary(&state).updated_at, "2026-12-01T09:30:00+09:00");
+}

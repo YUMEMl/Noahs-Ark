@@ -1,6 +1,7 @@
 /**
- * 依存ゼロ・XSS 完全安全な軽量シンタックスハイライター（HTML 文字列ではなくトークン配列を返す）
- * テーマ CSS 変数 (--syn-kw / --syn-str / --syn-num / --syn-com / --syn-fn / --syn-type / --syn-op) と連動する
+ * 依存なしの軽量シンタックスハイライター。HTML 文字列ではなくトークン配列を返すので、
+ * 描画側は React のテキストとして出力でき、innerHTML を使わずに済む。
+ * 各トークンは MessageBubble で `syn-<kind>` クラスになり、index.css の同名ルールで色が付く。
  */
 
 export type SyntaxTokenKind =

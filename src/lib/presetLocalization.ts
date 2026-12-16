@@ -14,7 +14,10 @@ interface BuiltinPromptLocale {
 interface BuiltinParamLocale {
   defaultJaName: string;
   enName: string;
+  /** Rust が保存した説明文。一致するときだけ表示用の文に置き換える（ユーザーの編集は残す） */
   defaultJaDesc: string;
+  /** 日本語 UI で表示する説明文（保存済みの文より落ち着いた言い方にしたいときだけ指定） */
+  jaDesc?: string;
   enDesc: string;
 }
 
@@ -50,8 +53,8 @@ const BUILTIN_PARAM_LOCALES: Record<string, BuiltinParamLocale> = {
     defaultJaName: "コーディング / 厳密分析",
     enName: "Coding / Strict Analysis",
     defaultJaDesc: "低温・低ノイズで正確なコード生成とバグ解析に最適",
-    enDesc:
-      "Low-temperature, low-noise sampling ideal for accurate code and bug analysis",
+    jaDesc: "低めの温度で、正確なコード生成やバグ調査向け",
+    enDesc: "Low temperature for accurate code and debugging",
   },
   "preset-balanced": {
     defaultJaName: "バランス標準",
@@ -64,8 +67,8 @@ const BUILTIN_PARAM_LOCALES: Record<string, BuiltinParamLocale> = {
     enName: "Long-Form Anti-Repetition (DRY)",
     defaultJaDesc:
       "llama.cpp DRY サンプラー有効・長文のループ崩壊を強力に抑制",
-    enDesc:
-      "Enables llama.cpp DRY sampler to strongly prevent long-output repetition loops",
+    jaDesc: "長い回答で同じ文が繰り返されるのを抑えます（llama.cpp の DRY サンプラー）",
+    enDesc: "Reduces repetition in long replies (llama.cpp DRY sampler)",
   },
   "preset-creative": {
     defaultJaName: "発想・クリエイティブ",
@@ -137,9 +140,14 @@ export function localizeParamPreset(
   preset: ParamPreset,
   lang: LanguageMode,
 ): ParamPreset {
-  if (lang !== "en") return preset;
   const spec = BUILTIN_PARAM_LOCALES[preset.id];
   if (!spec) return preset;
+  if (lang !== "en") {
+    if (!spec.jaDesc || preset.description.trim() !== spec.defaultJaDesc) {
+      return preset;
+    }
+    return { ...preset, description: spec.jaDesc };
+  }
 
   const name =
     preset.name.trim() === spec.defaultJaName ? spec.enName : preset.name;

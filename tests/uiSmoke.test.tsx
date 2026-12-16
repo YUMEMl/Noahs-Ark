@@ -515,7 +515,7 @@ describe("UI component render smoke & design-system invariants", () => {
         />,
       );
       expect(pickerHtml).toContain(
-        lang === "ja" ? "ローカル GGUF 切替 (1)" : "Local GGUF Hot-Swap (1)",
+        lang === "ja" ? "このPCのモデル (1)" : "Models on this PC (1)",
       );
       expect(pickerHtml).toContain("Noahs-Ark-9B-Q6_K");
       expect(pickerHtml).not.toContain("mmproj");
@@ -563,7 +563,7 @@ describe("UI component render smoke & design-system invariants", () => {
         <QuickAskModal open onClose={() => {}} />,
       );
       expect(quickAskHtml).toContain(
-        lang === "ja" ? "画面キャプチャ" : "Capture Screen",
+        lang === "ja" ? "画面をキャプチャ" : "Capture screen",
       );
     }
 

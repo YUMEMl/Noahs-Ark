@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  ImageAttachment,
   MessageMetrics,
   PlanStep,
   PlanStepStatus,
@@ -260,6 +261,35 @@ export function parseImportedSessionJson(raw: string): Session {
       }));
   };
 
+  // Rust の ImageAttachment::validate と同じ条件（形式・接頭辞・サイズ・枚数）で画像を残す
+  const IMPORT_IMAGE_MIME = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+  ]);
+  const parseImages = (v: unknown): ImageAttachment[] => {
+    if (!Array.isArray(v)) return [];
+    return v
+      .filter((x): x is Record<string, unknown> =>
+        Boolean(x && typeof x === "object" && !Array.isArray(x)),
+      )
+      .filter(
+        (x) =>
+          typeof x.mimeType === "string" &&
+          IMPORT_IMAGE_MIME.has(x.mimeType) &&
+          typeof x.dataUrl === "string" &&
+          x.dataUrl.startsWith(`data:${x.mimeType};base64,`) &&
+          x.dataUrl.length <= 28 * 1024 * 1024,
+      )
+      .slice(0, 60)
+      .map((x) => ({
+        name: typeof x.name === "string" ? x.name.slice(0, 255) : "image",
+        mimeType: x.mimeType as string,
+        dataUrl: x.dataUrl as string,
+      }));
+  };
+
   const mapNodes = (arr: unknown[]): ChatMessage[] =>
     arr
       .filter((m): m is Record<string, unknown> =>
@@ -273,7 +303,7 @@ export function parseImportedSessionJson(raw: string): Session {
           : "user") as "user" | "assistant" | "system",
         content: typeof m.content === "string" ? m.content : "",
         reasoning: typeof m.reasoning === "string" ? m.reasoning : null,
-        images: [],
+        images: parseImages(m.images),
         metrics: parseMetrics(m.metrics),
         ragSources: parseRagSources(m.ragSources),
         toolCalls: parseToolCalls(m.toolCalls),

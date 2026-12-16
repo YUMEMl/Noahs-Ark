@@ -94,8 +94,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
     ui.accent === "indigo" || !ui.accent ? "blue" : ui.accent;
 
   const patchUi = async (patch: Partial<typeof ui>) => {
-    await updateUiPreferences({ ...ui, languageConfigured: true, ...patch });
-    onSavedPulse();
+    if (await updateUiPreferences({ ...ui, languageConfigured: true, ...patch })) onSavedPulse();
   };
 
   const handleCheckUpdate = async () => {
@@ -258,8 +257,8 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           <p className="text-xs font-medium">
             {tr(
               lang,
-              "閉じるボタンでシステムトレイへ常駐",
-              "Minimize to System Tray on Close",
+              "閉じてもタスクトレイで動かし続ける",
+              "Keep running in the tray when closed",
             )}
           </p>
           <p
@@ -268,8 +267,8 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           >
             {tr(
               lang,
-              "Alt+Shift+Space で OS のどこからでも Quick Ask を即座に呼び出せます",
-              "Keep running in tray and summon Quick Ask anytime with Alt+Shift+Space",
+              "ウィンドウを閉じてもバックグラウンドで動き続け、Alt+Shift+Space でクイック質問を開けます",
+              "The app keeps running in the background, and Alt+Shift+Space still opens Quick Ask",
             )}
           </p>
         </div>
@@ -289,11 +288,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
       >
         <div>
           <p className="text-xs font-medium">
-            {tr(
-              lang,
-              "完全オフラインロック（Airplane Mode）",
-              "Offline Lock (Airplane Mode)",
-            )}
+            {tr(lang, "オフラインロック", "Offline Lock")}
           </p>
           <p
             className="mt-0.5 text-[11px]"
@@ -301,21 +296,17 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           >
             {tr(
               lang,
-              "クラウド API・Web 検索・Model Hub 通信を Rust 層で一括遮断し、ローカル実行のみ許可します",
-              "Fail-closed lock in Rust: blocks cloud APIs, Web Search, and Hub downloads to guarantee local-only execution",
+              "クラウド API・Web 検索・モデルのダウンロードを遮断し、このPCの中だけで動かします",
+              "Blocks cloud APIs, web search, and model downloads so everything stays on this PC",
             )}
           </p>
         </div>
         <ToggleSwitch
           checked={Boolean(config.offlineMode)}
           onChange={(v) => {
-            void setOfflineMode(v).then(() => onSavedPulse());
+            void setOfflineMode(v).then((ok) => ok && onSavedPulse());
           }}
-          ariaLabel={tr(
-            lang,
-            "完全オフラインロック",
-            "Offline Lock (Airplane Mode)",
-          )}
+          ariaLabel={tr(lang, "オフラインロック", "Offline Lock")}
         />
       </div>
     </GroupSheet>
@@ -376,7 +367,9 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
                 </div>
               </div>
               <div className="flex items-center justify-between px-0.5">
-                <span className="text-xs font-medium">{t.label}</span>
+                <span className="text-xs font-medium">
+                  {lang === "en" ? t.labelEn : t.label}
+                </span>
                 {active && (
                   <Check
                     className="h-3.5 w-3.5"
@@ -570,7 +563,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
                 config.offlineMode
                   ? tr(
                       lang,
-                      "完全オフラインロック有効中は更新確認できません",
+                      "オフラインロック中は更新を確認できません",
                       "Disable Offline Lock to check for updates",
                     )
                   : undefined
