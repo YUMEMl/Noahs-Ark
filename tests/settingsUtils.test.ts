@@ -5,10 +5,12 @@ import {
   createSettingsHistory,
   deriveModelAliasFromPath,
   formatCompactCtx,
+  formatSamplingValue,
   goBackSettingsHistory,
   goForwardSettingsHistory,
   maskServerLogLine,
   notifyTurnCompletedIfBackground,
+  parseClampedFloat,
   pushSettingsHistory,
   withSyncedModelPath,
 } from "../src/lib/settingsUtils";
@@ -245,5 +247,23 @@ describe("v2.7.0 settings utilities & native features", () => {
       "C:\\models\\日本語モデル.gguf",
     );
     expect(nonAscii.modelAlias).toBe("");
+  });
+
+  test("parseClampedFloat and formatSamplingValue handle clamping, full-width input, and invalid strings", () => {
+    expect(parseClampedFloat("0.65", 0, 2)).toBe(0.65);
+    expect(parseClampedFloat("０．７５", 0, 2)).toBe(0.75);
+    expect(parseClampedFloat(".85", 0.01, 1)).toBe(0.85);
+    expect(parseClampedFloat("5", 0, 2)).toBe(2);
+    expect(parseClampedFloat("-1", 0, 2)).toBe(0);
+    expect(parseClampedFloat("0", 0.01, 1)).toBe(0.01);
+    expect(parseClampedFloat("0.955", 0.01, 1)).toBe(0.955);
+    expect(parseClampedFloat("", 0, 2)).toBeNull();
+    expect(parseClampedFloat("abc", 0, 2)).toBeNull();
+    expect(parseClampedFloat("0.6.5", 0, 2)).toBeNull();
+
+    expect(formatSamplingValue(0)).toBe("0.00");
+    expect(formatSamplingValue(0.6)).toBe("0.60");
+    expect(formatSamplingValue(0.85)).toBe("0.85");
+    expect(formatSamplingValue(0.955)).toBe("0.955");
   });
 });

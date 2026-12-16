@@ -263,6 +263,44 @@ export function withSyncedModelPath<
   };
 }
 
+/**
+ * Parses a decimal string (including Japanese full-width digits/dot),
+ * clamps it to [min, max], and rounds away floating-point noise.
+ */
+export function parseClampedFloat(
+  raw: string,
+  min: number,
+  max: number,
+  maxDecimals = 3,
+): number | null {
+  const normalized = raw
+    .trim()
+    .replace(/[０-９]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/[．。]/g, ".")
+    .replace(/[－ー]/g, "-")
+    .replace(/[＋]/g, "+");
+  if (!normalized) return null;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return null;
+  const parsed = Number.parseFloat(normalized);
+  if (!Number.isFinite(parsed)) return null;
+  const clamped = Math.min(max, Math.max(min, parsed));
+  const factor = 10 ** maxDecimals;
+  return Math.round(clamped * factor) / factor;
+}
+
+/**
+ * Formats a sampling parameter with at least 2 decimal places while preserving
+ * a 3rd decimal digit when manually entered (e.g. 0.6 -> "0.60", 0.955 -> "0.955").
+ */
+export function formatSamplingValue(value: number): string {
+  if (!Number.isFinite(value)) return "0.00";
+  const rounded = Math.round(value * 1000) / 1000;
+  const three = rounded.toFixed(3);
+  return three.endsWith("0") ? rounded.toFixed(2) : three;
+}
+
 export interface ExternalToolLaunchSnippets {
   claudeCli: string;
   opencodeCli: string;

@@ -1152,6 +1152,31 @@ select option {
   height: 5px;
 }
 
+.sampling-slider-input {
+  width: 4.1rem;
+  padding: 0.15rem 0.42rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.45rem;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.sampling-slider-input:hover {
+  border-color: var(--border-strong);
+}
+
+.sampling-slider-input:focus {
+  border-color: var(--accent-border);
+  background: var(--bg-surface);
+}
+
 .sampling-fields-grid {
   border-top-color: var(--border-subtle);
   padding-top: 1rem;

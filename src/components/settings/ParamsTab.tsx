@@ -16,6 +16,7 @@ import {
 } from "../../lib/presetLocalization";
 import { useChatStore } from "../../store/chatStore";
 import type { ModelParams, ParamPreset, ReasoningEffort } from "../../types/llm";
+import { SamplingNumberInput } from "../ui/SamplingNumberInput";
 import { SelectMenu } from "../ui/SelectMenu";
 import {
   DEFAULT_MODEL_PARAMS,
@@ -307,9 +308,23 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         <div className="sampling-slider-cell">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-medium">Temperature</span>
-            <span className="font-mono text-[11px]">
-              {tempDraft.toFixed(2)}
-            </span>
+            <SamplingNumberInput
+              value={tempDraft}
+              committedValue={activeParams.temperature}
+              min={0}
+              max={2}
+              step={0.01}
+              ariaLabel={tr(
+                lang,
+                "Temperature を数値で入力",
+                "Enter Temperature",
+              )}
+              onPreview={setTempDraft}
+              onCommit={(value) => {
+                setTempDraft(value);
+                void patchParams({ temperature: value });
+              }}
+            />
           </div>
           <input
             type="range"
@@ -325,7 +340,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             }}
             onBlur={(e) => {
               const value = Number(e.currentTarget.value);
-              if (Math.abs(value - activeParams.temperature) >= 0.001) {
+              if (Math.abs(value - activeParams.temperature) >= 0.0005) {
                 void patchParams({ temperature: value });
               }
             }}
@@ -344,9 +359,19 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
         <div className="sampling-slider-cell">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-medium">Top-P</span>
-            <span className="font-mono text-[11px]">
-              {topPDraft.toFixed(2)}
-            </span>
+            <SamplingNumberInput
+              value={topPDraft}
+              committedValue={activeParams.topP}
+              min={0.01}
+              max={1}
+              step={0.01}
+              ariaLabel={tr(lang, "Top-P を数値で入力", "Enter Top-P")}
+              onPreview={setTopPDraft}
+              onCommit={(value) => {
+                setTopPDraft(value);
+                void patchParams({ topP: value });
+              }}
+            />
           </div>
           <input
             type="range"
@@ -362,7 +387,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
             }}
             onBlur={(e) => {
               const value = Number(e.currentTarget.value);
-              if (Math.abs(value - activeParams.topP) >= 0.001) {
+              if (Math.abs(value - activeParams.topP) >= 0.0005) {
                 void patchParams({ topP: value });
               }
             }}

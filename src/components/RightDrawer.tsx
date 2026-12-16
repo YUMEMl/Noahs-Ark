@@ -29,6 +29,7 @@ import {
   type RagSourceHit,
 } from "../types/llm";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { SamplingNumberInput } from "./ui/SamplingNumberInput";
 import { SelectMenu } from "./ui/SelectMenu";
 
 type DrawerTab = "params" | "rag" | "memory" | "server" | "changes";
@@ -536,12 +537,21 @@ export function RightDrawer() {
                   <span style={{ color: "var(--text-secondary)" }}>
                     Temperature
                   </span>
-                  <span
-                    className="rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums"
-                    style={{ backgroundColor: "var(--nav-active-bg)" }}
-                  >
-                    {params.temperature.toFixed(2)}
-                  </span>
+                  <SamplingNumberInput
+                    value={params.temperature}
+                    committedValue={params.temperature}
+                    min={0}
+                    max={2}
+                    step={0.01}
+                    ariaLabel={tr(
+                      lang,
+                      "Temperature を数値で入力",
+                      "Enter Temperature",
+                    )}
+                    onCommit={(value) =>
+                      void updateParams({ ...params, temperature: value })
+                    }
+                  />
                 </div>
                 <input
                   type="range"
@@ -565,12 +575,17 @@ export function RightDrawer() {
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-[11px]">
                   <span style={{ color: "var(--text-secondary)" }}>Top-P</span>
-                  <span
-                    className="rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums"
-                    style={{ backgroundColor: "var(--nav-active-bg)" }}
-                  >
-                    {params.topP.toFixed(2)}
-                  </span>
+                  <SamplingNumberInput
+                    value={params.topP}
+                    committedValue={params.topP}
+                    min={0.01}
+                    max={1}
+                    step={0.01}
+                    ariaLabel={tr(lang, "Top-P を数値で入力", "Enter Top-P")}
+                    onCommit={(value) =>
+                      void updateParams({ ...params, topP: value })
+                    }
+                  />
                 </div>
                 <input
                   type="range"
