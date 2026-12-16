@@ -10,7 +10,9 @@ export type ContextMenuAction =
   | "selectAll"
   | "openLink"
   | "copyLink"
-  | "copyMarkdown";
+  | "copyMarkdown"
+  | "copyImage"
+  | "saveImage";
 
 export interface ContextMenuItem {
   action: ContextMenuAction;
@@ -31,6 +33,8 @@ export interface ContextTarget {
   linkHref: string | null;
   /** The pointer is on a chat message whose Markdown source can be copied. */
   inMessage: boolean;
+  /** The pointer is on a loaded image. */
+  image: boolean;
 }
 
 /** Groups of items, separated by a divider. Empty when no menu should open. */
@@ -47,6 +51,12 @@ export function contextMenuGroups(target: ContextTarget): ContextMenuItem[][] {
     ];
   }
   const groups: ContextMenuItem[][] = [];
+  if (target.image) {
+    groups.push([
+      { action: "copyImage", enabled: true },
+      { action: "saveImage", enabled: true },
+    ]);
+  }
   if (target.linkHref) {
     groups.push([
       { action: "openLink", enabled: true },
@@ -55,7 +65,10 @@ export function contextMenuGroups(target: ContextTarget): ContextMenuItem[][] {
   }
   const copyGroup: ContextMenuItem[] = [];
   if (target.hasSelection) copyGroup.push({ action: "copy", enabled: true });
-  if (target.inMessage) copyGroup.push({ action: "copyMarkdown", enabled: true });
+  // An image is not the message's text: copying Markdown there would surprise.
+  if (target.inMessage && !target.image) {
+    copyGroup.push({ action: "copyMarkdown", enabled: true });
+  }
   if (copyGroup.length > 0) groups.push(copyGroup);
   return groups;
 }

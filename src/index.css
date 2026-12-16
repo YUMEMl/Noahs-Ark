@@ -746,6 +746,28 @@ select option {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
+/* During a panel drag: follow the pointer 1:1 (no width easing), keep the resize
+   cursor everywhere, and do not select text the pointer passes over. */
+html.is-panel-resizing,
+html.is-panel-resizing * {
+  cursor: col-resize !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+html.is-panel-resizing .app-sidebar-shell,
+html.is-panel-resizing .right-drawer-shell,
+html.is-panel-resizing .titlebar-app-sidebar {
+  transition: none !important;
+}
+
+html.is-panel-resizing .panel-resize-handle::after {
+  left: 2px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
 .chat-empty-state {
   padding-inline: clamp(1rem, 4vw, 2.5rem);
 }
@@ -2207,4 +2229,9 @@ header[data-tauri-drag-region],
   color: var(--text-muted);
   font-family: inherit;
   font-size: 11.5px;
+}
+
+/* The HF search field has its own clear button. */
+.hf-search-input::-webkit-search-cancel-button {
+  display: none;
 }

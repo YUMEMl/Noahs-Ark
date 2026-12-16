@@ -14,6 +14,7 @@ const base: ContextTarget = {
   hasSelection: false,
   linkHref: null,
   inMessage: false,
+  image: false,
 };
 
 const actions = (t: ContextTarget) =>
@@ -67,6 +68,13 @@ describe("context menu model", () => {
     expect(actions({ ...base, inMessage: true, linkHref: "https://example.com" })).toEqual([
       ["openLink", "copyLink"],
       ["copyMarkdown"],
+    ]);
+  });
+
+  test("images offer Copy image and Save image, never the message's Markdown", () => {
+    expect(actions({ ...base, image: true })).toEqual([["copyImage", "saveImage"]]);
+    expect(actions({ ...base, image: true, inMessage: true })).toEqual([
+      ["copyImage", "saveImage"],
     ]);
   });
 

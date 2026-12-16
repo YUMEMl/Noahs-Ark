@@ -1474,6 +1474,108 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("External browser task error: {}", e))?
 }
 
+const MAX_SAVED_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// Turn the page's suggested name (percent-encoded in a header) into a safe Windows
+/// file name ending in `.png`. Only a suggestion: the user picks the folder and can rename.
+pub fn sanitize_image_file_name(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                decoded.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[i]);
+        i += 1;
+    }
+    let text = String::from_utf8_lossy(&decoded);
+    let cleaned: String = text
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
+        .take(100)
+        .collect();
+    let stem = cleaned.trim().trim_matches('.').trim();
+    let stem = stem
+        .strip_suffix(".png")
+        .or_else(|| stem.strip_suffix(".PNG"))
+        .unwrap_or(stem)
+        .trim();
+    if stem.is_empty() {
+        "image.png".to_string()
+    } else {
+        format!("{}.png", stem)
+    }
+}
+
+/// Save a chat image. The page sends PNG bytes as the raw body; the path comes only from
+/// the native Save dialog shown here, so the page can never choose where a file is written.
+/// Returns false when the user cancels.
+#[tauri::command]
+pub async fn save_image_file(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    // Raw body over the custom-protocol IPC; a JSON number array when Tauri falls back
+    // to postMessage (which cannot carry binary).
+    let bytes: Vec<u8> = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(items)) => {
+            if items.len() > MAX_SAVED_IMAGE_BYTES {
+                return Err("Image is larger than 64 MiB".to_string());
+            }
+            items
+                .iter()
+                .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+                .collect::<Option<Vec<u8>>>()
+                .ok_or_else(|| "Image data is not a byte array".to_string())?
+        }
+        _ => return Err("Expected PNG bytes".to_string()),
+    };
+    if bytes.len() > MAX_SAVED_IMAGE_BYTES {
+        return Err("Image is larger than 64 MiB".to_string());
+    }
+    if !bytes.starts_with(PNG_SIGNATURE) {
+        return Err("Only PNG images can be saved".to_string());
+    }
+    let name = sanitize_image_file_name(
+        request
+            .headers()
+            .get("x-file-name")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("image.png"),
+    );
+    let data = bytes;
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name(name)
+        .add_filter("PNG", &["png"])
+        .save_file(move |path| {
+            let _ = tx.send(path);
+        });
+    let Some(path) = rx.await.map_err(|_| "Save dialog closed unexpectedly".to_string())? else {
+        return Ok(false);
+    };
+    let path = path.into_path().map_err(|e| format!("Invalid save path: {}", e))?;
+    tokio::task::spawn_blocking(move || std::fs::write(&path, data))
+        .await
+        .map_err(|e| format!("Save task error: {}", e))?
+        .map_err(|e| format!("Could not save the image: {}", e))?;
+    Ok(true)
+}
+
 #[tauri::command]
 pub async fn get_hub_catalog() -> Vec<crate::hub::HubCatalogItem> {
     crate::hub::default_hub_catalog()
@@ -1978,4 +2080,34 @@ pub async fn install_app_update(
     }
 
     run_result
+}
+
+#[cfg(test)]
+mod save_image_tests {
+    use super::sanitize_image_file_name;
+
+    #[test]
+    fn keeps_the_attachment_name_with_a_png_extension() {
+        assert_eq!(sanitize_image_file_name("screenshot.png"), "screenshot.png");
+        assert_eq!(sanitize_image_file_name("chart"), "chart.png");
+        // Percent-encoded Japanese from encodeURIComponent.
+        assert_eq!(
+            sanitize_image_file_name("%E5%86%99%E7%9C%9F.png"),
+            "写真.png"
+        );
+    }
+
+    #[test]
+    fn strips_path_separators_and_reserved_characters() {
+        assert_eq!(sanitize_image_file_name("..%2F..%2Fevil.png"), "evil.png");
+        assert_eq!(sanitize_image_file_name("C:%5Ctemp%5Ca*b?.png"), "Ctempab.png");
+        assert_eq!(sanitize_image_file_name("a%0Ab"), "ab.png");
+    }
+
+    #[test]
+    fn falls_back_to_image_png() {
+        assert_eq!(sanitize_image_file_name(""), "image.png");
+        assert_eq!(sanitize_image_file_name("..."), "image.png");
+        assert_eq!(sanitize_image_file_name("%ZZ"), "%ZZ.png");
+    }
 }

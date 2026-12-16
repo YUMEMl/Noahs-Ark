@@ -316,6 +316,7 @@ fn main() {
             commands::compact_session,
             commands::inspect_gguf,
             commands::open_external_url,
+            commands::save_image_file,
             commands::get_hub_catalog,
             commands::search_hf_gguf_models,
             commands::capture_screen_image,

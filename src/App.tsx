@@ -109,7 +109,10 @@ interface ResizeHandleProps {
   min: number;
   max: number;
   lang: "ja" | "en";
+  /** Live drag: called at most once per animation frame. */
   onResize: (clientX: number) => void;
+  /** Drag finished: commit the width to React state. */
+  onResizeEnd: () => void;
   onNudge: (delta: number) => void;
   onReset: () => void;
 }
@@ -121,9 +124,25 @@ function ResizeHandle({
   max,
   lang,
   onResize,
+  onResizeEnd,
   onNudge,
   onReset,
 }: ResizeHandleProps) {
+  const frameRef = useRef<number | null>(null);
+  const pendingXRef = useRef(0);
+
+  const finishDrag = (target: HTMLDivElement, pointerId: number) => {
+    if (!target.hasPointerCapture(pointerId)) return;
+    target.releasePointerCapture(pointerId);
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+      onResize(pendingXRef.current);
+    }
+    document.documentElement.classList.remove("is-panel-resizing");
+    onResizeEnd();
+  };
+
   return (
     <div
       className={`panel-resize-handle panel-resize-handle-${side}`}
@@ -140,19 +159,24 @@ function ResizeHandle({
       tabIndex={0}
       title={tr(lang, "ドラッグして幅を調整・ダブルクリックで初期化", "Drag to resize · double-click to reset")}
       onPointerDown={(event) => {
+        if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
+        // Width transitions, text selection and per-element cursors all fight a drag.
+        document.documentElement.classList.add("is-panel-resizing");
       }}
       onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          onResize(event.clientX);
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        pendingXRef.current = event.clientX;
+        if (frameRef.current === null) {
+          frameRef.current = requestAnimationFrame(() => {
+            frameRef.current = null;
+            onResize(pendingXRef.current);
+          });
         }
       }}
-      onPointerUp={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-      }}
+      onPointerUp={(event) => finishDrag(event.currentTarget, event.pointerId)}
+      onPointerCancel={(event) => finishDrag(event.currentTarget, event.pointerId)}
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
@@ -264,12 +288,35 @@ export default function App() {
   const isCompareRunning =
     compareResults.left.isStreaming || compareResults.right.isStreaming;
 
+  // While a panel edge is dragged, its width is written straight to the DOM so the
+  // chat (which re-renders with App) is not rebuilt on every pointer move. React state
+  // and localStorage take the final width once, when the drag ends.
+  const sidebarShellRef = useRef<HTMLDivElement>(null);
+  const sidebarTitlebarRef = useRef<HTMLDivElement>(null);
+  const inspectorShellRef = useRef<HTMLDivElement>(null);
+  const liveSidebarWidthRef = useRef<number | null>(null);
+  const liveInspectorWidthRef = useRef<number | null>(null);
+
   const resizeSidebarTo = (clientX: number) => {
     const max = Math.min(
       SIDEBAR_WIDTH_MAX,
       window.innerWidth - (rightDrawerOpen ? INSPECTOR_WIDTH_MIN : 0) - 340,
     );
-    setSidebarWidth(clampPanelWidth(clientX, SIDEBAR_WIDTH_MIN, max));
+    const width = clampPanelWidth(clientX, SIDEBAR_WIDTH_MIN, max);
+    liveSidebarWidthRef.current = width;
+    const px = `${width}px`;
+    const shell = sidebarShellRef.current;
+    if (shell) {
+      shell.style.width = px;
+      const aside = shell.querySelector<HTMLElement>(".app-sidebar");
+      if (aside) aside.style.width = px;
+    }
+    if (sidebarTitlebarRef.current) sidebarTitlebarRef.current.style.width = px;
+  };
+  const commitSidebarWidth = () => {
+    const width = liveSidebarWidthRef.current;
+    liveSidebarWidthRef.current = null;
+    if (width !== null) setSidebarWidth(width);
   };
   const resizeInspectorTo = (clientX: number) => {
     const viewportWidth = window.innerWidth;
@@ -278,9 +325,14 @@ export default function App() {
       viewportWidth <= 720
         ? Math.min(INSPECTOR_WIDTH_MAX, viewportWidth * 0.82)
         : Math.min(INSPECTOR_WIDTH_MAX, available);
-    setInspectorWidth(
-      clampPanelWidth(viewportWidth - clientX, INSPECTOR_WIDTH_MIN, max),
-    );
+    const width = clampPanelWidth(viewportWidth - clientX, INSPECTOR_WIDTH_MIN, max);
+    liveInspectorWidthRef.current = width;
+    if (inspectorShellRef.current) inspectorShellRef.current.style.width = `${width}px`;
+  };
+  const commitInspectorWidth = () => {
+    const width = liveInspectorWidthRef.current;
+    liveInspectorWidthRef.current = null;
+    if (width !== null) setInspectorWidth(width);
   };
 
   // Warm up the lazily loaded panels once the UI is idle, so the first open of
@@ -740,6 +792,7 @@ export default function App() {
         ) : (
           <>
             <div
+              ref={sidebarTitlebarRef}
               data-tauri-drag-region
               className="titlebar-app-sidebar flex h-full shrink-0 items-center gap-1.5 overflow-hidden px-3"
               style={
@@ -1002,6 +1055,7 @@ export default function App() {
         <>
           <div className="workspace-layout animate-view-in flex min-h-0 flex-1 overflow-hidden select-text">
             <div
+              ref={sidebarShellRef}
               className={`app-sidebar-shell${sidebarCollapsed ? " is-collapsed" : ""}`}
               style={{
                 width: sidebarCollapsed ? 0 : sidebarWidth,
@@ -1031,6 +1085,7 @@ export default function App() {
                   )}
                   lang={lang}
                   onResize={resizeSidebarTo}
+                  onResizeEnd={commitSidebarWidth}
                   onNudge={(delta) =>
                     setSidebarWidth((width) =>
                       clampPanelWidth(
@@ -1088,6 +1143,7 @@ export default function App() {
               </Suspense>
             )}
             <div
+              ref={inspectorShellRef}
               className={`right-drawer-shell${rightDrawerOpen ? " is-open" : ""}`}
               style={{
                 width: rightDrawerOpen ? inspectorWidth : 0,
@@ -1123,6 +1179,7 @@ export default function App() {
                   )}
                   lang={lang}
                   onResize={resizeInspectorTo}
+                  onResizeEnd={commitInspectorWidth}
                   onNudge={(delta) =>
                     setInspectorWidth((width) =>
                       clampPanelWidth(

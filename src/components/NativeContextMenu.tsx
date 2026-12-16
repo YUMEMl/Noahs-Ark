@@ -21,6 +21,7 @@ interface OpenMenu {
   linkHref: string | null;
   selectionText: string;
   markdown: string | null;
+  image: HTMLImageElement | null;
 }
 
 const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "email", "tel", "password", "number", ""]);
@@ -64,7 +65,40 @@ function label(lang: LanguageMode, action: ContextMenuAction): string {
       return tr(lang, "リンクをコピー", "Copy link");
     case "copyMarkdown":
       return tr(lang, "Markdown としてコピー", "Copy as Markdown");
+    case "copyImage":
+      return tr(lang, "画像をコピー", "Copy image");
+    case "saveImage":
+      return tr(lang, "画像を保存...", "Save image as...");
   }
+}
+
+/** A fully loaded image under the pointer (attachments, chat images, the lightbox). */
+function loadedImageAt(el: Element | null): HTMLImageElement | null {
+  const img = el?.closest("img");
+  return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+/**
+ * Re-encode the image as PNG at its natural size. Chat images are data: or blob: URLs
+ * (the CSP allows no others), so the canvas is never tainted; PNG is what the Windows
+ * clipboard and the save dialog both expect.
+ */
+function imageToPng(img: HTMLImageElement): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.reject(new Error("Canvas is unavailable"));
+  ctx.drawImage(img, 0, 0);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG encode failed"))), "image/png"),
+  );
+}
+
+/** Suggested file name: the attachment's own name with a .png extension. */
+function imageFileName(img: HTMLImageElement): string {
+  const base = (img.alt || "image").trim().replace(/\.[a-z0-9]{1,5}$/i, "") || "image";
+  return `${base}.png`;
 }
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
@@ -79,8 +113,8 @@ const SHORTCUTS: Partial<Record<ContextMenuAction, string>> = {
 /**
  * The app's own right-click menu. WebView2's browser menu is disabled natively
  * (src-tauri/src/native_webview.rs), so text fields get Cut / Copy / Paste / Select all,
- * selected text gets Copy, links get Open in browser / Copy link, chat messages get
- * Copy as Markdown, and anything else gets no menu.
+ * selected text gets Copy, links get Open in browser / Copy link, images get Copy image /
+ * Save image, chat messages get Copy as Markdown, and anything else gets no menu.
  */
 export function NativeContextMenu() {
   const lang = useChatStore((s) => resolveLanguage(s.config?.ui.language));
@@ -113,6 +147,7 @@ export function NativeContextMenu() {
         ? null
         : externalLinkHref(target?.closest("a[href]")?.getAttribute("href"));
       const markdown = field ? null : messageMarkdownAt(target);
+      const image = field ? null : loadedImageAt(target);
 
       const groups = contextMenuGroups({
         editable: field !== null,
@@ -121,6 +156,7 @@ export function NativeContextMenu() {
         hasSelection: selectionText.trim().length > 0,
         linkHref,
         inMessage: markdown !== null,
+        image: image !== null,
       });
       if (groups.length === 0) {
         close();
@@ -134,7 +170,7 @@ export function NativeContextMenu() {
         x = rect.left + 12;
         y = rect.top + Math.min(rect.height, 24);
       }
-      setMenu({ x, y, groups, field, linkHref, selectionText, markdown });
+      setMenu({ x, y, groups, field, linkHref, selectionText, markdown, image });
       setActive(-1);
       setPos(null);
     };
@@ -156,7 +192,7 @@ export function NativeContextMenu() {
   const run = useCallback(
     async (action: ContextMenuAction) => {
       if (!menu) return;
-      const { field, linkHref, selectionText, markdown } = menu;
+      const { field, linkHref, selectionText, markdown, image } = menu;
       close();
       if (field) field.focus();
       try {
@@ -189,12 +225,38 @@ export function NativeContextMenu() {
           case "copyMarkdown":
             if (markdown) await navigator.clipboard.writeText(markdown);
             break;
+          case "copyImage":
+            if (image) {
+              const png = await imageToPng(image);
+              await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+            }
+            break;
+          case "saveImage":
+            if (image) {
+              const png = await imageToPng(image);
+              await tauriApi.saveImageFile(
+                new Uint8Array(await png.arrayBuffer()),
+                imageFileName(image),
+              );
+            }
+            break;
         }
-      } catch {
-        // Clipboard or shell refused: the menu simply does nothing, like a disabled item.
+      } catch (err) {
+        // Text actions fail quietly, like a disabled item. Image copy / save are slower,
+        // explicit operations, so say why they did not happen.
+        if (action === "copyImage" || action === "saveImage") {
+          const detail = err instanceof Error ? err.message : String(err);
+          useChatStore
+            .getState()
+            .showToast(
+              tr(lang, `画像を${action === "copyImage" ? "コピー" : "保存"}できませんでした: ${detail}`,
+                `Could not ${action === "copyImage" ? "copy" : "save"} the image: ${detail}`),
+              "info",
+            );
+        }
       }
     },
-    [menu, close],
+    [menu, close, lang],
   );
 
   const flat = useMemo(() => (menu ? menu.groups.flat() : []), [menu]);

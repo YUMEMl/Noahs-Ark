@@ -1,4 +1,4 @@
-import { Check, Cpu, Download, Package, Search, X } from "lucide-react";
+import { Check, ChevronDown, Cpu, Download, ExternalLink, Package, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { tr } from "../lib/i18n";
 import {
@@ -20,6 +20,14 @@ import type {
 } from "../types/llm";
 
 const RUNTIME_DOWNLOAD_ID = "runtime-llama-cpp";
+const HF_SEARCH_LIMIT = 10;
+/** Files shown per repository before "Show all". Most repos list 10-30 quantizations. */
+const HF_FILES_COLLAPSED = 4;
+
+type HfFitState =
+  | { loading: true }
+  | { loading: false; report: VramFitReport }
+  | { loading: false; error: string };
 
 interface ModelHubPanelProps {
   lang: LanguageMode;
@@ -64,6 +72,8 @@ export function ModelHubPanel({
   const [hfResults, setHfResults] = useState<HfGgufRepoResult[]>([]);
   const [hfError, setHfError] = useState<string | null>(null);
   const [hfSearched, setHfSearched] = useState(false);
+  const [hfFits, setHfFits] = useState<Record<string, HfFitState>>({});
+  const [hfExpanded, setHfExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!userPickedBackend) {
@@ -152,13 +162,36 @@ export function ModelHubPanel({
     setHfSearching(true);
     setHfError(null);
     try {
-      const res = await tauriApi.searchHfGgufModels(q, 6);
+      const res = await tauriApi.searchHfGgufModels(q, HF_SEARCH_LIMIT);
       setHfResults(res);
       setHfSearched(true);
+      setHfExpanded({});
     } catch (err) {
       setHfError(err instanceof Error ? err.message : String(err));
     } finally {
       setHfSearching(false);
+    }
+  };
+
+  const clearHfSearch = () => {
+    setHfQuery("");
+    setHfResults([]);
+    setHfSearched(false);
+    setHfError(null);
+  };
+
+  // Fit check for one search result, shown under that file instead of in the
+  // VRAM panel further up the page (which would leave the result off screen).
+  const handleCheckHfFit = async (file: HfGgufFileEntry) => {
+    setHfFits((prev) => ({ ...prev, [file.id]: { loading: true } }));
+    try {
+      const report = await tauriApi.inspectGguf(file.url, inspectCtx, inspectKv, gpuVramGb);
+      setHfFits((prev) => ({ ...prev, [file.id]: { loading: false, report } }));
+    } catch (err) {
+      setHfFits((prev) => ({
+        ...prev,
+        [file.id]: { loading: false, error: err instanceof Error ? err.message : String(err) },
+      }));
     }
   };
 
@@ -627,14 +660,20 @@ export function ModelHubPanel({
         </div>
         <div className="space-y-3 p-4 text-xs">
           <div className="flex flex-wrap gap-2">
+            <div className="relative min-w-[220px] flex-1">
             <input
-              type="text"
+              type="search"
               value={hfQuery}
               onChange={(e) => setHfQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") {
                   e.preventDefault();
                   void handleSearchHf();
+                } else if (e.key === "Escape" && hfQuery) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  clearHfSearch();
                 }
               }}
               placeholder={tr(
@@ -642,9 +681,22 @@ export function ModelHubPanel({
                 "モデル名やキーワード（例: Qwen3 9B, Gemma 3, DeepSeek R1）",
                 "Search GGUF repos (e.g. Qwen3 9B, Gemma 3, DeepSeek R1)",
               )}
-              className="min-w-[220px] flex-1 rounded-md border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+              className="hf-search-input w-full rounded-md border py-1.5 pl-2.5 pr-7 text-xs outline-none focus:border-[var(--accent)]"
               style={inputStyle}
             />
+            {hfQuery && (
+              <button
+                type="button"
+                onClick={clearHfSearch}
+                className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded transition hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+                style={{ color: "var(--text-muted)" }}
+                title={tr(lang, "検索をクリア (Esc)", "Clear search (Esc)")}
+                aria-label={tr(lang, "検索をクリア", "Clear search")}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            </div>
             <button
               type="button"
               disabled={hfSearching || !hfQuery.trim()}
@@ -673,7 +725,20 @@ export function ModelHubPanel({
 
           {hfResults.length > 0 && (
             <div className="space-y-2.5">
-              {hfResults.map((repo) => (
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {tr(
+                  lang,
+                  `${hfResults.length} 件（ダウンロード数順）。「事前診断」は ctx ${inspectCtx.toLocaleString()}・KV ${inspectKv} で、GPU に収まるかを調べます。`,
+                  `${hfResults.length} repositories, most downloaded first. Check Fit tests ctx ${inspectCtx.toLocaleString()} with ${inspectKv} KV against your GPU.`,
+                )}
+              </p>
+              {hfResults.map((repo) => {
+                const expanded = hfExpanded[repo.repoId] ?? false;
+                const visibleFiles = expanded
+                  ? repo.files
+                  : repo.files.slice(0, HF_FILES_COLLAPSED);
+                const hiddenCount = repo.files.length - visibleFiles.length;
+                return (
                 <div
                   key={repo.repoId}
                   className="rounded-xl border p-3"
@@ -683,19 +748,29 @@ export function ModelHubPanel({
                   }}
                 >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold">
-                      {repo.repoId}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void tauriApi.openExternalUrl(`https://huggingface.co/${repo.repoId}`)
+                      }
+                      className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-semibold hover:underline"
+                      title={tr(lang, "Hugging Face で開く", "Open on Hugging Face")}
+                    >
+                      <span className="truncate">{repo.repoId}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-60" />
+                    </button>
                     <span
                       className="font-mono text-[10.5px]"
                       style={{ color: "var(--text-muted)" }}
                     >
                       DL {repo.downloads.toLocaleString()} · ★ {repo.likes.toLocaleString()}
+                      {repo.updatedAt ? ` · ${repo.updatedAt.slice(0, 10)}` : ""}
                     </span>
                   </div>
                   <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-                    {repo.files.map((file) => {
+                    {visibleFiles.map((file) => {
                       const prog = downloads[file.id];
+                      const fit = hfFits[file.id];
                       const isDownloading =
                         prog?.phase === "downloading" || prog?.phase === "verifying";
                       return (
@@ -733,14 +808,14 @@ export function ModelHubPanel({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setInspectTarget(file.url);
-                                  void handleInspect(file.url);
-                                }}
-                                className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
+                                disabled={fit?.loading}
+                                onClick={() => void handleCheckHfFit(file)}
+                                className="rounded-md border px-2 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05] disabled:opacity-50"
                                 style={{ borderColor: "var(--border-subtle)" }}
                               >
-                                {tr(lang, "事前診断", "Check Fit")}
+                                {fit?.loading
+                                  ? tr(lang, "診断中...", "Checking...")
+                                  : tr(lang, "事前診断", "Check Fit")}
                               </button>
                               {isDownloading ? (
                                 <button
@@ -779,6 +854,42 @@ export function ModelHubPanel({
                               )}
                             </div>
                           </div>
+
+                          {fit && !fit.loading && (
+                            "error" in fit ? (
+                              <p className="text-[10.5px] text-rose-400">{fit.error}</p>
+                            ) : (
+                              <div
+                                className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px]"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-sans font-medium ${
+                                    fit.report.fitStatus === "fits_comfortably"
+                                      ? "bg-emerald-500/15 text-emerald-500"
+                                      : fit.report.fitStatus === "tight_fit"
+                                        ? "bg-amber-500/15 text-amber-500"
+                                        : "bg-rose-500/15 text-rose-500"
+                                  }`}
+                                >
+                                  {fit.report.fitStatus === "fits_comfortably"
+                                    ? tr(lang, "余裕で動作", "Fits comfortably")
+                                    : fit.report.fitStatus === "tight_fit"
+                                      ? tr(lang, "ギリギリ収まる", "Tight fit")
+                                      : tr(lang, "VRAM 超過", "Too big for VRAM")}
+                                </span>
+                                <span>
+                                  {fit.report.totalVramGb} / {fit.report.availableVramGb} GB
+                                </span>
+                                <span style={{ color: "var(--text-muted)" }}>
+                                  {tr(lang, "重み", "weights")} {fit.report.weightsGb} GB ·{" "}
+                                  {tr(lang, "推奨", "recommended")} ctx{" "}
+                                  {fit.report.recommendedCtx.toLocaleString()} · kv{" "}
+                                  {fit.report.recommendedKvType}
+                                </span>
+                              </div>
+                            )
+                          )}
 
                           {prog && prog.phase !== "cancelled" && (
                             <div className="space-y-1">
@@ -821,8 +932,30 @@ export function ModelHubPanel({
                       );
                     })}
                   </div>
+                  {(hiddenCount > 0 || expanded) && repo.files.length > HF_FILES_COLLAPSED && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHfExpanded((prev) => ({ ...prev, [repo.repoId]: !expanded }))
+                      }
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition hover:bg-black/[0.05] dark:hover:bg-white/[0.05]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
+                      />
+                      {expanded
+                        ? tr(lang, "折りたたむ", "Show fewer")
+                        : tr(
+                            lang,
+                            `残り ${hiddenCount} ファイルを表示`,
+                            `Show ${hiddenCount} more files`,
+                          )}
+                    </button>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
