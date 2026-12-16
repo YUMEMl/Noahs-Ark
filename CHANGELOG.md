@@ -2,6 +2,46 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.11] - 2026-12-17
+
+### Added
+- **Restart Notice for Server Settings (`server.rs`, `commands.rs`, `LocalServerSection.tsx`)**:
+  - The server manager remembers the arguments it launched the main and router `llama-server` with; the new `get_server_restart_pending` command compares them with what the saved settings would produce, so **Settings → Local server** shows "Changes aren't applied yet" with a **Restart** button only when a restart would change something (never for attached external servers).
+- **Image Copy / Save (`NativeContextMenu.tsx`, `commands.rs`)**:
+  - Right-clicking an image offers **Copy image** and **Save image as…**. Saving goes through the new `save_image_file` command: the page sends PNG bytes only, Rust shows the native Save dialog, checks the PNG signature, caps the size at 64 MiB and sanitizes the suggested name.
+- **Copy as Markdown (`MessageBubble.tsx`, `NativeContextMenu.tsx`)**:
+  - Right-clicking a message copies it as Markdown: your text as typed, or the answer without its thinking.
+- **Chat Row Menu (`Sidebar.tsx`)**:
+  - Each chat has one **…** button, also opened by right-click, with **Pin / Rename / Archive / Delete**; delete is a two-step button inside the menu.
+- **Models Page on the Website (`site/models/`)**:
+  - A dedicated page for Noah's Ark 9B v4 and Router 126M; the landing page is about the app, and the site gains a light / dark toggle that follows the OS until you pick one.
+
+### Changed & Improved
+- **Settings Reorganized (`SettingsModal.tsx`, `settingsNav.ts`, `settings/`)**:
+  - Three groups (App / Assistant / Models), with **Local server** as its own page; advanced server flags, logs and external-tool commands are folded away, and **Models** leads with recommended models, then Hugging Face search, fit check and runtime.
+  - "Context length" now means the server's `-c` only; the per-chat limit is "Max history sent to the model".
+- **Errors and Confirmations (`chatStore.ts`, `ConfirmButton.tsx`, `i18n.rs`)**:
+  - Failed saves, renames, deletes and imports show a toast that says what failed and why, and "Saved" appears only after a save succeeds; Rust errors follow the UI language.
+  - Deletes use a two-step in-app button instead of a dialog; archive, profile / preset removal and parameter reset offer **Undo**; **Allow all** commands needs a second click with a warning.
+- **Calmer Chat Screen (`MessageBubble.tsx`, `ChatView.tsx`, `InputBar.tsx`)**:
+  - The Auto-Router line is one sentence ("Routed to main"), a reply that only thought shows a single "Thought for 3.2s" line, activity cards drop the "Complete" badge and character count, and speed shows as a small "tok/s" on hover with details in the tooltip.
+  - The offline state is one card with a primary and secondary action; empty-chat prompt chips say they apply to all chats and offer **Undo**.
+- **Theme-Aware Colors (`index.css`, `tailwind.config.js`)**:
+  - Status colors come from `--danger` / `--success` / `--warning` per theme, and Tailwind `dark:` variants follow the app theme instead of the OS, so the light theme no longer shows dark hover colors on a dark-mode PC.
+- **Inspector, Quick Ask and Model Menu (`RightDrawer.tsx`, `QuickAskModal.tsx`, `ModelProfileUsagePicker.tsx`)**:
+  - Inspector tabs are text-only so all five labels fit; its **Server** tab is read-only with "Change in Settings".
+  - Quick Ask uses a **Temporary / Current chat** toggle, and the model menu no longer repeats the Local / Cloud pill on every row.
+- **Plainer Copy (`src/`, `hub.rs`)**:
+  - One name per feature and per connection state (Connected / Not connected / Checking), sentence case, a single ellipsis character, and recommended-model descriptions that say who each file is for.
+- **Smoother Panels and Search (`App.tsx`, `ModelHubPanel.tsx`, `CommandPalette.tsx`)**:
+  - Resizing the sidebar or Inspector no longer re-renders the chat on every pointer move; Hugging Face search shows **Check Fit** results under each file; the command palette keeps the keyboard selection in view.
+
+### Fixed
+- **Esc Handling (`InputBar.tsx`, overlays)**:
+  - Menus and dialogs mark `Esc` as handled so it no longer also stops generation, and `Esc` on the slash-command menu keeps the typed text.
+- **Code Cleanup (`index.css`, `App.tsx`, `ModelHubPanel.tsx`, `RightDrawer.tsx`)**:
+  - Removed unused styles and exports, CSS rules that cancelled component classes, and duplicated window controls, folder pickers, download progress bars and permission lists; the Inspector reads server settings directly instead of briefly showing defaults.
+
 ## [3.2.10] - 2026-12-17
 
 ### Changed & Improved
