@@ -1,4 +1,4 @@
-# Noah's Ark Companion Suite (`v3.2.8`)
+# Noah's Ark Companion Suite (`v3.2.9`)
 
 Lightweight standalone Rust binaries and a Manifest V3 browser extension designed to extend **Noah's Ark** without bloating the main ~18.5 MB desktop GUI.
 

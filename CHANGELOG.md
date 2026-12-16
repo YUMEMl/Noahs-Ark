@@ -2,6 +2,19 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.9] - 2026-12-17
+
+### Changed & Improved
+- **Compact Monospace Tool-Call Rows & Standalone File Diff Blocks (`MessageBubble.tsx`, `index.css`)**:
+  - Highlighted completed Activity headers in `--activity-success` green and redesigned **Tool calls** as compact 1-line monospace rows (`✓`/`✗`, tool name, and extracted argument summary covering `path`, `subdir`, `query`, `command`, `focus`, `steps`, and `url` with `formatCommandForApproval` anti-spoof escaping) whose raw results expand on click.
+  - Separated `write_file` unified diffs into standalone code-styled diff blocks beneath the Activity card with clean headers (`path` + 1-click **Revert** / **Reverted**) and stripped `--- a/` / `+++ b/` headers.
+- **Refined WCAG AA Command Approval Card (`ChatView.tsx`, `index.css`)**:
+  - Widened padding, typography, and action buttons on the agent command approval card, using `#2563eb` (`5.2:1` contrast) for white button text under dark Blue/Indigo themes while retaining multi-line count warnings and `⟦U+XXXX⟧` hidden-character visualization.
+
+### Added
+- **Official GitHub Pages Website (`site/`, `.github/workflows/pages.yml`, `README.md`, `README.ja.md`)**:
+  - Published bilingual EN/JA landing (`site/index.html`) and editorial app showcase (`site/app/index.html`) pages with strict zero-inline CSP, subpath-safe relative routing, and live GitHub Releases asset hydration.
+
 ## [3.2.8] - 2026-12-16
 
 ### Security
