@@ -21,7 +21,11 @@ import {
 import { useEffect, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { localizeParamPreset } from "../lib/presetLocalization";
-import { maskServerLogLine, withSyncedModelPath } from "../lib/settingsUtils";
+import {
+  applyDownloadedModelToServerConfig,
+  isRunnableMainGgufName,
+  maskServerLogLine,
+} from "../lib/settingsUtils";
 import { type RightDrawerTab, useChatStore } from "../store/chatStore";
 import {
   GBNF_PRESETS,
@@ -133,8 +137,6 @@ export function RightDrawer() {
   };
   const inputCls =
     "w-full rounded-md border px-2 py-1.5 text-xs outline-none transition-colors duration-100 focus:border-[var(--accent)]";
-  const btnCls =
-    "inline-flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] disabled:opacity-40";
 
   const vramRatio = gpuTelemetry
     ? gpuTelemetry.vramUsedMb / Math.max(1, gpuTelemetry.vramTotalMb)
@@ -220,19 +222,27 @@ export function RightDrawer() {
     }
   };
 
-  const buildServerCfg = (overrideModelPath?: string) => ({
-    ...withSyncedModelPath(
-      config.server,
-      (overrideModelPath ?? modelPath).trim(),
-    ),
-    binaryPath: binPath.trim(),
-    host: config.server.host || "127.0.0.1",
-    port,
-    ctxSize,
-    gpuLayers,
-    kvCacheType: kvType,
-    flashAttn,
-  });
+  const runnableGgufModels = ggufModels.filter((m) =>
+    isRunnableMainGgufName(m.name),
+  );
+
+  const buildServerCfg = (overrideModelPath?: string) => {
+    const nextModelPath = (overrideModelPath ?? modelPath).trim();
+    const base = nextModelPath
+      ? applyDownloadedModelToServerConfig(config.server, "main", nextModelPath)
+      : config.server;
+    return {
+      ...base,
+      modelPath: nextModelPath,
+      binaryPath: binPath.trim(),
+      host: config.server.host || "127.0.0.1",
+      port,
+      ctxSize,
+      gpuLayers,
+      kvCacheType: kvType,
+      flashAttn,
+    };
+  };
 
   const handleStartServer = async () => {
     setServerBusy(true);
@@ -329,66 +339,90 @@ export function RightDrawer() {
 
       <div className="inspector-content flex-1 space-y-5 overflow-y-auto px-3.5 py-4">
         {activeTab === "changes" && (
-          <section className="space-y-3">
-            <header className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">
+          <>
+            <div className="insp-summary">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13px] font-medium">
                   {tr(lang, "ファイル変更", "File changes")}
-                </h2>
-                <span className="rounded-full px-2 py-0.5 text-[10px] tabular-nums" style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}>
-                  {fileChanges.length}
                 </span>
+                <span className="insp-meta">{fileChanges.length}</span>
               </div>
-              <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                {tr(lang, "エージェントが編集したファイルの差分を確認し、必要なら元に戻せます。", "Review agent file edits and restore a file to its saved checkpoint.")}
-              </p>
-            </header>
+              <div className="insp-meta mt-1 leading-relaxed">
+                {tr(
+                  lang,
+                  "エージェントが編集したファイルの差分を確認し、必要なら元に戻せます。",
+                  "Review agent file edits and restore a file to its saved checkpoint.",
+                )}
+              </div>
+            </div>
 
             {fileChanges.length === 0 ? (
-              <div className="inspector-empty-state rounded-xl border px-4 py-8 text-center" style={{ borderColor: "var(--border-subtle)", background: "var(--bg-surface)" }}>
-                <FileCode2 className="mx-auto mb-2 h-5 w-5" style={{ color: "var(--text-muted)" }} />
-                <p className="text-xs font-medium">{tr(lang, "ファイル変更はありません", "No file changes yet")}</p>
-                <p className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
-                  {tr(lang, "エージェントがワークスペースのファイルを編集すると、ここに表示されます。", "Workspace edits made by the agent will appear here.")}
+              <div className="py-8 text-center">
+                <FileCode2
+                  className="mx-auto mb-2 h-4 w-4"
+                  style={{ color: "var(--text-muted)" }}
+                />
+                <p className="text-xs font-medium">
+                  {tr(lang, "ファイル変更はありません", "No file changes yet")}
+                </p>
+                <p className="insp-meta mt-1">
+                  {tr(
+                    lang,
+                    "エージェントがワークスペースのファイルを編集すると、ここに表示されます。",
+                    "Workspace edits made by the agent will appear here.",
+                  )}
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="insp-list">
                 {fileChanges.map(({ id, call }) => {
                   const diff = call.diff ?? "";
-                  const additions = diff.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++ ")).length;
-                  const deletions = diff.split("\n").filter((line) => line.startsWith("-") && !line.startsWith("--- ")).length;
+                  const additions = diff
+                    .split("\n")
+                    .filter((line) => line.startsWith("+") && !line.startsWith("+++ ")).length;
+                  const deletions = diff
+                    .split("\n")
+                    .filter((line) => line.startsWith("-") && !line.startsWith("--- ")).length;
                   const expanded = expandedChangeId === id;
                   const reverting = revertingChangeId === id;
 
                   return (
-                    <article key={id} className="inspector-change-card rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)", background: "var(--bg-surface)" }}>
-                      <div className="flex items-start gap-2.5">
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg" style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}>
-                          <FileCode2 className="h-4 w-4" />
+                    <article key={id} className="insp-stack">
+                      <p
+                        className="break-all font-mono text-[11px] font-medium leading-relaxed"
+                        title={call.filePath ?? call.name}
+                      >
+                        {call.filePath || call.name}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] tabular-nums">
+                        <span style={{ color: "var(--activity-success)" }}>
+                          +{additions}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="break-all text-[11.5px] font-semibold leading-relaxed" title={call.filePath ?? call.name}>
-                            {call.filePath || call.name}
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
-                            <span style={{ color: "var(--activity-success)" }}>+{additions}</span>
-                            <span style={{ color: "var(--activity-error)" }}>−{deletions}</span>
-                            <span style={{ color: "var(--text-muted)" }}>{call.reverted ? tr(lang, "復元済み", "Restored") : tr(lang, "変更を保存済み", "Checkpoint saved")}</span>
-                          </div>
-                        </div>
+                        <span style={{ color: "var(--activity-error)" }}>
+                          −{deletions}
+                        </span>
+                        <span className="insp-meta">
+                          {call.reverted
+                            ? tr(lang, "復元済み", "Restored")
+                            : tr(lang, "チェックポイント保存済み", "Checkpoint saved")}
+                        </span>
                       </div>
 
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setExpandedChangeId(expanded ? null : id)}
-                          className="inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[10.5px] font-medium transition-colors"
-                          style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+                          className="insp-btn"
                           aria-expanded={expanded}
                         >
-                          {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                          {expanded ? tr(lang, "差分を閉じる", "Hide changes") : tr(lang, "変更内容を表示", "Show changes")}
+                          {expanded ? (
+                            <ChevronDown className="h-3 w-3" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3" />
+                          )}
+                          {expanded
+                            ? tr(lang, "差分を閉じる", "Hide changes")
+                            : tr(lang, "変更内容を表示", "Show changes")}
                         </button>
                         {call.checkpointId && !call.reverted && (
                           <button
@@ -397,31 +431,68 @@ export function RightDrawer() {
                             onClick={() => {
                               if (!call.checkpointId) return;
                               setRevertingChangeId(id);
-                              void revertFileCheckpoint(call.checkpointId).finally(() => setRevertingChangeId(null));
+                              void revertFileCheckpoint(call.checkpointId).finally(() =>
+                                setRevertingChangeId(null),
+                              );
                             }}
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[10.5px] font-medium transition-colors disabled:opacity-45"
-                            style={{ borderColor: "var(--border-strong)", color: "var(--text-primary)" }}
-                            title={tr(lang, "このチェックポイントからファイルを復元", "Restore this file from its checkpoint")}
+                            className="insp-btn"
+                            title={tr(
+                              lang,
+                              "このチェックポイントからファイルを復元",
+                              "Restore this file from its checkpoint",
+                            )}
                           >
-                            <RotateCcw className={`h-3 w-3 ${reverting ? "animate-spin" : ""}`} />
-                            {reverting ? tr(lang, "復元中...", "Restoring...") : tr(lang, "元に戻す", "Revert")}
+                            <RotateCcw
+                              className={`h-3 w-3 ${reverting ? "animate-spin" : ""}`}
+                            />
+                            {reverting
+                              ? tr(lang, "復元中...", "Restoring...")
+                              : tr(lang, "元に戻す", "Revert")}
                           </button>
                         )}
                       </div>
 
                       {expanded && (
-                        <div className="inspector-change-diff mt-3 max-h-72 overflow-auto rounded-lg border py-1 font-mono text-[10px] leading-relaxed" style={{ borderColor: "var(--border-subtle)", background: "var(--code-bg)" }}>
-                          {diff ? diff.split("\n").map((line, index) => {
-                            const added = line.startsWith("+") && !line.startsWith("+++");
-                            const removed = line.startsWith("-") && !line.startsWith("---");
-                            const hunk = line.startsWith("@@");
-                            return (
-                              <div key={index} className={`whitespace-pre px-2.5 py-0.5 ${added ? "activity-diff-add" : removed ? "activity-diff-delete" : hunk ? "activity-diff-hunk" : ""}`} style={!added && !removed && !hunk ? { color: "var(--text-secondary)" } : undefined}>
-                                {line || " "}
-                              </div>
-                            );
-                          }) : (
-                            <p className="px-3 py-2 font-sans" style={{ color: "var(--text-muted)" }}>{tr(lang, "差分データはありません", "No diff data available")}</p>
+                        <div
+                          className="inspector-change-diff mt-2.5 max-h-72 overflow-auto rounded-md border py-1 font-mono text-[10px] leading-relaxed"
+                          style={{
+                            borderColor: "var(--code-border)",
+                            background: "var(--code-bg)",
+                          }}
+                        >
+                          {diff ? (
+                            diff.split("\n").map((line, index) => {
+                              const added =
+                                line.startsWith("+") && !line.startsWith("+++");
+                              const removed =
+                                line.startsWith("-") && !line.startsWith("---");
+                              const hunk = line.startsWith("@@");
+                              return (
+                                <div
+                                  key={index}
+                                  className={`whitespace-pre px-2.5 py-0.5 ${
+                                    added
+                                      ? "activity-diff-add"
+                                      : removed
+                                        ? "activity-diff-delete"
+                                        : hunk
+                                          ? "activity-diff-hunk"
+                                          : ""
+                                  }`}
+                                  style={
+                                    !added && !removed && !hunk
+                                      ? { color: "var(--text-secondary)" }
+                                      : undefined
+                                  }
+                                >
+                                  {line || " "}
+                                </div>
+                              );
+                            })
+                          ) : (
+                            <p className="insp-meta px-3 py-2 font-sans">
+                              {tr(lang, "差分データはありません", "No diff data available")}
+                            </p>
                           )}
                         </div>
                       )}
@@ -430,7 +501,7 @@ export function RightDrawer() {
                 })}
               </div>
             )}
-          </section>
+          </>
         )}
 
         {activeTab === "params" && (
@@ -834,31 +905,29 @@ export function RightDrawer() {
 
         {activeTab === "rag" && (
           <>
-            <div
-              className="flex items-center justify-between rounded-lg border px-3 py-2.5"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-              }}
-            >
-              <span className="font-medium">
-                {tr(lang, "ローカル RAG", "Local RAG")}
-              </span>
-              <ToggleSwitch
-                checked={config.rag.enabled}
-                onChange={(v) => void updateRagConfig({ ...config.rag, enabled: v })}
-                ariaLabel={tr(lang, "ローカルRAG切替", "Toggle Local RAG")}
-              />
+            <div className="insp-summary">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13px] font-medium">
+                  {tr(lang, "ローカル RAG", "Local RAG")}
+                </span>
+                <ToggleSwitch
+                  checked={config.rag.enabled}
+                  onChange={(v) => void updateRagConfig({ ...config.rag, enabled: v })}
+                  ariaLabel={tr(lang, "ローカルRAG切替", "Toggle Local RAG")}
+                />
+              </div>
+              <div className="insp-meta mt-1">
+                {tr(
+                  lang,
+                  `登録ソース ${ragSources.length} 件`,
+                  `${ragSources.length} indexed sources`,
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label
-                  className="mb-1 block text-[11px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  Top-K
-                </label>
+            <div className="insp-list">
+              <div className="insp-row">
+                <span className="insp-label">Top K</span>
                 <input
                   type="number"
                   min={1}
@@ -870,17 +939,13 @@ export function RightDrawer() {
                       void updateRagConfig({ ...config.rag, topK: n });
                     }
                   }}
-                  className={`${inputCls} font-mono`}
-                  style={inputStyle}
+                  className="insp-value-input"
+                  aria-label="RAG Top K"
                 />
               </div>
-              <div>
-                <label
-                  className="mb-1 block text-[11px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  Min Score
-                </label>
+
+              <div className="insp-row">
+                <span className="insp-label">Min score</span>
                 <input
                   type="number"
                   min={0}
@@ -893,71 +958,82 @@ export function RightDrawer() {
                       void updateRagConfig({ ...config.rag, minScore: n });
                     }
                   }}
-                  className={`${inputCls} font-mono`}
-                  style={inputStyle}
+                  className="insp-value-input"
+                  aria-label="RAG Min score"
                 />
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label
-                className="block text-[11px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {tr(lang, "フォルダ登録", "Index Folder")}
-              </label>
-              <div className="flex gap-1.5">
+              <div className="insp-stack">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="insp-label">
+                    {tr(lang, "フォルダ登録", "Index folder")}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handlePickRagFolder()}
+                      className="insp-icon-btn"
+                      title={tr(lang, "フォルダを参照", "Browse folder")}
+                      aria-label={tr(lang, "フォルダを参照", "Browse folder")}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleIndexPath()}
+                      disabled={ragIndexing || !ragPathInput.trim()}
+                      className="insp-btn is-primary"
+                    >
+                      <FolderPlus className="h-3 w-3" />
+                      {ragIndexing ? "..." : tr(lang, "登録", "Index")}
+                    </button>
+                  </div>
+                </div>
                 <input
                   type="text"
                   value={ragPathInput}
                   onChange={(e) => setRagPathInput(e.target.value)}
                   placeholder={tr(lang, "フォルダパス...", "Folder path...")}
-                  className={inputCls}
-                  style={inputStyle}
+                  className="insp-field"
+                  spellCheck={false}
                 />
-                <button
-                  type="button"
-                  onClick={() => void handlePickRagFolder()}
-                  className={btnCls}
-                  style={{ borderColor: "var(--border-subtle)" }}
-                  aria-label={tr(lang, "フォルダを参照", "Browse folder")}
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleIndexPath()}
-                  disabled={ragIndexing || !ragPathInput.trim()}
-                  className="flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
-                  style={{
-                    backgroundColor: "var(--accent)",
-                    color: "var(--accent-fg)",
-                  }}
-                >
-                  <FolderPlus className="h-3.5 w-3.5" />
-                  {ragIndexing ? "..." : tr(lang, "登録", "Index")}
-                </button>
+                {ragReport && (
+                  <p
+                    className="mt-1.5 text-[11px]"
+                    style={{ color: "var(--activity-success)" }}
+                  >
+                    {tr(
+                      lang,
+                      `${ragReport.filesIndexed} ファイル / ${ragReport.chunksCreated} チャンク`,
+                      `${ragReport.filesIndexed} files / ${ragReport.chunksCreated} chunks`,
+                    )}
+                  </p>
+                )}
+                {ragErr && (
+                  <p
+                    className="mt-1.5 text-[11px]"
+                    style={{ color: "var(--activity-error)" }}
+                  >
+                    {ragErr}
+                  </p>
+                )}
               </div>
-              {ragReport && (
-                <p className="text-[11px] text-emerald-400">
-                  {tr(
-                    lang,
-                    `${ragReport.filesIndexed} ファイル / ${ragReport.chunksCreated} チャンク`,
-                    `${ragReport.filesIndexed} files / ${ragReport.chunksCreated} chunks`,
-                  )}
-                </p>
-              )}
-              {ragErr && <p className="text-[11px] text-rose-400">{ragErr}</p>}
-            </div>
 
-            <div className="space-y-1.5">
-              <label
-                className="block text-[11px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {tr(lang, "検索テスト", "Test Search")}
-              </label>
-              <div className="flex gap-1.5">
+              <div className="insp-stack">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="insp-label">
+                    {tr(lang, "検索テスト", "Test search")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRagTestSearch()}
+                    className="insp-icon-btn"
+                    title={tr(lang, "検索", "Search")}
+                    aria-label={tr(lang, "検索", "Search")}
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={ragTestQuery}
@@ -966,214 +1042,178 @@ export function RightDrawer() {
                     if (e.key === "Enter") void handleRagTestSearch();
                   }}
                   placeholder={tr(lang, "キーワード...", "Keyword...")}
-                  className={inputCls}
-                  style={inputStyle}
+                  className="insp-field"
+                  style={{ fontFamily: "inherit" }}
                 />
-                <button
-                  type="button"
-                  onClick={() => void handleRagTestSearch()}
-                  className={btnCls}
-                  style={{ borderColor: "var(--border-subtle)" }}
-                  aria-label={tr(lang, "検索", "Search")}
-                >
-                  <Search className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              {ragHits.length > 0 && (
-                <div
-                  className="divide-y rounded-lg border text-[11px]"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-subtle)",
-                  }}
-                >
-                  {ragHits.map((h) => (
-                    <div
-                      key={`${h.docPath}#${h.chunkIndex}`}
-                      className="p-2"
-                      style={hairline}
-                    >
-                      <div className="flex justify-between font-medium">
-                        <span className="truncate">{h.docName}</span>
-                        <span
-                          className="font-mono"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          {h.score.toFixed(2)}
-                        </span>
-                      </div>
-                      <p
-                        className="mt-0.5 line-clamp-2"
-                        style={{ color: "var(--text-secondary)" }}
+                {ragHits.length > 0 && (
+                  <div className="mt-2 divide-y text-[11px]" style={hairline}>
+                    {ragHits.map((h) => (
+                      <div
+                        key={`${h.docPath}#${h.chunkIndex}`}
+                        className="py-1.5"
+                        style={hairline}
                       >
-                        {h.snippet}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {tr(lang, "コレクション・登録ソース", "Collections & Sources")} ({ragSources.length})
-                </span>
-                {ragSources.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void ragClearIndex()}
-                    className="text-rose-400 hover:underline"
-                  >
-                    {tr(lang, "全削除", "Clear all")}
-                  </button>
+                        <div className="flex justify-between gap-2 font-medium">
+                          <span className="truncate">{h.docName}</span>
+                          <span className="insp-meta shrink-0">
+                            {h.score.toFixed(2)}
+                          </span>
+                        </div>
+                        <p
+                          className="mt-0.5 line-clamp-2"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          {h.snippet}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-              <div
-                className="max-h-60 divide-y overflow-y-auto rounded-lg border"
-                style={{
-                  backgroundColor: "var(--bg-surface)",
-                  borderColor: "var(--border-subtle)",
-                }}
-              >
-                {ragSources.length === 0 ? (
-                  <p
-                    className="p-3 text-center text-[11px]"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    {tr(lang, "登録ソースはありません", "No indexed sources")}
-                  </p>
-                ) : (
-                  (() => {
-                    const normKey = (raw: string) =>
-                      raw.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-                    const disabledList = config.rag.disabledSources ?? [];
-                    const disabledSet = new Set(disabledList.map(normKey));
-                    const isDocActive = (docPath: string, folderKey: string) => {
-                      const dk = normKey(docPath);
-                      return !disabledSet.has(dk) && !disabledSet.has(folderKey);
-                    };
 
-                    const groups = new Map<
-                      string,
-                      { folderLabel: string; folderRaw: string; items: typeof ragSources }
-                    >();
-                    for (const src of ragSources) {
-                      const norm = src.docPath.replace(/\\/g, "/");
-                      const parts = norm.split("/");
-                      const folderRaw = parts.length > 1 ? parts.slice(0, -1).join("/") : "/";
-                      const folderLabel =
-                        parts.length > 1
-                          ? parts[parts.length - 2] || folderRaw
-                          : tr(lang, "単体ファイル", "Standalone");
-                      const gk = normKey(folderRaw);
-                      const existing = groups.get(gk);
-                      if (existing) {
-                        existing.items.push(src);
-                      } else {
-                        groups.set(gk, { folderLabel, folderRaw, items: [src] });
+              <div className="insp-stack">
+                <div className="flex items-center justify-between">
+                  <span className="insp-label">
+                    {tr(lang, "コレクション・登録ソース", "Collections & sources")} (
+                    {ragSources.length})
+                  </span>
+                  {ragSources.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void ragClearIndex()}
+                      className="insp-text-btn hover:text-rose-400"
+                    >
+                      {tr(lang, "全削除", "Clear all")}
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 max-h-60 overflow-y-auto">
+                  {ragSources.length === 0 ? (
+                    <p className="insp-meta py-3 text-center">
+                      {tr(lang, "登録ソースはありません", "No indexed sources")}
+                    </p>
+                  ) : (
+                    (() => {
+                      const normKey = (raw: string) =>
+                        raw.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+                      const disabledList = config.rag.disabledSources ?? [];
+                      const disabledSet = new Set(disabledList.map(normKey));
+                      const isDocActive = (docPath: string, folderKey: string) => {
+                        const dk = normKey(docPath);
+                        return !disabledSet.has(dk) && !disabledSet.has(folderKey);
+                      };
+
+                      const groups = new Map<
+                        string,
+                        { folderLabel: string; folderRaw: string; items: typeof ragSources }
+                      >();
+                      for (const src of ragSources) {
+                        const norm = src.docPath.replace(/\\/g, "/");
+                        const parts = norm.split("/");
+                        const folderRaw = parts.length > 1 ? parts.slice(0, -1).join("/") : "/";
+                        const folderLabel =
+                          parts.length > 1
+                            ? parts[parts.length - 2] || folderRaw
+                            : tr(lang, "単体ファイル", "Standalone");
+                        const gk = normKey(folderRaw);
+                        const existing = groups.get(gk);
+                        if (existing) {
+                          existing.items.push(src);
+                        } else {
+                          groups.set(gk, { folderLabel, folderRaw, items: [src] });
+                        }
                       }
-                    }
 
-                    const toggleEntry = (targetRaw: string, enable: boolean) => {
-                      const tk = normKey(targetRaw);
-                      const nextDisabled = enable
-                        ? disabledList.filter((x) => normKey(x) !== tk)
-                        : [...disabledList.filter((x) => normKey(x) !== tk), targetRaw];
-                      void updateRagConfig({
-                        ...config.rag,
-                        disabledSources: nextDisabled,
-                      });
-                    };
+                      const toggleEntry = (targetRaw: string, enable: boolean) => {
+                        const tk = normKey(targetRaw);
+                        const nextDisabled = enable
+                          ? disabledList.filter((x) => normKey(x) !== tk)
+                          : [...disabledList.filter((x) => normKey(x) !== tk), targetRaw];
+                        void updateRagConfig({
+                          ...config.rag,
+                          disabledSources: nextDisabled,
+                        });
+                      };
 
-                    return Array.from(groups.entries()).map(([folderKey, group]) => {
-                      const folderEnabled = !disabledSet.has(folderKey);
-                      const activeInGroup = group.items.filter((s) =>
-                        isDocActive(s.docPath, folderKey),
-                      ).length;
-                      return (
-                        <div key={folderKey} style={hairline}>
-                          <div
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5"
-                            style={{ backgroundColor: "var(--bg-muted)" }}
-                          >
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              <FolderOpen
-                                className="h-3 w-3 shrink-0"
-                                style={{ color: "var(--text-secondary)" }}
-                              />
-                              <span
-                                className="truncate text-[10.5px] font-semibold"
-                                title={group.folderRaw}
-                              >
-                                {group.folderLabel}
-                              </span>
-                              <span
-                                className="shrink-0 font-mono text-[10px]"
-                                style={{ color: "var(--text-muted)" }}
-                              >
-                                {activeInGroup}/{group.items.length}
-                              </span>
-                            </div>
-                            <ToggleSwitch
-                              checked={folderEnabled}
-                              onChange={(v) => toggleEntry(group.folderRaw, v)}
-                              ariaLabel={tr(
-                                lang,
-                                `コレクション ${group.folderLabel} を検索対象に含める`,
-                                `Include collection ${group.folderLabel} in RAG search`,
-                              )}
-                            />
-                          </div>
-                          {group.items.map((src) => {
-                            const docActive = isDocActive(src.docPath, folderKey);
-                            return (
-                              <div
-                                key={src.docPath}
-                                className={`flex items-center justify-between gap-2 border-t px-2.5 py-1.5 ${
-                                  docActive ? "" : "opacity-50"
-                                }`}
-                                style={hairline}
-                              >
-                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={docActive}
-                                    disabled={!folderEnabled}
-                                    onChange={(e) =>
-                                      toggleEntry(src.docPath, e.target.checked)
-                                    }
-                                    className="rounded"
-                                  />
-                                  <div className="min-w-0">
-                                    <p className="truncate text-[11px] font-medium">
-                                      {src.docName}
-                                    </p>
-                                    <p
-                                      className="text-[10px]"
-                                      style={{ color: "var(--text-muted)" }}
-                                    >
-                                      {src.chunkCount} chunks
-                                    </p>
-                                  </div>
-                                </label>
-                                <button
-                                  type="button"
-                                  onClick={() => void ragDeleteSource(src.docPath)}
-                                  className="hover:text-rose-400"
-                                  style={{ color: "var(--text-muted)" }}
-                                  aria-label={`Remove ${src.docName}`}
+                      return Array.from(groups.entries()).map(([folderKey, group]) => {
+                        const folderEnabled = !disabledSet.has(folderKey);
+                        const activeInGroup = group.items.filter((s) =>
+                          isDocActive(s.docPath, folderKey),
+                        ).length;
+                        return (
+                          <div key={folderKey} className="mb-2 last:mb-0">
+                            <div className="flex items-center justify-between gap-2 py-1">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <FolderOpen
+                                  className="h-3 w-3 shrink-0"
+                                  style={{ color: "var(--text-secondary)" }}
+                                />
+                                <span
+                                  className="truncate text-[11px] font-medium"
+                                  title={group.folderRaw}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                  {group.folderLabel}
+                                </span>
+                                <span className="insp-meta shrink-0">
+                                  {activeInGroup}/{group.items.length}
+                                </span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    });
-                  })()
-                )}
+                              <ToggleSwitch
+                                checked={folderEnabled}
+                                onChange={(v) => toggleEntry(group.folderRaw, v)}
+                                ariaLabel={tr(
+                                  lang,
+                                  `コレクション ${group.folderLabel} を検索対象に含める`,
+                                  `Include collection ${group.folderLabel} in RAG search`,
+                                )}
+                              />
+                            </div>
+                            {group.items.map((src) => {
+                              const docActive = isDocActive(src.docPath, folderKey);
+                              return (
+                                <div
+                                  key={src.docPath}
+                                  className={`flex items-center justify-between gap-2 border-t py-1.5 pl-3 ${
+                                    docActive ? "" : "opacity-50"
+                                  }`}
+                                  style={hairline}
+                                >
+                                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={docActive}
+                                      disabled={!folderEnabled}
+                                      onChange={(e) =>
+                                        toggleEntry(src.docPath, e.target.checked)
+                                      }
+                                      className="rounded"
+                                    />
+                                    <div className="min-w-0">
+                                      <p className="truncate text-[11px]">
+                                        {src.docName}
+                                      </p>
+                                      <p className="insp-meta text-[10px]">
+                                        {src.chunkCount} chunks
+                                      </p>
+                                    </div>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => void ragDeleteSource(src.docPath)}
+                                    className="insp-icon-btn hover:text-rose-400"
+                                    aria-label={`Remove ${src.docName}`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      });
+                    })()
+                  )}
+                </div>
               </div>
             </div>
           </>
@@ -1181,93 +1221,81 @@ export function RightDrawer() {
 
         {activeTab === "memory" && (
           <>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={memoryInput}
-                onChange={(e) => setMemoryInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && memoryInput.trim()) {
+            <div className="insp-summary">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13px] font-medium">
+                  {tr(lang, "長期メモリ", "Saved memories")}
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="insp-meta">{memories.length}</span>
+                  {memories.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void clearMemories()}
+                      className="insp-text-btn hover:text-rose-400"
+                    >
+                      {tr(lang, "全削除", "Clear all")}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2.5 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={memoryInput}
+                  onChange={(e) => setMemoryInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && memoryInput.trim()) {
+                      void addMemory(memoryInput.trim());
+                      setMemoryInput("");
+                    }
+                  }}
+                  placeholder={tr(lang, "記憶を追加...", "Add a memory...")}
+                  className="insp-field !mt-0 flex-1"
+                  style={{ fontFamily: "inherit" }}
+                />
+                <button
+                  type="button"
+                  disabled={!memoryInput.trim()}
+                  onClick={() => {
+                    if (!memoryInput.trim()) return;
                     void addMemory(memoryInput.trim());
                     setMemoryInput("");
-                  }
-                }}
-                placeholder={tr(lang, "記憶を追加...", "Add a memory...")}
-                className={inputCls}
-                style={inputStyle}
-              />
-              <button
-                type="button"
-                disabled={!memoryInput.trim()}
-                onClick={() => {
-                  if (!memoryInput.trim()) return;
-                  void addMemory(memoryInput.trim());
-                  setMemoryInput("");
-                }}
-                className="flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
-                style={{
-                  backgroundColor: "var(--accent)",
-                  color: "var(--accent-fg)",
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {tr(lang, "追加", "Add")}
-              </button>
+                  }}
+                  className="insp-btn is-primary"
+                >
+                  <Plus className="h-3 w-3" />
+                  {tr(lang, "追加", "Add")}
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {tr(lang, "保存済み", "Saved")} ({memories.length})
-                </span>
-                {memories.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void clearMemories()}
-                    className="text-rose-400 hover:underline"
+            {memories.length === 0 ? (
+              <p className="insp-meta py-6 text-center">
+                {tr(lang, "メモリはありません", "No saved memories")}
+              </p>
+            ) : (
+              <div className="insp-list">
+                {memories.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-start justify-between gap-2 py-2.5 text-[11.5px]"
                   >
-                    {tr(lang, "全削除", "Clear all")}
-                  </button>
-                )}
-              </div>
-              {memories.length === 0 ? (
-                <p
-                  className="py-6 text-center text-[11px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {tr(lang, "メモリはありません", "No saved memories")}
-                </p>
-              ) : (
-                <div
-                  className="divide-y rounded-lg border"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-subtle)",
-                  }}
-                >
-                  {memories.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-start justify-between gap-2 px-2.5 py-2 text-[11.5px]"
-                      style={hairline}
+                    <p className="whitespace-pre-wrap break-words leading-relaxed">
+                      {m.content}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void deleteMemory(m.id)}
+                      className="insp-icon-btn shrink-0 hover:text-rose-400"
+                      aria-label={tr(lang, "記憶を削除", "Delete memory")}
                     >
-                      <p className="whitespace-pre-wrap break-words leading-relaxed">
-                        {m.content}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => void deleteMemory(m.id)}
-                        className="shrink-0 hover:text-rose-400"
-                        style={{ color: "var(--text-muted)" }}
-                        aria-label="Delete memory"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
 
@@ -1426,7 +1454,7 @@ export function RightDrawer() {
                   className="insp-field"
                   spellCheck={false}
                 />
-                {ggufModels.length > 0 && (
+                {runnableGgufModels.length > 0 && (
                   <SelectMenu
                     value={modelPath}
                     onChange={(nextPath) => {
@@ -1435,12 +1463,12 @@ export function RightDrawer() {
                     }}
                     placeholder={tr(
                       lang,
-                      `検出したモデルから選ぶ (${ggufModels.length})`,
-                      `Choose a detected model (${ggufModels.length})`,
+                      `検出したモデルから選ぶ (${runnableGgufModels.length})`,
+                      `Choose a detected model (${runnableGgufModels.length})`,
                     )}
                     size="sm"
                     className="mt-1.5 w-full"
-                    options={ggufModels.map((m) => ({
+                    options={runnableGgufModels.map((m) => ({
                       value: m.path,
                       label: m.name,
                       badge: `${(m.sizeMb / 1024).toFixed(1)} GB`,

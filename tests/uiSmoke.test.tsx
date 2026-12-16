@@ -2,6 +2,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 import React, { type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatView } from "../src/components/ChatView";
+import {
+  ImageLightbox,
+  openImageLightbox,
+  useLightbox,
+} from "../src/components/ImageLightbox";
+import {
+  DrawerFallback,
+  SettingsFallback,
+} from "../src/components/LazyFallbacks";
 import { ModelProfileUsagePicker } from "../src/components/input/ModelProfileUsagePicker";
 import { CompareView } from "../src/components/CompareView";
 import { InputBar } from "../src/components/InputBar";
@@ -599,5 +608,60 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(visionErrHtml).toContain("Enable Vision &amp; Retry");
     expect(visionErrHtml).not.toContain("Start server");
     useChatStore.setState({ lastError: null });
+  });
+
+  test("v3.2.6 ImageLightbox store, bilingual aria labels, LazyFallbacks, and RightDrawer GGUF filtering work cleanly", () => {
+    // 1) Empty array is a safe no-op
+    useLightbox.getState().close();
+    openImageLightbox([]);
+    expect(useLightbox.getState().images.length).toBe(0);
+    expect(renderStatic(<ImageLightbox />)).toBe("");
+
+    // 2) Out-of-range initial index clamps cleanly and step(+1/-1) wraps around
+    openImageLightbox(
+      [
+        { src: "data:image/png;base64,AAA", alt: "First" },
+        { src: "data:image/png;base64,BBB", alt: "Second" },
+      ],
+      99,
+    );
+    expect(useLightbox.getState().index).toBe(1);
+    useLightbox.getState().step(1);
+    expect(useLightbox.getState().index).toBe(0);
+    useLightbox.getState().step(-1);
+    expect(useLightbox.getState().index).toBe(1);
+
+    // 3) Bilingual aria-label rendering in JA and EN
+    seedStore("ja", false);
+    const lbJa = renderStatic(<ImageLightbox />);
+    expect(lbJa).toContain('aria-label="閉じる"');
+    expect(lbJa).toContain('aria-label="前の画像"');
+    expect(lbJa).toContain('aria-label="次の画像"');
+    expect(lbJa).toContain("Second (2/2)");
+
+    seedStore("en", false);
+    const lbEn = renderStatic(<ImageLightbox />);
+    expect(lbEn).toContain('aria-label="Close"');
+    expect(lbEn).toContain('aria-label="Previous image"');
+    expect(lbEn).toContain('aria-label="Next image"');
+
+    useLightbox.getState().close();
+    expect(useLightbox.getState().images.length).toBe(0);
+
+    // 4) LazyFallbacks render frame-matched skeletons with aria-busy
+    expect(renderStatic(<SettingsFallback />)).toContain('aria-busy="true"');
+    expect(renderStatic(<DrawerFallback />)).toContain('aria-busy="true"');
+
+    // 5) RightDrawer Server tab counts only runnable main GGUFs (1, excluding mmproj & DFlash)
+    useChatStore.setState({
+      rightDrawerTab: "server",
+      ggufModels: [
+        { name: "Noahs-Ark-9B-Q4_K_M.gguf", path: "C:/m/Noahs-Ark-9B-Q4_K_M.gguf", sizeMb: 5600 },
+        { name: "Noahs-Ark-9B-mmproj-F16.gguf", path: "C:/m/Noahs-Ark-9B-mmproj-F16.gguf", sizeMb: 900 },
+        { name: "Qwen3.5-9B-DFlash-Q4_K_M.gguf", path: "C:/m/Qwen3.5-9B-DFlash-Q4_K_M.gguf", sizeMb: 600 },
+      ],
+    });
+    const serverDrawerEn = renderStatic(<RightDrawer />);
+    expect(serverDrawerEn).toContain("Choose a detected model (1)");
   });
 });

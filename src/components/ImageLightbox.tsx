@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
+import { resolveLanguage, tr } from "../lib/i18n";
+import { useChatStore } from "../store/chatStore";
 
 export interface LightboxImage {
   src: string;
@@ -46,6 +48,7 @@ export function ImageLightbox() {
   const index = useLightbox((s) => s.index);
   const close = useLightbox((s) => s.close);
   const step = useLightbox((s) => s.step);
+  const lang = useChatStore((s) => resolveLanguage(s.config?.ui.language));
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const isOpen = images.length > 0;
 
@@ -92,7 +95,7 @@ export function ImageLightbox() {
         type="button"
         onClick={close}
         className="lightbox-control absolute right-4 top-14"
-        aria-label="Close"
+        aria-label={tr(lang, "閉じる", "Close")}
         title="Esc"
       >
         <X className="h-4 w-4" />
@@ -107,7 +110,7 @@ export function ImageLightbox() {
               step(-1);
             }}
             className="lightbox-control absolute left-4 top-1/2 -translate-y-1/2"
-            aria-label="Previous image"
+            aria-label={tr(lang, "前の画像", "Previous image")}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -118,7 +121,7 @@ export function ImageLightbox() {
               step(1);
             }}
             className="lightbox-control absolute right-4 top-1/2 -translate-y-1/2"
-            aria-label="Next image"
+            aria-label={tr(lang, "次の画像", "Next image")}
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -126,7 +129,7 @@ export function ImageLightbox() {
       )}
 
       <img
-        key={current.src}
+        key={`${current.src}-${index}`}
         src={current.src}
         alt={current.alt}
         onClick={(e) => e.stopPropagation()}

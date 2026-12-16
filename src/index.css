@@ -448,6 +448,7 @@ body,
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -1097,7 +1098,7 @@ select option {
 }
 
 .insp-value-input {
-  width: 4.5rem;
+  width: 5.5rem;
   padding: 0.2rem 0.4rem;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -1107,9 +1108,17 @@ select option {
   font-variant-numeric: tabular-nums;
   text-align: right;
   outline: none;
+  -moz-appearance: textfield;
+  appearance: textfield;
   transition:
     border-color var(--dur-fast) var(--ease-snappy),
     background-color var(--dur-fast) var(--ease-snappy);
+}
+
+.insp-value-input::-webkit-inner-spin-button,
+.insp-value-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .insp-value-input:hover {

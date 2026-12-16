@@ -11,6 +11,7 @@ import { tr } from "../../lib/i18n";
 import {
   deriveModelAliasFromPath,
   formatCompactCtx,
+  isRunnableMainGgufName,
 } from "../../lib/settingsUtils";
 import { useChatStore } from "../../store/chatStore";
 import {
@@ -81,15 +82,9 @@ export function ModelProfileUsagePicker({
     };
   }, [modelMenuOpen, ggufModels.length, scanGgufModels]);
 
-  const runnableLocalGgufs = ggufModels.filter((entry) => {
-    const lower = entry.name.toLowerCase();
-    return (
-      !lower.includes("mmproj") &&
-      !lower.includes("dflash") &&
-      !lower.includes("router-126m") &&
-      !/(^|[-_])draft([-_.]|$)/i.test(entry.name)
-    );
-  });
+  const runnableLocalGgufs = ggufModels.filter((entry) =>
+    isRunnableMainGgufName(entry.name),
+  );
   const normalizeWinPath = (p?: string) =>
     (p ?? "").trim().replace(/\\/g, "/").toLowerCase();
   const configuredModelPathNorm = normalizeWinPath(config?.server.modelPath);

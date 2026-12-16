@@ -1260,16 +1260,26 @@ function MessageBubbleInner({
                   );
                 }
                 return (
-                  <img
-                    src={src}
-                    alt={alt ?? "image"}
+                  <button
+                    type="button"
                     onClick={() => {
                       if (typeof src === "string") {
                         openImageLightbox([{ src, alt: alt || "image" }]);
                       }
                     }}
-                    className="zoomable-thumb my-2 max-h-80 rounded-xl border border-white/10"
-                  />
+                    className="zoomable-thumb my-2 inline-block max-w-full rounded-xl align-middle"
+                    aria-label={tr(
+                      lang,
+                      `${alt || "画像"} を拡大表示`,
+                      `View ${alt || "image"}`,
+                    )}
+                  >
+                    <img
+                      src={src}
+                      alt={alt ?? "image"}
+                      className="max-h-80 rounded-xl border border-white/10"
+                    />
+                  </button>
                 );
               },
             }}

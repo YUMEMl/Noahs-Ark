@@ -396,6 +396,20 @@ const QUANT_OR_ROLE_TOKENS = new Set([
 ]);
 
 /**
+ * Returns true if a scanned `.gguf` filename is a runnable main LLM model
+ * rather than an auxiliary projector (`mmproj`), speculative draft (`dflash`/`draft`), or 126M router.
+ */
+export function isRunnableMainGgufName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    !lower.includes("mmproj") &&
+    !lower.includes("dflash") &&
+    !lower.includes("router-126m") &&
+    !/(^|[-_])draft([-_.]|$)/i.test(name)
+  );
+}
+
+/**
  * Extracts a normalized model family tag from a `.gguf` filename or path.
  * `Noahs-Ark-9B` and `Qwen3.5-9B` resolve to the shared `"qwen3.5-9b"` family.
  * Generic companion filenames such as `mmproj-model-f16.gguf` return `null`.

@@ -11,6 +11,7 @@ import {
   formatSamplingValue,
   goBackSettingsHistory,
   goForwardSettingsHistory,
+  isRunnableMainGgufName,
   maskServerLogLine,
   notifyTurnCompletedIfBackground,
   parseClampedFloat,
@@ -342,5 +343,13 @@ describe("v2.7.0 settings utilities & native features", () => {
     expect(s6.withVision).toBe(false);
     expect(s6.specMode).toBe("off");
     expect(s6.launchRouter).toBe(true);
+
+    // Auxiliary weights are excluded from main GGUF selectors
+    expect(isRunnableMainGgufName("Noahs-Ark-9B-Q4_K_M.gguf")).toBe(true);
+    expect(isRunnableMainGgufName("drafts-assistant-7b.gguf")).toBe(true);
+    expect(isRunnableMainGgufName("Noahs-Ark-9B-mmproj-F16.gguf")).toBe(false);
+    expect(isRunnableMainGgufName("Qwen3.5-9B-DFlash-Q4_K_M.gguf")).toBe(false);
+    expect(isRunnableMainGgufName("Noahs-Ark-Router-126M.gguf")).toBe(false);
+    expect(isRunnableMainGgufName("Qwen3-draft-0.6B.gguf")).toBe(false);
   });
 });

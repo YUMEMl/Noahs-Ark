@@ -2,6 +2,20 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.2.6] - 2026-12-16
+
+### Added
+- **Click-to-Zoom Full-Window Image Lightbox (`ImageLightbox.tsx`, `InputBar.tsx`, `MessageBubble.tsx`)**:
+  - Added keyboard-accessible click-to-zoom inspection across composer image attachments, user message attachments, and assistant Markdown images with `←` / `→` multi-image cycling, localized JA/EN `aria-label` attributes, focus restoration, and capture-phase `Esc` closing that never aborts active response streaming.
+- **Unified Hairline Right Inspector & Zero-Flash Lazy Panels (`RightDrawer.tsx`, `LazyFallbacks.tsx`, `App.tsx`, `Toast.tsx`, `index.css`)**:
+  - Replaced nested card boxes across all 5 right-inspector tabs (`Sampling`, `RAG`, `Memory`, `Server`, `Changes`) with clean hairline rows (`.insp-*`), collapsible server logs, and `canConnectToServer` deduplication.
+  - Added `requestIdleCallback` background preloading and frame-accurate static Suspense skeletons (`SettingsFallback`, `DrawerFallback`), restored a true WCAG AA `#3b82f6` dark Blue accent palette, and added `toastIn` entry animation.
+
+### Fixed
+- **Inspector Number Clipping, Accordion Popover Overflow & Main GGUF Filtering (`RightDrawer.tsx`, `settingsUtils.ts`, `index.css`)**:
+  - Hid WebView2 native `<input type="number">` spin buttons and widened `.insp-value-input` to `5.5rem` so 6-digit context lengths (`131072` / `262144`) never clip on hover or focus, and reset `animation-delay: 0ms` under `prefers-reduced-motion: reduce` for instant accordion popover overflow release.
+  - Filtered auxiliary GGUF weights (`mmproj`, `DFlash`, `Router-126M`, `draft`) out of the Inspector's main GGUF picker via shared `isRunnableMainGgufName` and routed Inspector model changes through `applyDownloadedModelToServerConfig` so incompatible `withVision` / `specMode` flags automatically turn off.
+
 ## [3.2.5] - 2026-12-16
 
 ### Security
