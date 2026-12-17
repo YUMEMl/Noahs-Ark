@@ -1036,3 +1036,132 @@ fn stream_event_coalescer_flush_if_expired_releases_trailing_token_after_pause()
     assert_eq!(emitted.borrow().len(), 2);
     assert!(matches!(&emitted.borrow()[1], StreamEvent::Chunk { delta, .. } if delta == "Second"));
 }
+
+fn make_test_msg(role: &str, content: &str, images: Vec<ImageAttachment>) -> ChatMessage {
+    ChatMessage {
+        id: format!("msg-{}", role),
+        parent_id: None,
+        role: role.to_string(),
+        content: content.to_string(),
+        reasoning: None,
+        images,
+        metrics: None,
+        rag_sources: Vec::new(),
+        tool_calls: Vec::new(),
+        task_progress: None,
+        route_decision: None,
+        created_at: "2026-12-17T00:00:00Z".to_string(),
+        sibling_index: 0,
+        sibling_count: 1,
+        sibling_ids: Vec::new(),
+    }
+}
+
+fn make_test_image(name: &str) -> ImageAttachment {
+    ImageAttachment {
+        name: name.to_string(),
+        mime_type: "image/png".to_string(),
+        data_url: format!("data:image/png;base64,IMG_{}", name),
+    }
+}
+
+#[test]
+fn local_repeat_penalty_widens_repeat_last_n_when_unset_without_touching_cloud_or_explicit() {
+    let active_unset = ModelParams {
+        repeat_penalty: Some(1.06),
+        repeat_last_n: None,
+        ..ModelParams::default()
+    };
+    let mut local_obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut local_obj, &active_unset, None, true);
+    assert_eq!(
+        local_obj.get("repeat_last_n"),
+        Some(&serde_json::json!(DEFAULT_LOCAL_REPEAT_LAST_N))
+    );
+
+    let mut cloud_obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut cloud_obj, &active_unset, None, false);
+    assert!(!cloud_obj.contains_key("repeat_last_n"));
+
+    let explicit = ModelParams {
+        repeat_penalty: Some(1.06),
+        repeat_last_n: Some(64),
+        ..ModelParams::default()
+    };
+    let mut explicit_obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut explicit_obj, &explicit, None, true);
+    assert_eq!(explicit_obj.get("repeat_last_n"), Some(&serde_json::json!(64)));
+
+    let neutral = ModelParams {
+        repeat_penalty: Some(1.0),
+        repeat_last_n: None,
+        ..ModelParams::default()
+    };
+    let mut neutral_obj = serde_json::Map::new();
+    apply_model_params_to_payload(&mut neutral_obj, &neutral, None, true);
+    assert!(!neutral_obj.contains_key("repeat_last_n"));
+}
+
+#[test]
+fn conversation_builder_omits_stale_images_and_keeps_recent_ones() {
+    let history = vec![
+        make_test_msg("user", "old photo", vec![make_test_image("old.png")]),
+        make_test_msg("assistant", "old answer", Vec::new()),
+        make_test_msg("user", "middle q", Vec::new()),
+        make_test_msg("assistant", "middle a", Vec::new()),
+        make_test_msg("user", "new photo", vec![make_test_image("new.png")]),
+        make_test_msg("assistant", "new answer", Vec::new()),
+        make_test_msg("user", "follow-up", Vec::new()),
+    ];
+    let msgs = build_conversation_messages("sys", &history, "ja");
+    assert_eq!(msgs[0]["role"], "system");
+    // Index 1 in `msgs` is the old photo turn: image payload must be omitted as a text placeholder
+    assert!(msgs[1]["content"].is_string());
+    let old_text = msgs[1]["content"].as_str().unwrap();
+    assert!(old_text.contains("old photo"));
+    assert!(old_text.contains("以前の添付画像 1 枚を省略"));
+    // Index 5 in `msgs` is the recent photo turn (within last 4 messages): image payload kept
+    assert!(msgs[5]["content"].is_array());
+    assert_eq!(msgs[5]["content"][1]["type"], "image_url");
+    assert_eq!(
+        msgs[5]["content"][1]["image_url"]["url"],
+        "data:image/png;base64,IMG_new.png"
+    );
+}
+
+#[test]
+fn conversation_builder_adds_ui_language_prompt_for_image_only_turn() {
+    let history = vec![make_test_msg("user", "", vec![make_test_image("tetris.png")])];
+
+    let ja_msgs = build_conversation_messages("", &history, "ja");
+    assert_eq!(ja_msgs.len(), 1);
+    assert_eq!(ja_msgs[0]["content"][0]["type"], "text");
+    assert_eq!(
+        ja_msgs[0]["content"][0]["text"],
+        default_image_only_prompt("ja", 1)
+    );
+    assert_eq!(ja_msgs[0]["content"][1]["type"], "image_url");
+
+    let en_msgs = build_conversation_messages("", &history, "en");
+    assert_eq!(
+        en_msgs[0]["content"][0]["text"],
+        default_image_only_prompt("en", 1)
+    );
+}
+
+#[test]
+fn conversation_builder_merges_consecutive_user_turns_and_skips_empty_assistant() {
+    let history = vec![
+        make_test_msg("user", "first part", Vec::new()),
+        make_test_msg("assistant", "   ", Vec::new()),
+        make_test_msg("user", "second part", Vec::new()),
+        make_test_msg("user", "third part", Vec::new()),
+        make_test_msg("assistant", "answer", Vec::new()),
+    ];
+    let msgs = build_conversation_messages("", &history, "ja");
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0]["role"], "user");
+    assert_eq!(msgs[0]["content"], "first part\n\nsecond part\n\nthird part");
+    assert_eq!(msgs[1]["role"], "assistant");
+    assert_eq!(msgs[1]["content"], "answer");
+}

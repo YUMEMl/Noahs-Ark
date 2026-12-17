@@ -1073,8 +1073,8 @@ pub async fn execute_shell_command(
             }
         }
     };
-    // The page cannot approve a command: when the policy asks for approval, Windows shows
-    // the command in a native dialog and only its answer counts.
+    // The page cannot approve a command: when the policy asks for approval, Rust shows
+    // the command in the approval window and only its answer counts.
     let risk = classify_command_risk_with_extra(command.trim(), &extra_prefixes);
     let approved = if crate::shell::requires_user_approval(permission, risk) {
         if !crate::native_confirm::confirm_shell_command(
@@ -1976,7 +1976,7 @@ pub async fn update_mcp_servers(
     guard.set_mcp_servers(servers)
 }
 
-/// Start an MCP server only after the user allowed this exact launch in a native dialog.
+/// Start an MCP server only after the user allowed this exact launch in the approval window.
 /// The approval is remembered by fingerprint, so it is asked again when the command,
 /// arguments or environment change. Under `Off` nothing is asked: the launch is refused later.
 async fn ensure_mcp_launch_approved(
@@ -2070,16 +2070,50 @@ pub async fn respond_command_approval(
     request_id: String,
     approved: bool,
 ) -> Result<bool, String> {
-    // The page may only decline. Approval comes from the native dialog that the agent loop
+    // The page may only decline. Approval comes from the approval window that the agent loop
     // opens for the same request (`stream::run_stream`), so an injected script cannot approve.
     if approved {
         return Err(
-            "[APPROVAL_NATIVE_ONLY] Commands are approved in the Windows dialog, not from the page."
+            "[APPROVAL_NATIVE_ONLY] Commands are approved in the approval window, not from the page."
                 .to_string(),
         );
     }
     let mut guard = approvals.lock().await;
     Ok(guard.resolve(&request_id, false))
+}
+
+/// The answer from an approval window. Tauri passes the calling webview, so only the
+/// approval window that holds this request's nonce can answer it (see `native_confirm`).
+#[tauri::command]
+pub fn approval_respond(
+    window: tauri::WebviewWindow,
+    nonce: String,
+    approved: bool,
+) -> Result<(), String> {
+    crate::native_confirm::answer(window.label(), &nonce, approved).map_err(|e| e.message())
+}
+
+/// The main page reports where its composer is, so approval windows open right above it.
+/// Placement only: this cannot answer an approval, and only the main window may call it.
+#[tauri::command]
+pub fn set_composer_anchor(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    left: f64,
+    top: f64,
+    width: f64,
+) -> Result<(), String> {
+    crate::native_confirm::set_composer_anchor(
+        &app,
+        window.label(),
+        crate::native_confirm::ComposerAnchor { left, top, width },
+    )
+}
+
+/// The approval page reports its content height so the window fits it, then is shown.
+#[tauri::command]
+pub fn approval_fit(window: tauri::WebviewWindow, nonce: String, height: f64) -> Result<(), String> {
+    crate::native_confirm::fit_and_show(&window, &nonce, height).map_err(|e| e.message())
 }
 
 #[tauri::command]

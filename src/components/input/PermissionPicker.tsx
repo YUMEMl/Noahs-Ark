@@ -1,5 +1,5 @@
 import { Ban, Check, Hand, ShieldAlert, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { tr } from "../../lib/i18n";
 import { getPermissionOptions } from "../../lib/permissions";
 import type { LanguageMode, PermissionLevel } from "../../types/llm";
@@ -39,11 +39,8 @@ export function PermissionPicker({
   updatePermissionLevel,
 }: PermissionPickerProps) {
   const permissionOptions = getPermissionOptions(lang);
-  // 「すべて許可」は確認なしでコマンドを実行させるため、2 回押したときだけ切り替える
-  const [confirmAllowAll, setConfirmAllowAll] = useState(false);
-  useEffect(() => {
-    if (!permMenuOpen) setConfirmAllowAll(false);
-  }, [permMenuOpen]);
+  // Switching to "Allow all" is confirmed once, in the approval window Rust opens
+  // (native_confirm.rs), so the menu itself switches on the first click.
   return (
   <div ref={permMenuRef} className="relative">
     <button
@@ -82,14 +79,6 @@ export function PermissionPicker({
                 key={opt.level}
                 type="button"
                 onClick={() => {
-                  if (
-                    opt.level === "allow_all" &&
-                    !selected &&
-                    !confirmAllowAll
-                  ) {
-                    setConfirmAllowAll(true);
-                    return;
-                  }
                   setPermMenuOpen(false);
                   void updatePermissionLevel(opt.level);
                 }}
@@ -114,25 +103,12 @@ export function PermissionPicker({
                   <div className="text-xs font-medium leading-tight">
                     {opt.title}
                   </div>
-                  {opt.level === "allow_all" && confirmAllowAll ? (
-                    <div
-                      className="mt-0.5 text-[11px] font-medium"
-                      style={{ color: "var(--status-error)" }}
-                    >
-                      {tr(
-                        lang,
-                        "もう一度押すと、確認なしですべてのコマンドを実行します",
-                        "Click again to run every command without asking",
-                      )}
-                    </div>
-                  ) : (
-                    <div
-                      className="mt-0.5 text-[11px]"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      {opt.desc}
-                    </div>
-                  )}
+                  <div
+                    className="mt-0.5 text-[11px]"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {opt.desc}
+                  </div>
                 </div>
                 {selected && (
                   <Check

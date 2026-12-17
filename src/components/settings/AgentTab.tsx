@@ -56,8 +56,6 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
     config?.autoReviewCustomPrompt ?? "",
   );
   const [newPrefixInput, setNewPrefixInput] = useState("");
-  // 「すべて許可」は確認なしでコマンドを実行させるため、2 回押したときだけ切り替える
-  const [confirmAllowAll, setConfirmAllowAll] = useState(false);
 
   useEffect(() => {
     setRouterSamplePrompt((prev) => {
@@ -278,31 +276,14 @@ export function AgentTab({ onSavedPulse }: SettingsTabProps) {
             key={row.level}
             selected={selected}
             onSelect={() => {
-              if (row.level === "allow_all" && !selected && !confirmAllowAll) {
-                setConfirmAllowAll(true);
-                return;
-              }
-              setConfirmAllowAll(false);
+              // "Allow all" is confirmed once, in the approval window (native_confirm.rs).
               void updatePermissionLevel(row.level).then((ok) => ok && onSavedPulse());
-            }}
-            onBlur={() => {
-              if (row.level === "allow_all") setConfirmAllowAll(false);
             }}
             title={row.title}
             description={
-              row.level === "allow_all" && confirmAllowAll ? (
-                <span className="font-medium" style={{ color: "var(--status-error)" }}>
-                  {tr(
-                    lang,
-                    "もう一度押すと、確認なしですべてのコマンドを実行します",
-                    "Click again to run every command without asking",
-                  )}
-                </span>
-              ) : (
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {row.detail}
-                </span>
-              )
+              <span style={{ color: "var(--text-secondary)" }}>
+                {row.detail}
+              </span>
             }
           />
         );

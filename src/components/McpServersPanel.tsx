@@ -92,7 +92,7 @@ export function McpServersPanel({
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (message.includes("[USER_DENIED]")) {
-        // The user said no in the Windows dialog that guards the first launch.
+        // The user said no in the approval window that guards the first launch.
         onToast(tr(lang, `${srv.name} は起動しませんでした`, `${srv.name} was not started`), "info");
         return;
       }

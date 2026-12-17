@@ -159,7 +159,7 @@ console.log(response.choices[0].message.content);
 - **並列チャンク Model Hub**: Windows スパースファイル割り当て付きの 4 並列 HTTP Range ダウンロード・レジューム・全件 SHA-256 検証を備えています。
 - **PDF / DOCX 直接ドロップ ＆ Vision 対応**: `.pdf`・`.docx`・ソースコード・画像・動画をチャット欄へ直接ドロップできます。`/props` 能力検出により Vision `mmproj` 未ロード時は事前警告します。
 - **完全オフラインロック（Airplane Mode）**: Rust 層で非ループバック通信・Web 検索・Hub ダウンロードを一括遮断します（`/offline`）。LAN 内のサーバーだけを別に許可することもできます。
-- **自律エージェント・Hybrid RAG・MCP**: Unified Diff と 1 クリック復元チェックポイント付きファイル編集、4 段階シェル実行承認（承認は Windows の確認ダイアログで行います）、ローカル BM25 + ベクトル RAG、長期記憶、`stdio` MCP サーバー連携を統合しています。
+- **自律エージェント・Hybrid RAG・MCP**: Unified Diff と 1 クリック復元チェックポイント付きファイル編集、4 段階シェル実行承認（承認はアプリ画面とは別の確認ウィンドウで行います）、ローカル BM25 + ベクトル RAG、長期記憶、`stdio` MCP サーバー連携を統合しています。
 - **思考制御 ＆ Structured Outputs**: 思考モード切替（`enable_thinking`）、リアルタイム思考経過秒数、KV キャッシュヒット率（`KV %`）、OpenAI 互換 JSON Schema および GBNF 文法制約に対応します。
 - **Quick Ask ＆ ツリー会話**: トレイ常駐と `Alt+Shift+Space` どこでも呼び出し、非破壊ブランチ会話、2 モデル並列比較、隔離サンドボックス HTML / SVG プレビューを備えています。
 

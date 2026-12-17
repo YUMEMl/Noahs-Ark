@@ -1,0 +1,242 @@
+/* The approval window (native_confirm.rs). A compact, neutral panel above the composer,
+   with the same chips as the chat's suggestion buttons. No warning colours: high-risk
+   commands are marked by a line of text and by needing a click. */
+
+:root {
+  color-scheme: dark;
+  --bg: #272727;
+  --bg-code: #1f1f1f;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --text: #ececec;
+  --text-secondary: #b4b4b4;
+  --text-muted: #8a8a8a;
+  --focus: rgba(255, 255, 255, 0.55);
+  --chip-primary: #f4f4f4;
+  --chip-primary-hover: #ffffff;
+  --chip-primary-fg: #171717;
+  --chip-secondary: rgba(255, 255, 255, 0.1);
+  --chip-secondary-hover: rgba(255, 255, 255, 0.16);
+  --kbd-border: rgba(0, 0, 0, 0.22);
+  --kbd-fg: #555555;
+}
+
+html.midnight {
+  --bg: #151820;
+  --bg-code: #0f1115;
+  --border: rgba(255, 255, 255, 0.11);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --text: #f1f3f6;
+  --text-secondary: #9ca3af;
+  --text-muted: #6f7785;
+}
+
+html.light {
+  color-scheme: light;
+  --bg: #f7f7f8;
+  --bg-code: #ffffff;
+  --border: rgba(0, 0, 0, 0.12);
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --text: #0d0d0d;
+  --text-secondary: #5d5d5d;
+  --text-muted: #8e8e8e;
+  --focus: rgba(0, 0, 0, 0.45);
+  --chip-primary: #0d0d0d;
+  --chip-primary-hover: #262626;
+  --chip-primary-fg: #ffffff;
+  --chip-secondary: rgba(0, 0, 0, 0.06);
+  --chip-secondary-hover: rgba(0, 0, 0, 0.1);
+  --kbd-border: rgba(255, 255, 255, 0.35);
+  --kbd-fg: rgba(255, 255, 255, 0.8);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  /* Fill the window even if it ends up taller than the content. */
+  min-height: 100vh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Inter", "Segoe UI Variable", "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.approval {
+  padding: 10px 12px;
+}
+
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.approval-kind-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.approval-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.approval-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.approval-warning-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.approval-message {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.approval-code {
+  max-height: 200px;
+  margin: 7px 0 0;
+  overflow: auto;
+  padding: 5px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-code);
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+
+/* Working folder and check on one line. */
+.approval-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 5px 0 0;
+  font-size: 11.5px;
+}
+
+.approval-fact {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.approval-facts dt {
+  color: var(--text-muted);
+}
+
+.approval-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.approval-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.approval-ok {
+  background: var(--chip-primary);
+  color: var(--chip-primary-fg);
+}
+
+.approval-ok:hover:not(:disabled) {
+  background: var(--chip-primary-hover);
+}
+
+.approval-cancel {
+  background: var(--chip-secondary);
+  color: var(--text);
+}
+
+.approval-cancel:hover:not(:disabled) {
+  background: var(--chip-secondary-hover);
+}
+
+.approval-keys {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.approval-keys kbd {
+  min-width: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--kbd-border);
+  border-radius: 4px;
+  color: var(--kbd-fg);
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+
+.approval-chip:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.approval-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-chip {
+    transition: none;
+  }
+}

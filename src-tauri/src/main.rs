@@ -334,6 +334,9 @@ fn main() {
             commands::mcp_list_tools,
             commands::mcp_call_tool,
             commands::respond_command_approval,
+            commands::approval_respond,
+            commands::approval_fit,
+            commands::set_composer_anchor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

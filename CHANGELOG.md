@@ -2,6 +2,25 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.3.1] - 2026-12-17
+
+### Changed
+- **Approvals Open Right Above the Message Box (`native_confirm.rs`, `src/approval/`)**:
+  - The Windows Task Dialog is replaced by a small approval window of the app's own. It opens just above the message box, as wide as it, and follows the main window when it moves. It shows the command and two chips, Allow & Run (Ctrl+Enter) and Deny (Esc). It plays no sound.
+  - The window is compact and neutral (no warning colours). High-risk commands get a one-line note and an Allow & Run chip with no shortcut: they need a click. Plain Enter never answers.
+  - Only the approval window can answer: Rust checks that the answer comes from that window's own webview and carries the one-time secret only that window received. The main page still cannot approve; it only reports where the message box is, and the window is always kept inside the main window.
+  - The agent's in-chat approval card is gone: the window takes its place. The window closes when the request ends some other way (timed out, generation stopped).
+  - Buttons stay inert for a moment after the window appears, so a keystroke meant for the main window cannot approve. Unanswered approvals count as no after 5 minutes.
+  - Dropped the direct `windows` crate dependency that the Task Dialog needed.
+- **"Allow all" Is Confirmed Once**: The permission menu and the Agent settings no longer ask for a second click before switching to "Allow all"; the approval window is the one confirmation.
+
+### Fixed
+- **Long-Chat Repetition, Stale Vision Payloads, and Image-Only Language Drift (`stream/payload.rs`, `config/presets.rs`, `config/mod.rs`)**:
+  - Widened the local `repeat_last_n` window to 512 tokens whenever `repeat_penalty` is active without an explicit window, and enabled light DRY anti-repetition (`dry_multiplier: 0.5`, `dry_allowed_length: 3`) in `AppConfig::default()` and the Balanced preset to prevent verbatim cross-turn copy loops in long chats.
+  - Capped outbound base64 image resending to the most recent 2 image-bearing turns within the last 4 messages (replacing older images in the API payload with a short text placeholder while keeping stored chat history and UI previews unchanged).
+  - Added a UI-language fallback prompt when sending images without text so image-only messages no longer drift to English when the UI is in Japanese.
+  - Normalized outbound chat history by dropping empty assistant turns and merging consecutive same-role turns (such as `user` → `user` after an interrupted request) before sending to strict chat templates.
+
 ## [3.3.0] - 2026-12-17
 
 ### Security

@@ -164,6 +164,7 @@ export function InputBar({ centered = false }: InputBarProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const permMenuRef = useRef<HTMLDivElement | null>(null);
+  const composerShellRef = useRef<HTMLDivElement | null>(null);
   const modelMenuRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const sendingRef = useRef(false);
@@ -598,6 +599,39 @@ export function InputBar({ centered = false }: InputBarProps) {
       void refreshWorkspaceFiles();
     }
   }, [isMentionMode, config?.workspaceDir, workspaceFiles.length, refreshWorkspaceFiles]);
+
+  // Tell Rust where the composer is, so approval windows open right above it.
+  useEffect(() => {
+    const shell = composerShellRef.current;
+    if (!shell || typeof ResizeObserver === "undefined") return;
+    let last = "";
+    let frame = 0;
+    const report = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const rect = shell.getBoundingClientRect();
+        const key = `${Math.round(rect.left)}:${Math.round(rect.top)}:${Math.round(rect.width)}`;
+        if (key === last || rect.width === 0) return;
+        last = key;
+        void tauriApi
+          .setComposerAnchor(rect.left, rect.top, rect.width)
+          .catch(() => undefined);
+      });
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(shell);
+    observer.observe(document.body);
+    window.addEventListener("resize", report);
+    // The sidebar or inspector can move the composer sideways without resizing it.
+    const timer = window.setInterval(report, 1000);
+    report();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearInterval(timer);
+      observer.disconnect();
+      window.removeEventListener("resize", report);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -1186,6 +1220,7 @@ export function InputBar({ centered = false }: InputBarProps) {
         />
 
         <div
+          ref={composerShellRef}
           className={`ui-composer-shell relative ${
             dragging ? "ring-1 ring-[var(--accent)]" : ""
           }`}

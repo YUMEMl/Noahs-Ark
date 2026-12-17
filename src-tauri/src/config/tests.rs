@@ -358,3 +358,19 @@ fn configs_from_before_the_lan_setting_keep_working() {
     let old: AppConfig = serde_json::from_str(r#"{"apiUrl":"http://10.0.0.2:8080"}"#).unwrap();
     assert_eq!(old.offline_allow_lan, None);
 }
+
+#[test]
+fn default_config_and_balanced_preset_enable_long_range_anti_repetition() {
+    let cfg = AppConfig::default();
+    assert!(cfg.default_params.validate().is_ok());
+    assert_eq!(cfg.default_params.repeat_last_n, Some(512));
+    assert!(cfg.default_params.dry_multiplier.unwrap_or(0.0) > 0.0);
+
+    let balanced = default_param_presets()
+        .into_iter()
+        .find(|p| p.id == "preset-balanced")
+        .expect("preset-balanced must exist");
+    assert!(balanced.params.validate().is_ok());
+    assert_eq!(balanced.params.repeat_last_n, Some(512));
+    assert!(balanced.params.dry_multiplier.unwrap_or(0.0) > 0.0);
+}

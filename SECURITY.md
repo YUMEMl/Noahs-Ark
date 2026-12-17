@@ -15,7 +15,7 @@ Noah's Ark is built for local-first execution with strict defense-in-depth defau
 - **Workspace Sandbox & Fail-Closed Command Execution**:
   - Agent file tools (`list_files`, `read_file`, `search_files`, `write_file`) enforce canonical path boundaries, reject symlinks and Windows NTFS junctions escaping the workspace, block Win32 trailing dot/space bypasses, and redact/deny sensitive files (`.env`, `.git/config`, SSH/TLS keys).
   - Shell execution defaults to `Off`. `AutoReview` uses a fail-closed static classifier that blocks shells, script blocks, chaining/redirection, UNC paths, environment expansion, and destructive commands.
-  - Running a command that needs approval, switching to `Allow all`, and the first launch of each MCP server (and again whenever its command, arguments or environment change) are confirmed in a native Windows dialog. A script in the web view can call Tauri commands but cannot press that dialog's buttons; the in-app card can only deny.
+  - Running a command that needs approval, switching to `Allow all`, and the first launch of each MCP server (and again whenever its command, arguments or environment change) are confirmed in a separate approval window. Only that window, holding a one-time secret it alone receives, can answer; a script in the main web view can call Tauri commands but cannot press the approval window's buttons or answer for it. The in-app card can only deny.
 - **Offline Lock**: Blocks every request that leaves this PC, enforced in the Rust backend. Servers on the local network are blocked too unless "Allow LAN under offline lock" is turned on.
 - **Strict Local Inference Launcher**:
   - Only allowlisted inference binaries (`llama-server`, `server`, `koboldcpp`) and `.gguf` models are permitted.

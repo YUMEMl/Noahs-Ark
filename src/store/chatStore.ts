@@ -1028,7 +1028,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set({ config, lastError: null });
       return true;
     } catch (err) {
-      // Cancelling the Windows dialog for "Allow all" is a choice, not a failure.
+      // Cancelling the approval window for "Allow all" is a choice, not a failure.
       if (String(err).includes("[USER_DENIED]")) {
         const lang = resolveLanguage(get().config?.ui.language);
         get().showToast(tr(lang, "権限はそのままです", "Permission unchanged"), "info");

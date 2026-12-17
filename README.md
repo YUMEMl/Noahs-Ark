@@ -159,7 +159,7 @@ console.log(response.choices[0].message.content);
 - **Fast verified Model Hub**: Multi-part parallel HTTP Range downloads with Windows sparse file allocation, resumable checkpoints, and strict SHA-256 verification.
 - **Direct PDF / DOCX & Vision input**: Drop `.pdf`, `.docx`, source code, images, or videos straight into the chat composer; `/props` capability checks warn if Vision `mmproj` is not loaded.
 - **Offline Lock (Airplane Mode)**: One-click fail-closed lock in Rust (`/offline`) that blocks all non-loopback API requests, Web Search, and Hub downloads. LAN servers can be allowed separately.
-- **Workspace Agent, Hybrid RAG & MCP**: File search/edit with Unified Diff and 1-click Revert Checkpoints, 4-tier shell approval policies with approvals in a native Windows dialog, local BM25 + vector RAG, long-term memory, and native `stdio` MCP servers.
+- **Workspace Agent, Hybrid RAG & MCP**: File search/edit with Unified Diff and 1-click Revert Checkpoints, 4-tier shell approval policies with approvals in a separate approval window, local BM25 + vector RAG, long-term memory, and native `stdio` MCP servers.
 - **Thinking & Structured Outputs**: Toggle thinking mode (`enable_thinking`), inspect live elapsed thinking duration and KV cache hit rate (`KV %`), and constrain outputs with OpenAI-compatible JSON Schema or GBNF grammar.
 - **Quick Ask & Tree Chat**: System tray integration with global `Alt+Shift+Space` overlay, non-destructive conversation branching, side-by-side model comparison, and sandboxed HTML/SVG previews.
 

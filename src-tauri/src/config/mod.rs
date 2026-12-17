@@ -79,7 +79,7 @@ pub struct AppConfig {
     #[serde(default)]
     pub offline_allow_lan: Option<bool>,
     /// Fingerprints (`mcp::mcp_launch_fingerprint`) of MCP launches the user allowed in the
-    /// native dialog. Written only by the backend after that dialog; no command takes it from the page.
+    /// approval window. Written only by the backend after that window; no command takes it from the page.
     #[serde(default)]
     pub mcp_approved_launches: Vec<String>,
 }
@@ -398,7 +398,18 @@ impl Default for AppConfig {
             api_key: String::new(),
             default_model: String::new(),
             system_prompt: "You are a helpful assistant. Answer concisely and accurately in the user's language.".to_string(),
-            default_params: ModelParams::default(),
+            default_params: ModelParams {
+                temperature: 0.7,
+                top_p: 0.9,
+                min_p: Some(0.05),
+                repeat_penalty: Some(1.05),
+                repeat_last_n: Some(512),
+                dry_multiplier: Some(0.5),
+                dry_base: Some(1.75),
+                dry_allowed_length: Some(3),
+                max_tokens: Some(2048),
+                ..ModelParams::default()
+            },
             param_presets: default_param_presets(),
             prompt_presets: default_prompt_presets(),
             profiles: default_endpoint_profiles(),

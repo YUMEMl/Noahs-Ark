@@ -12,7 +12,7 @@ const COMMAND_TIMEOUT_SECS: u64 = 30;
 
 /// 自律エージェントの `run_command` 対話承認イベント名
 pub const COMMAND_APPROVAL_EVENT_NAME: &str = "llm:command-approval";
-/// Sent with the request id once the native dialog for that request is answered,
+/// Sent with the request id once the approval window for that request is answered,
 /// so the page can drop its card.
 pub const COMMAND_APPROVAL_RESOLVED_EVENT_NAME: &str = "llm:command-approval-resolved";
 
@@ -56,6 +56,11 @@ impl CommandApprovalBroker {
 
     pub fn cancel(&mut self, request_id: &str) {
         self.pending.remove(request_id);
+    }
+
+    /// Whether the request is still waiting (not answered, declined, timed out or cancelled).
+    pub fn is_pending(&self, request_id: &str) -> bool {
+        self.pending.contains_key(request_id)
     }
 }
 
@@ -669,7 +674,7 @@ pub fn classify_command_risk_with_extra(
 
 /// Whether running a command under `permission` needs the user's approval first.
 /// `Off` returns false because the policy refuses the command whatever the answer.
-/// The approval itself must come from a native dialog (`native_confirm`), never from the page.
+/// The approval itself must come from the approval window (`native_confirm`), never from the page.
 pub fn requires_user_approval(permission: PermissionLevel, risk: CommandRisk) -> bool {
     match permission {
         PermissionLevel::Off | PermissionLevel::AllowAll => false,

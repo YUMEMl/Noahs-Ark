@@ -1,4 +1,6 @@
-use super::payload::{apply_model_params_to_payload, build_openai_message};
+use super::payload::{
+    apply_model_params_to_payload, build_openai_message, default_image_only_prompt,
+};
 use super::sse::{build_metrics, truncate_chars, SseDelta, SseLineParser, MAX_ERROR_BODY_CHARS};
 use super::COMPARE_STREAM_EVENT_NAME;
 use crate::config::{CompareStreamEvent, ImageAttachment, ModelParams};
@@ -30,7 +32,12 @@ pub async fn stream_compare_slot(
     if !system_prompt.trim().is_empty() {
         messages.push(build_openai_message("system", &system_prompt, &[]));
     }
-    messages.push(build_openai_message("user", &prompt, &images));
+    let user_text = if prompt.trim().is_empty() && !images.is_empty() {
+        default_image_only_prompt(crate::i18n::pick("ja", "en"), images.len())
+    } else {
+        prompt.as_str()
+    };
+    messages.push(build_openai_message("user", user_text, &images));
 
     let grammar = params
         .grammar

@@ -10,6 +10,11 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      // The approval window (native_confirm.rs) loads its own small page.
+      input: {
+        main: "index.html",
+        approval: "approval.html",
+      },
       output: {
         manualChunks: {
           "vendor-react": ["react", "react-dom", "zustand"],

@@ -189,7 +189,7 @@ export const tauriApi = {
     invoke<Session>("fork_session_from_message", { sessionId, messageId }),
   classifyShellCommand: (command: string) =>
     invoke<CommandRisk>("classify_shell_command", { command }),
-  // No approval flag: when approval is needed, Rust asks in a native dialog.
+  // No approval flag: when approval is needed, Rust asks in its own approval window.
   executeShellCommand: (command: string, cwd?: string) =>
     invoke<ShellExecResult>("execute_shell_command", { command, cwd }),
   editMessageAndResend: (
@@ -262,7 +262,11 @@ export const tauriApi = {
       toolName,
       arguments: args,
     }),
-  // The page can only decline; approving happens in the native dialog Rust opens.
+  // Where the composer is (CSS px in the main window), so approval windows open just
+  // above it. Only used for placement; it cannot answer an approval.
+  setComposerAnchor: (left: number, top: number, width: number) =>
+    invoke<void>("set_composer_anchor", { left, top, width }),
+  // The page can only decline; approving happens in the approval window Rust opens.
   denyCommandApproval: (requestId: string) =>
     invoke<boolean>("respond_command_approval", { requestId, approved: false }),
 

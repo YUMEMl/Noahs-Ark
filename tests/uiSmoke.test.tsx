@@ -291,13 +291,11 @@ describe("UI component render smoke & design-system invariants", () => {
     });
     const activeHtml = renderStatic(<ChatView />);
     expect(activeHtml).toContain("<table>");
-    expect(activeHtml).toContain("git status");
-    // The card only shows the request: approval happens in the native Windows dialog,
-    // so the page offers Deny and no button that could approve on its own.
-    expect(activeHtml).toContain("Choose Run in the Windows dialog to run it.");
-    expect(activeHtml).toContain('class="command-approval-deny"');
+    // Approvals are answered in the approval window Rust opens above the composer, so the
+    // page draws no approval card and no button that could approve on its own.
+    expect(activeHtml).not.toContain("command-approval-card");
     expect(activeHtml).not.toContain("command-approval-allow");
-    expect(activeHtml).not.toContain("Allow &amp; run");
+    expect(activeHtml).not.toContain("Allow &amp; Run");
     expect(activeHtml).toContain('class="assistant-activity-card"');
     expect(activeHtml).toContain("Activity");
     expect(activeHtml).toContain("Tool calls");

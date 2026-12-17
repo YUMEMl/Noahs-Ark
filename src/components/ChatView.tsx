@@ -9,12 +9,9 @@ import {
   Radar,
   RotateCcw,
   Search,
-  ShieldAlert,
-  Terminal,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatCommandForApproval } from "../lib/commandDisplay";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isPromptPresetActive,
@@ -61,8 +58,6 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
   const applyThreeTierPresetAndStart = useChatStore(
     (s) => s.applyThreeTierPresetAndStart,
   );
-  const pendingCommandApproval = useChatStore((s) => s.pendingCommandApproval);
-  const denyCommandApproval = useChatStore((s) => s.denyCommandApproval);
   const lastError = useChatStore((s) => s.lastError);
   const clearError = useChatStore((s) => s.clearError);
 
@@ -836,116 +831,8 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
         </button>
       )}
 
-      {pendingCommandApproval && (() => {
-        const approvalView = formatCommandForApproval(
-          pendingCommandApproval.command,
-        );
-        return (
-          <div className="mx-auto mb-2 w-full max-w-[780px] px-4">
-            <div
-              role="alertdialog"
-              aria-live="assertive"
-              className="command-approval-card"
-              style={{
-                borderColor:
-                  pendingCommandApproval.risk === "high_risk"
-                    ? "rgba(239, 68, 68, 0.45)"
-                    : "rgba(245, 158, 11, 0.4)",
-              }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="command-approval-title">
-                  {pendingCommandApproval.risk === "high_risk" ? (
-                    <ShieldAlert className="h-4 w-4 text-[var(--danger)]" />
-                  ) : (
-                    <Terminal className="h-4 w-4 text-[var(--warning)]" />
-                  )}
-                  <span style={{ color: "var(--text-primary)" }}>
-                    {pendingCommandApproval.risk === "high_risk"
-                      ? tr(
-                          lang,
-                          "高リスクコマンドの実行確認",
-                          "High-risk command approval required",
-                        )
-                      : tr(
-                          lang,
-                          "エージェントからのコマンド実行確認",
-                          "Agent command approval required",
-                        )}
-                  </span>
-                  {approvalView.lineCount > 1 && (
-                    <span
-                      className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
-                      style={{
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      {tr(
-                        lang,
-                        `${approvalView.lineCount} 行`,
-                        `${approvalView.lineCount} lines`,
-                      )}
-                    </span>
-                  )}
-                  {approvalView.hasHiddenChars && (
-                    <span className="rounded bg-[var(--danger-soft)] px-1.5 py-0.5 text-[10px] text-[var(--danger)]">
-                      {tr(
-                        lang,
-                        "⚠ 制御/不可視文字を可視化",
-                        "⚠ Control/invisible chars revealed",
-                      )}
-                    </span>
-                  )}
-                </div>
-                {pendingCommandApproval.cwd && (
-                  <span
-                    className="max-w-[260px] truncate font-mono text-[10px]"
-                    style={{ color: "var(--text-muted)" }}
-                    title={pendingCommandApproval.cwd}
-                  >
-                    {pendingCommandApproval.cwd}
-                  </span>
-                )}
-              </div>
-              <pre className="command-approval-command">
-                {approvalView.display}
-              </pre>
-              {approvalView.lineCount > 8 && (
-                <p
-                  className="mb-2.5 text-[11.5px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {tr(
-                    lang,
-                    "複数行コマンドです。末尾の行まで確認してから許可してください。",
-                    "Multi-line command — inspect all lines down to the end before allowing.",
-                  )}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p
-                  className="command-approval-hint text-[11.5px]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {tr(
-                    lang,
-                    "Windows の確認ダイアログで「実行する」を押すと実行されます。",
-                    "Choose Run in the Windows dialog to run it.",
-                  )}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void denyCommandApproval()}
-                  className="command-approval-deny"
-                >
-                  {tr(lang, "拒否", "Deny")}
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Agent command approvals are answered in the approval window Rust opens right above
+          the composer (native_confirm.rs), so nothing is drawn in the page for them. */}
 
       <InputBar />
     </div>

@@ -19,7 +19,9 @@ pub use payload::should_fallback_without_tools;
 pub use sse::{SseDelta, SseLineParser, StreamOutcome};
 
 use filters::ToolCallStreamFilter;
-use payload::{apply_model_params_to_payload, build_openai_message};
+use payload::{apply_model_params_to_payload, build_conversation_messages};
+#[cfg(test)]
+use payload::{build_openai_message, default_image_only_prompt, DEFAULT_LOCAL_REPEAT_LAST_N};
 use sse::{build_metrics, truncate_chars, MAX_ERROR_BODY_CHARS};
 use crate::config::{
     ChatMessage, FileCheckpoint, ModelParams, PermissionLevel, StreamEvent, ToolCallRecord,
@@ -258,20 +260,34 @@ pub async fn stream_chat_completion(
         },
         approvals,
         move |req: CommandApprovalRequest| {
-            // The card in the page only shows what is being asked. The decision comes from a
-            // native dialog, so a script in the page cannot approve a command for the agent.
+            // The card in the page only shows what is being asked. The decision comes from the
+            // approval window, so a script in the page cannot approve a command for the agent.
             let _ = app_for_approval.emit(COMMAND_APPROVAL_EVENT_NAME, &req);
             let app_for_dialog = app_for_approval.clone();
             let broker = approvals_for_dialog.clone();
             tauri::async_runtime::spawn(async move {
-                let ok = crate::native_confirm::confirm_shell_command(
+                let ask = crate::native_confirm::confirm_shell_command(
                     &app_for_dialog,
                     &req.command,
                     req.cwd.as_deref(),
                     req.risk,
-                )
-                .await;
-                if let Some(broker) = broker {
+                );
+                // When the request ends some other way (declined on the card, timed out,
+                // generation stopped), stop asking: dropping `ask` closes the window.
+                let ended_elsewhere = async {
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        match &broker {
+                            Some(b) if b.lock().await.is_pending(&req.request_id) => {}
+                            _ => break,
+                        }
+                    }
+                };
+                let answer = tokio::select! {
+                    ok = ask => Some(ok),
+                    _ = ended_elsewhere => None,
+                };
+                if let (Some(ok), Some(broker)) = (answer, broker) {
                     broker.lock().await.resolve(&req.request_id, ok);
                 }
                 let _ = app_for_dialog.emit(
@@ -553,27 +569,7 @@ where
     }
 
     // 会話メッセージ列を JSON Value として構築（マルチステップ Tool Calling で role: "tool" を追記可能にする）
-    let mut conversation: Vec<serde_json::Value> = Vec::with_capacity(history.len() + 4);
-    if !effective_system.trim().is_empty() {
-        conversation.push(
-            serde_json::to_value(build_openai_message("system", &effective_system, &[]))
-                .unwrap_or_default(),
-        );
-    }
-    for msg in history {
-        if msg.role == "assistant" {
-            let cleaned = strip_think_blocks_for_history(&msg.content);
-            conversation.push(
-                serde_json::to_value(build_openai_message(&msg.role, &cleaned, &msg.images))
-                    .unwrap_or_default(),
-            );
-        } else {
-            conversation.push(
-                serde_json::to_value(build_openai_message(&msg.role, &msg.content, &msg.images))
-                    .unwrap_or_default(),
-            );
-        }
-    }
+    let mut conversation = build_conversation_messages(&effective_system, history, ui_language);
 
     let grammar = params
         .grammar
