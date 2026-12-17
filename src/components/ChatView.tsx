@@ -24,6 +24,8 @@ import { shouldShowFirstRunSetup } from "../lib/providerPresets";
 import type { SettingsTab } from "../lib/settingsNav";
 import { pickWelcomeMessage } from "../lib/welcomeMessages";
 import { useChatStore } from "../store/chatStore";
+import { useOverlay } from "../lib/overlayStack";
+import { revertIfUnchanged } from "../lib/undo";
 import { InputBar } from "./InputBar";
 import { MessageBubble } from "./MessageBubble";
 
@@ -60,7 +62,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
     (s) => s.applyThreeTierPresetAndStart,
   );
   const pendingCommandApproval = useChatStore((s) => s.pendingCommandApproval);
-  const respondCommandApproval = useChatStore((s) => s.respondCommandApproval);
+  const denyCommandApproval = useChatStore((s) => s.denyCommandApproval);
   const lastError = useChatStore((s) => s.lastError);
   const clearError = useChatStore((s) => s.clearError);
 
@@ -137,15 +139,14 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
           searchInputRef.current?.focus();
           searchInputRef.current?.select();
         });
-      } else if (e.key === "Escape" && chatSearchOpen) {
-        e.preventDefault();
-        setChatSearchOpen(false);
       }
     };
-    // capture: Esc の生成停止（App の bubble リスナー）より先に検索バーを閉じる
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [chatSearchOpen, messages.length]);
+  }, [messages.length]);
+
+  // Esc closes the search bar when it is the topmost layer (lib/overlayStack).
+  useOverlay(chatSearchOpen, () => setChatSearchOpen(false), { closeOnOutsideClick: false });
 
   useEffect(() => {
     if (!chatSearchOpen || !activeMatchedMsgId) return;
@@ -489,7 +490,17 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                         {
                           action: {
                             label: tr(lang, "元に戻す", "Undo"),
-                            run: () => void setSystemPrompt(previous),
+                            // Only while the prompt is still this style; a newer edit wins.
+                            run: () => {
+                              const current =
+                                useChatStore.getState().config?.systemPrompt ?? "";
+                              const restore = revertIfUnchanged(
+                                current,
+                                preset.content,
+                                previous,
+                              );
+                              if (restore !== null) void setSystemPrompt(restore);
+                            },
                           },
                         },
                       );
@@ -542,10 +553,7 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
               setChatSearchIdx(0);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setChatSearchOpen(false);
-              } else if (e.key === "Enter" && matchingMessageIds.length > 0) {
+              if (e.key === "Enter" && matchingMessageIds.length > 0) {
                 e.preventDefault();
                 setChatSearchIdx((prev) =>
                   e.shiftKey
@@ -915,20 +923,23 @@ export function ChatView({ onOpenSettings }: ChatViewProps = {}) {
                   )}
                 </p>
               )}
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p
+                  className="command-approval-hint text-[11.5px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tr(
+                    lang,
+                    "Windows の確認ダイアログで「実行する」を押すと実行されます。",
+                    "Choose Run in the Windows dialog to run it.",
+                  )}
+                </p>
                 <button
                   type="button"
-                  onClick={() => void respondCommandApproval(false)}
+                  onClick={() => void denyCommandApproval()}
                   className="command-approval-deny"
                 >
                   {tr(lang, "拒否", "Deny")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void respondCommandApproval(true)}
-                  className={`command-approval-allow ${pendingCommandApproval.risk === "high_risk" ? "is-danger" : ""}`}
-                >
-                  {tr(lang, "許可して実行", "Allow & run")}
                 </button>
               </div>
             </div>

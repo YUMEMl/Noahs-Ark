@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
 import { useChatStore } from "../store/chatStore";
+import { useOverlay } from "../lib/overlayStack";
 import { SegmentedControl } from "./ui/SegmentedControl";
 import type { ImageAttachment } from "../types/llm";
 
@@ -44,6 +45,9 @@ interface QuickAskModalProps {
 }
 
 export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
+  // Esc closes Quick Ask when it is the topmost layer and never stops a running reply
+  // (lib/overlayStack). Backdrop clicks are handled below.
+  useOverlay(open, onClose, { closeOnOutsideClick: false });
   const [prompt, setPrompt] = useState("");
   // どこからでも呼べる機能なので、既定では開いている会話に混ぜず一時チャットで聞く（選択は記憶する）
   const [useTempChat, setUseTempChat] = useState(readTempChatPref);
@@ -154,13 +158,6 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      onKeyDown={(e) => {
-        // ボタンなどテキスト欄以外にフォーカスがあっても Esc で閉じる（生成は止めない）
-        if (e.key === "Escape" && !e.defaultPrevented) {
-          e.preventDefault();
-          onClose();
-        }
-      }}
     >
       <div
         className="w-full max-w-[600px] overflow-hidden rounded-xl border shadow-[var(--shadow-lg)]"
@@ -220,10 +217,7 @@ export function QuickAskModal({ open, onClose }: QuickAskModalProps) {
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                onClose();
-              } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void handleSubmit();
               }

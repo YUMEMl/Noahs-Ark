@@ -197,7 +197,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
     <p className="px-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
       {tr(
         lang,
-        "ここで変えた値は、今のチャットとこれから作るチャットの両方に使われます。右のインスペクターの「推論」タブと同じ設定です。",
+        "ここで変えた値は、今のチャットとこれから作るチャットの両方に使われます。インスペクターの「推論」タブと同じ設定です。",
         "Changes here apply to the current chat and to new chats. These are the same settings as the inspector's Inference tab.",
       )}
     </p>
@@ -208,6 +208,8 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
           type="button"
           onClick={async () => {
             const before = activeParams;
+            // Undo goes back to this chat even if another one is open by then.
+            const sessionId = currentSession?.id;
             if (!(await updateParams(DEFAULT_MODEL_PARAMS))) return;
             onSavedPulse();
             useChatStore.getState().showToast(
@@ -216,7 +218,7 @@ export function ParamsTab({ onSavedPulse }: SettingsTabProps) {
               {
                 action: {
                   label: tr(lang, "元に戻す", "Undo"),
-                  run: () => void updateParams(before),
+                  run: () => void updateParams(before, sessionId),
                 },
               },
             );

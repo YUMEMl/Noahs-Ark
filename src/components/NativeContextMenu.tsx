@@ -3,6 +3,7 @@ import { useChatStore } from "../store/chatStore";
 import { resolveLanguage, tr } from "../lib/i18n";
 import type { LanguageMode } from "../types/llm";
 import { tauriApi } from "../lib/tauri";
+import { useOverlay } from "../lib/overlayStack";
 import {
   canPasteInto,
   contextMenuGroups,
@@ -269,6 +270,10 @@ export function NativeContextMenu() {
 
   const flat = useMemo(() => (menu ? menu.groups.flat() : []), [menu]);
 
+  // Esc and clicks outside the menu are handled by lib/overlayStack, so a menu opened over
+  // the lightbox closes on its own without closing the lightbox too.
+  useOverlay(Boolean(menu), close, { refs: [menuRef] });
+
   useEffect(() => {
     if (!menu) return;
     const enabledIndexes = flat.flatMap((item, i) => (item.enabled ? [i] : []));
@@ -276,6 +281,8 @@ export function NativeContextMenu() {
       const action = menuKeyAction(e.key, active >= 0);
       if (action === "ignore") return;
       if (action === "close") {
+        // Esc was already used by the overlay stack (it closed this menu).
+        if (e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();
         close();
@@ -299,11 +306,7 @@ export function NativeContextMenu() {
         close();
       }
     };
-    const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node) || !menuRef.current?.contains(e.target)) close();
-    };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     // Close on the user's own scrolling only: a "scroll" listener would also fire for the chat's
@@ -311,7 +314,6 @@ export function NativeContextMenu() {
     window.addEventListener("wheel", close, { capture: true, passive: true });
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
       window.removeEventListener("wheel", close, true);

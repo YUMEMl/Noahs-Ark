@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { filterSessions } from "../lib/exportMarkdown";
 import { APP_VERSION, resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
+import { useOverlay } from "../lib/overlayStack";
 import { ConfirmButton } from "./ui/ConfirmButton";
 import type { SessionSummary } from "../types/llm";
 
@@ -39,24 +40,8 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!moreOpen) return;
-    const onPointer = (e: PointerEvent) => {
-      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
-    };
-    // Esc はメニューを閉じるだけにして、生成停止などアプリ側の Esc には渡さない
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      setMoreOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointer, true);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [moreOpen]);
+  // Esc and outside clicks close the menu when it is the topmost layer (lib/overlayStack).
+  useOverlay(moreOpen, () => setMoreOpen(false), { refs: [moreRef] });
   const config = useChatStore((s) => s.config);
   const isLight = config?.ui.theme === "light";
   const lang = resolveLanguage(config?.ui.language);
@@ -80,27 +65,19 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
   // 各チャット行の「…」メニュー（右クリックでも開く）。サイドバーは overflow: hidden のため fixed で置く
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const rowMenuRef = useRef<HTMLDivElement | null>(null);
+  // Esc and outside clicks close the row menu when it is the topmost layer. The "…" buttons
+  // count as inside: their own click toggles the menu (closing here would reopen it at once).
+  useOverlay(Boolean(rowMenu), () => setRowMenu(null), {
+    refs: [rowMenuRef],
+    isInside: (target) =>
+      target instanceof Element && Boolean(target.closest("[data-row-menu-trigger]")),
+  });
   useEffect(() => {
     if (!rowMenu) return;
-    const onPointer = (e: PointerEvent) => {
-      const el = e.target as Element | null;
-      // 「…」ボタン自身はトグルに任せる（ここで閉じると、直後のクリックで開き直してしまう）
-      if (el?.closest?.("[data-row-menu-trigger]")) return;
-      if (!rowMenuRef.current?.contains(el as Node)) setRowMenu(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      setRowMenu(null);
-    };
     const onScroll = () => setRowMenu(null);
-    window.addEventListener("pointerdown", onPointer, true);
-    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onScroll);
     window.addEventListener("wheel", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("wheel", onScroll);
     };
@@ -290,15 +267,21 @@ export function Sidebar({ onOpenSettings, width = 240 }: SidebarProps) {
                 }}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
+                {/* Titles always start at the same place; the status icon (one size for both)
+                    follows the title instead of pushing it right on some rows only. */}
+                <span className="truncate text-[13px]">{session.title}</span>
                 {session.temporary ? (
-                  <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
+                  <EyeOff
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--warning)]"
+                    aria-label={tr(lang, "一時チャット", "Temporary chat")}
+                  />
                 ) : session.pinned ? (
                   <Pin
-                    className="h-3 w-3 shrink-0"
+                    className="h-3.5 w-3.5 shrink-0"
                     style={{ color: "var(--text-muted)" }}
+                    aria-label={tr(lang, "ピン留め中", "Pinned")}
                   />
                 ) : null}
-                <span className="truncate text-[13px]">{session.title}</span>
                 {streaming && (
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"

@@ -58,3 +58,25 @@ jobs:
       - name: Run Clippy with warnings denied (companion suite)
         working-directory: companion
         run: cargo clippy --locked --all-targets -- -D warnings
+
+  # Licenses, RustSec advisories and crate sources for both Rust workspaces (see deny.toml).
+  # cargo-deny-action is a container action, so this job runs on Linux; deny.toml checks the
+  # Windows dependency graph regardless.
+  dependency-policy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [src-tauri, companion]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: cargo deny check
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: ${{ matrix.workspace }}/Cargo.toml
+          command: check
+          arguments: --all-features

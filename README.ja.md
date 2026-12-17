@@ -36,6 +36,12 @@ Get-FileHash -Algorithm SHA256 .\<ファイル名>
 
 各リリースに添付された `SHA256SUMS.txt` と一致することを確認できます。
 
+v3.3.0 以降のリリースファイルには、GitHub のビルド来歴（provenance）の証明も付きます。このリポジトリのリリース用ワークフローでビルドされたものかを、[GitHub CLI](https://cli.github.com/) で確かめられます。
+
+```powershell
+gh attestation verify .\<ファイル名> --repo YUMEMl/Noahs-Ark
+```
+
 ## はじめ方
 
 ### デスクトップアプリ
@@ -152,8 +158,8 @@ console.log(response.choices[0].message.content);
 - **ダウンロード前 VRAM / KV 診断**: ローカルまたは Hugging Face 上の GGUF 先頭 256 KB を HTTP Range で先読みし、ハイブリッド SSM + Attention の正確な KV キャッシュ消費量を事前計算します。
 - **並列チャンク Model Hub**: Windows スパースファイル割り当て付きの 4 並列 HTTP Range ダウンロード・レジューム・全件 SHA-256 検証を備えています。
 - **PDF / DOCX 直接ドロップ ＆ Vision 対応**: `.pdf`・`.docx`・ソースコード・画像・動画をチャット欄へ直接ドロップできます。`/props` 能力検出により Vision `mmproj` 未ロード時は事前警告します。
-- **完全オフラインロック（Airplane Mode）**: Rust 層で非ループバック通信・Web 検索・Hub ダウンロードを一括遮断します（`/offline`）。
-- **自律エージェント・Hybrid RAG・MCP**: Unified Diff と 1 クリック復元チェックポイント付きファイル編集、4 段階シェル実行承認、ローカル BM25 + ベクトル RAG、長期記憶、`stdio` MCP サーバー連携を統合しています。
+- **完全オフラインロック（Airplane Mode）**: Rust 層で非ループバック通信・Web 検索・Hub ダウンロードを一括遮断します（`/offline`）。LAN 内のサーバーだけを別に許可することもできます。
+- **自律エージェント・Hybrid RAG・MCP**: Unified Diff と 1 クリック復元チェックポイント付きファイル編集、4 段階シェル実行承認（承認は Windows の確認ダイアログで行います）、ローカル BM25 + ベクトル RAG、長期記憶、`stdio` MCP サーバー連携を統合しています。
 - **思考制御 ＆ Structured Outputs**: 思考モード切替（`enable_thinking`）、リアルタイム思考経過秒数、KV キャッシュヒット率（`KV %`）、OpenAI 互換 JSON Schema および GBNF 文法制約に対応します。
 - **Quick Ask ＆ ツリー会話**: トレイ常駐と `Alt+Shift+Space` どこでも呼び出し、非破壊ブランチ会話、2 モデル並列比較、隔離サンドボックス HTML / SVG プレビューを備えています。
 

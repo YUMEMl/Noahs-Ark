@@ -47,7 +47,7 @@ pub async fn set_api_url(
     if guard.config.apply_normalized_api_url(normalized) {
         guard.detected_server_ctx = None;
     }
-    guard.persist_config();
+    guard.try_persist_config()?;
     Ok(guard.config.redacted_for_ipc())
 }
 
@@ -61,23 +61,23 @@ pub async fn set_api_key(
     let target_url = guard.config.api_url.clone();
     let resolved = guard.config.resolve_api_key_input(&api_key, &target_url);
     guard.config.api_key = resolved;
-    guard.persist_config();
+    guard.try_persist_config()?;
     Ok(guard.config.redacted_for_ipc())
 }
 
 #[tauri::command]
 pub async fn get_models(state: tauri::State<'_, SharedState>) -> Result<Vec<String>, String> {
-    let (client, api_url, api_key, offline_mode, is_en) = {
+    let (client, api_url, api_key, network, is_en) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             guard.config.api_url.clone(),
             guard.config.api_key.clone(),
-            guard.config.offline_mode,
+            guard.config.network_policy(),
             guard.config.ui.language.eq_ignore_ascii_case("en"),
         )
     };
-    if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
+    if !network.allows(&api_url) {
         return Err(if is_en {
             "[OFFLINE_MODE] Cannot fetch non-local model lists while Offline Lock is on."
                 .to_string()
@@ -105,7 +105,7 @@ pub async fn check_connection(
         Some(u) => validate_and_normalize_api_url(&u)?,
         None => cfg_snapshot.api_url.clone(),
     };
-    if cfg_snapshot.offline_mode && !crate::config::is_local_llm_endpoint(&target_url) {
+    if !cfg_snapshot.network_policy().allows(&target_url) {
         return Ok(ConnectionCheckResult {
             ok: false,
             latency_ms: 0,
@@ -151,7 +151,15 @@ pub async fn check_connection(
         None => String::new(),
     };
 
-    let res = test_connection(&client, &target_url, &target_key).await;
+    let mut res = test_connection(&client, &target_url, &target_key).await;
+    if !res.ok && crate::secret::is_unreadable_secret(&target_key) {
+        // The saved key could not be decrypted (for example after the Windows user changed),
+        // so it was not sent. Say that instead of showing a bare 401.
+        res.error = Some(crate::i18n::pick(
+            "保存されている API キーを読めません（Windows のユーザーや PC が変わった可能性があります）。キーを入れ直してください。",
+            "The saved API key can't be read (the Windows user or PC may have changed). Enter the key again.",
+        ).to_string());
+    }
     if res.ok && extract_url_origin(&target_url) == extract_url_origin(&cfg_snapshot.api_url) {
         let mut guard = state.lock().await;
         guard.detected_server_ctx = res.server_ctx_size;
@@ -308,10 +316,16 @@ pub async fn set_model(
 pub async fn update_params(
     state: tauri::State<'_, SharedState>,
     params: ModelParams,
+    session_id: Option<String>,
 ) -> Result<(), String> {
     params.validate()?;
     let mut guard = state.lock().await;
-    guard.set_params(params);
+    // Undo passes the chat it was started from, so switching chats first can't move the
+    // old parameters onto a different chat.
+    match session_id {
+        Some(sid) => guard.set_params_for(&sid, params),
+        None => guard.set_params(params),
+    }
     Ok(())
 }
 
@@ -359,7 +373,7 @@ pub async fn update_profiles(
     for p in &mut profiles {
         p.api_key = guard.config.resolve_api_key_input(&p.api_key, &p.api_url);
     }
-    guard.set_profiles(profiles);
+    guard.set_profiles(profiles)?;
     Ok(guard.config.redacted_for_ipc())
 }
 
@@ -709,17 +723,17 @@ pub async fn run_compare(
         slot.params.validate()?;
     }
 
-    let (client, api_url, api_key, default_model, offline_mode) = {
+    let (client, api_url, api_key, default_model, network) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             guard.config.api_url.clone(),
             guard.config.api_key.clone(),
             guard.config.default_model.clone(),
-            guard.config.offline_mode,
+            guard.config.network_policy(),
         )
     };
-    if offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
+    if !network.allows(&api_url) {
         return Err(
             crate::i18n::pick(
                 "[OFFLINE_MODE] オフラインロック中はローカル以外の API で並列比較を実行できません。",
@@ -807,9 +821,21 @@ pub async fn vacuum_db(state: tauri::State<'_, SharedState>) -> Result<DbStats, 
 
 #[tauri::command]
 pub async fn update_permission_level(
+    app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,
     permission_level: PermissionLevel,
 ) -> Result<AppConfig, String> {
+    // Raising to "allow all" turns off every command approval, so it needs a native yes.
+    if permission_level == PermissionLevel::AllowAll {
+        let already = state.lock().await.config.permission_level == PermissionLevel::AllowAll;
+        if !already && !crate::native_confirm::confirm_allow_all(&app).await {
+            return Err(crate::i18n::pick(
+                "[USER_DENIED] 「すべて許可」への切り替えを取り消しました。",
+                "[USER_DENIED] Kept the current permission level.",
+            )
+            .to_string());
+        }
+    }
     let mut guard = state.lock().await;
     guard.set_permission_level(permission_level);
     Ok(guard.config.redacted_for_ipc())
@@ -863,6 +889,16 @@ pub async fn set_web_search_enabled(
 ) -> Result<AppConfig, String> {
     let mut guard = state.lock().await;
     guard.set_web_search_enabled(enabled);
+    Ok(guard.config.redacted_for_ipc())
+}
+
+#[tauri::command]
+pub async fn set_offline_allow_lan(
+    state: tauri::State<'_, SharedState>,
+    allowed: bool,
+) -> Result<AppConfig, String> {
+    let mut guard = state.lock().await;
+    guard.set_offline_allow_lan(allowed);
     Ok(guard.config.redacted_for_ipc())
 }
 
@@ -979,9 +1015,9 @@ pub async fn classify_shell_command(
 
 #[tauri::command]
 pub async fn execute_shell_command(
+    app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,
     command: String,
-    approved_by_user: bool,
     cwd: Option<String>,
 ) -> Result<ShellExecResult, String> {
     let (permission, default_cwd, extra_prefixes) = {
@@ -1037,10 +1073,32 @@ pub async fn execute_shell_command(
             }
         }
     };
+    // The page cannot approve a command: when the policy asks for approval, Windows shows
+    // the command in a native dialog and only its answer counts.
+    let risk = classify_command_risk_with_extra(command.trim(), &extra_prefixes);
+    let approved = if crate::shell::requires_user_approval(permission, risk) {
+        if !crate::native_confirm::confirm_shell_command(
+            &app,
+            command.trim(),
+            effective_cwd.as_deref(),
+            risk,
+        )
+        .await
+        {
+            return Err(crate::i18n::pick(
+                "[USER_DENIED] コマンドの実行を取り消しました。",
+                "[USER_DENIED] The command was not run.",
+            )
+            .to_string());
+        }
+        true
+    } else {
+        false
+    };
     execute_command_with_policy_and_extra(
         permission,
         &command,
-        approved_by_user,
+        approved,
         effective_cwd.as_deref(),
         &extra_prefixes,
     )
@@ -1107,16 +1165,16 @@ pub async fn test_router_connection(
     router: Option<AutoRouterConfig>,
     sample_prompt: Option<String>,
 ) -> Result<RouterTestResult, String> {
-    let (client, cfg, offline_mode, is_en) = {
+    let (client, cfg, network, is_en) = {
         let guard = state.lock().await;
         (
             guard.http_client.clone(),
             router.unwrap_or_else(|| guard.config.router.clone()),
-            guard.config.offline_mode,
+            guard.config.network_policy(),
             guard.config.ui.language.eq_ignore_ascii_case("en"),
         )
     };
-    if offline_mode && !crate::config::is_local_llm_endpoint(&cfg.api_url) {
+    if !network.allows(&cfg.api_url) {
         return Err(if is_en {
             "[OFFLINE_MODE] Cannot test a non-local Auto-Router endpoint while Offline Lock is on."
                 .to_string()
@@ -1326,8 +1384,7 @@ pub async fn compact_session(
 ) -> Result<Session, String> {
     let prep = {
         let mut guard = state.lock().await;
-        if guard.config.offline_mode && !crate::config::is_local_llm_endpoint(&guard.config.api_url)
-        {
+        if !guard.config.network_policy().allows(&guard.config.api_url) {
             return Err(
                 crate::i18n::pick(
                 "[OFFLINE_MODE] オフラインロック中はローカル以外の API で圧縮要約を実行できません。",
@@ -1919,8 +1976,51 @@ pub async fn update_mcp_servers(
     guard.set_mcp_servers(servers)
 }
 
+/// Start an MCP server only after the user allowed this exact launch in a native dialog.
+/// The approval is remembered by fingerprint, so it is asked again when the command,
+/// arguments or environment change. Under `Off` nothing is asked: the launch is refused later.
+async fn ensure_mcp_launch_approved(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, SharedState>,
+    srv: &crate::config::McpServerConfig,
+    permission: PermissionLevel,
+) -> Result<(), String> {
+    if permission == PermissionLevel::Off {
+        return Ok(());
+    }
+    let fingerprint = crate::mcp::mcp_launch_fingerprint(srv);
+    if state
+        .lock()
+        .await
+        .config
+        .mcp_approved_launches
+        .contains(&fingerprint)
+    {
+        return Ok(());
+    }
+    if !crate::native_confirm::confirm_mcp_launch(app, srv).await {
+        return Err(crate::i18n::tr_fmt!(
+            "[USER_DENIED] MCP サーバー「{}」の起動を取り消しました。",
+            "[USER_DENIED] The MCP server \"{}\" was not started.",
+            srv.name
+        ));
+    }
+    let mut guard = state.lock().await;
+    let approved = &mut guard.config.mcp_approved_launches;
+    if !approved.contains(&fingerprint) {
+        approved.push(fingerprint);
+        if approved.len() > crate::mcp::MAX_APPROVED_MCP_LAUNCHES {
+            let excess = approved.len() - crate::mcp::MAX_APPROVED_MCP_LAUNCHES;
+            approved.drain(..excess);
+        }
+        guard.persist_config();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn mcp_list_tools(
+    app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,
     server_id: String,
 ) -> Result<Vec<crate::mcp::McpToolInfo>, String> {
@@ -1936,11 +2036,13 @@ pub async fn mcp_list_tools(
             .ok_or_else(|| format!("MCP server not found: {}", server_id))?;
         (found, guard.config.permission_level)
     };
+    ensure_mcp_launch_approved(&app, &state, &srv, permission).await?;
     crate::mcp::list_mcp_server_tools(&srv, permission).await
 }
 
 #[tauri::command]
 pub async fn mcp_call_tool(
+    app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,
     server_id: String,
     tool_name: String,
@@ -1958,6 +2060,7 @@ pub async fn mcp_call_tool(
             .ok_or_else(|| format!("MCP server not found: {}", server_id))?;
         (found, guard.config.permission_level)
     };
+    ensure_mcp_launch_approved(&app, &state, &srv, permission).await?;
     crate::mcp::call_mcp_server_tool(&srv, &tool_name, arguments, permission).await
 }
 
@@ -1967,8 +2070,16 @@ pub async fn respond_command_approval(
     request_id: String,
     approved: bool,
 ) -> Result<bool, String> {
+    // The page may only decline. Approval comes from the native dialog that the agent loop
+    // opens for the same request (`stream::run_stream`), so an injected script cannot approve.
+    if approved {
+        return Err(
+            "[APPROVAL_NATIVE_ONLY] Commands are approved in the Windows dialog, not from the page."
+                .to_string(),
+        );
+    }
     let mut guard = approvals.lock().await;
-    Ok(guard.resolve(&request_id, approved))
+    Ok(guard.resolve(&request_id, false))
 }
 
 #[tauri::command]

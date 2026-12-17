@@ -429,7 +429,7 @@ fn redteam_poc_regression_suite() {
     assert_eq!(redacted.api_key, crate::secret::REDACTED_API_KEY_SENTINEL);
     assert!(!redacted.api_key.contains("sk-live-secret"));
 
-    let protected_cfg = cfg.protected_for_storage();
+    let protected_cfg = cfg.protected_for_storage().unwrap();
     #[cfg(windows)]
     assert!(!protected_cfg.api_key.contains("sk-live-secret"));
     assert_eq!(
@@ -1006,7 +1006,8 @@ fn prerelease_item1_api_key_masking_and_profile_roundtrip_sqlite() {
                 api_key: "sk-openrouter-333".to_string(),
                 default_model: "qwen/qwen3".to_string(),
             },
-        ]);
+        ])
+        .unwrap();
         state.persist_config();
 
         // 1) IPC 返却値に生キーが一切含まれないこと
@@ -1022,7 +1023,7 @@ fn prerelease_item1_api_key_masking_and_profile_roundtrip_sqlite() {
         for p in &mut roundtrip_profiles {
             p.api_key = state.config.resolve_api_key_input(&p.api_key, &p.api_url);
         }
-        state.set_profiles(roundtrip_profiles);
+        state.set_profiles(roundtrip_profiles).unwrap();
         state.set_model("gpt-4o-mini".to_string());
         state.set_params(ModelParams {
             temperature: 0.35,
@@ -1058,7 +1059,7 @@ fn prerelease_item1_api_key_masking_and_profile_roundtrip_sqlite() {
         for p in &mut next_profiles {
             p.api_key = state.config.resolve_api_key_input(&p.api_key, &p.api_url);
         }
-        state.set_profiles(next_profiles);
+        state.set_profiles(next_profiles).unwrap();
         assert_eq!(state.config.profiles[2].api_key, "sk-openrouter-333");
 
         // 5) 空文字で明示削除できること（プロファイル側のキーは維持）
@@ -2915,7 +2916,7 @@ async fn v301_security_hardening_regression_suite() {
         env: safe_env.clone(),
         enabled: true,
     });
-    let stored = cfg.protected_for_storage();
+    let stored = cfg.protected_for_storage().unwrap();
     let stored_val = stored.mcp_servers[0].env.get("GITHUB_TOKEN").unwrap();
     #[cfg(windows)]
     {
@@ -2934,6 +2935,17 @@ async fn v301_security_hardening_regression_suite() {
     assert!(!ipc_val.contains("ghp_super_secret_token_999"));
 
     let mut state = AppState::new();
+    let _ = state.set_mcp_servers(cfg.mcp_servers.clone()).unwrap();
+    // A launch approval survives saving the page's redacted copy (the secret is restored, so
+    // the fingerprint matches) but is dropped once the command changes.
+    let approved_fp = crate::mcp::mcp_launch_fingerprint(&cfg.mcp_servers[0]);
+    state.config.mcp_approved_launches = vec![approved_fp.clone(), "stale".to_string()];
+    let _ = state.set_mcp_servers(cfg.redacted_for_ipc().mcp_servers).unwrap();
+    assert_eq!(state.config.mcp_approved_launches, vec![approved_fp.clone()]);
+    let mut changed = cfg.mcp_servers.clone();
+    changed[0].command = "node".to_string();
+    let _ = state.set_mcp_servers(changed).unwrap();
+    assert!(state.config.mcp_approved_launches.is_empty());
     let _ = state.set_mcp_servers(cfg.mcp_servers.clone()).unwrap();
     // Re-submit the IPC-redacted config: real secret MUST be preserved in state
     let after_roundtrip = state.set_mcp_servers(redacted.mcp_servers).unwrap();

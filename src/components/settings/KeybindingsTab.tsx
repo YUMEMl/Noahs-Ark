@@ -75,7 +75,7 @@ export function KeybindingsTab({ onSavedPulse }: SettingsTabProps) {
           { key: "palette", label: tr(lang, "コマンドパレット", "Command palette") },
           { key: "newChat", label: tr(lang, "新規チャット", "New chat") },
           { key: "toggleSidebar", label: tr(lang, "左サイドバー開閉", "Toggle sidebar") },
-          { key: "toggleInspector", label: tr(lang, "右インスペクター開閉", "Toggle inspector") },
+          { key: "toggleInspector", label: tr(lang, "インスペクターを開閉", "Toggle inspector") },
           { key: "openSettings", label: tr(lang, "設定を開く", "Open settings") },
         ] as const
       ).map((row) => (

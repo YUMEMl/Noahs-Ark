@@ -140,7 +140,7 @@ impl AppState {
             let saved_current = database.load_current_session_id();
             let (loaded_sessions, loaded_order) =
                 database.load_all_sessions().unwrap_or_default();
-            let config = match loaded_cfg {
+            let mut config = match loaded_cfg {
                 Some(cfg) => cfg,
                 None => {
                     let mut fresh = AppConfig::default();
@@ -152,6 +152,7 @@ impl AppState {
             };
             crate::i18n::set_ui_language(&config.ui.language);
             crate::config::set_offline_lock_mirror(config.offline_mode);
+            let migrated_offline_lan = config.migrate_offline_allow_lan();
 
             let mut sessions = HashMap::new();
             for s in loaded_sessions {
@@ -194,6 +195,9 @@ impl AppState {
                     state.persist_config();
                 }
             }
+            if migrated_offline_lan {
+                state.persist_config();
+            }
             return state;
         }
 
@@ -217,11 +221,25 @@ impl AppState {
         state
     }
 
+    /// Save the config and report a failure (for example when an API key can't be
+    /// encrypted). Commands that save secrets use this so the error reaches the user.
+    pub fn try_persist_config(&self) -> Result<(), String> {
+        let result = match self.db {
+            Some(ref db) => db.save_config(&self.config),
+            None => Ok(()),
+        };
+        self.persist_current_session_id();
+        result
+    }
+
     pub fn persist_config(&self) {
+        if let Err(err) = self.try_persist_config() {
+            eprintln!("[llm-desktop] save_config error: {}", err);
+        }
+    }
+
+    fn persist_current_session_id(&self) {
         if let Some(ref db) = self.db {
-            if let Err(err) = db.save_config(&self.config) {
-                eprintln!("[llm-desktop] save_config error: {}", err);
-            }
             let is_current_temp = self
                 .sessions
                 .get(&self.current_session_id)

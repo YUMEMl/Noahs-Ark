@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { confirmClickAction } from "../../lib/confirm";
+import { useOverlay } from "../../lib/overlayStack";
 
 interface ConfirmButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children"> {
@@ -50,6 +51,7 @@ export function ConfirmButton({
   const [armed, setArmed] = useState(false);
   const timerRef = useRef<number | null>(null);
   const armedAtRef = useRef<number | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -59,6 +61,8 @@ export function ConfirmButton({
   };
 
   useEffect(() => clearTimer, []);
+  // While armed, Esc disarms only this button and leaves the menu around it open.
+  useOverlay(armed, () => disarm(), { refs: [buttonRef] });
 
   const disarm = () => {
     clearTimer();
@@ -88,6 +92,7 @@ export function ConfirmButton({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       {...rest}
       onClick={handleClick}
@@ -95,16 +100,7 @@ export function ConfirmButton({
         disarm();
         onBlur?.(e);
       }}
-      onKeyDown={(e) => {
-        if (armed && e.key === "Escape") {
-          // App 側の Esc（生成停止・画面を閉じる）に渡さない
-          e.preventDefault();
-          e.stopPropagation();
-          disarm();
-          return;
-        }
-        onKeyDown?.(e);
-      }}
+      onKeyDown={onKeyDown}
       className={armed && armedClassName !== undefined ? armedClassName : className}
       style={armed ? { ...style, ...armedStyle } : style}
       title={armed ? confirmTitle : title}

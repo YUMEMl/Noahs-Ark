@@ -14,10 +14,12 @@ import {
   X,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
   type ClipboardEvent,
+  type SetStateAction,
   type DragEvent,
   type KeyboardEvent,
 } from "react";
@@ -43,6 +45,7 @@ import { localizePromptPreset } from "../lib/presetLocalization";
 import { tauriApi } from "../lib/tauri";
 import { estimateSessionContextTokens } from "../lib/tokenEstimate";
 import { useChatStore } from "../store/chatStore";
+import { useOverlay } from "../lib/overlayStack";
 import { ModelProfileUsagePicker } from "./input/ModelProfileUsagePicker";
 import { PermissionPicker } from "./input/PermissionPicker";
 import { PlusActionMenu } from "./input/PlusActionMenu";
@@ -85,6 +88,39 @@ interface InputBarProps {
 }
 
 
+const VOICE_UNSUPPORTED_KEY = "noahs-ark.voice-unsupported";
+
+/**
+ * Errors that mean the built-in speech service won't work in this WebView at all (not a
+ * one-off such as silence or a denied microphone prompt). After one of these, the mic
+ * button guides to Windows dictation (Win+H) instead of failing again.
+ */
+export function isPermanentVoiceFailure(error: string | undefined): boolean {
+  return error === "service-not-allowed" || error === "network";
+}
+
+function readVoiceUnsupported(): boolean {
+  try {
+    return window.localStorage.getItem(VOICE_UNSUPPORTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+type ComposerMenu = "plus" | "perm" | "model" | null;
+
+/** Opening one composer menu closes the others; closing a menu that isn't open changes nothing. */
+export function nextComposerMenu(
+  prev: ComposerMenu,
+  menu: Exclude<ComposerMenu, null>,
+  v: SetStateAction<boolean>,
+): ComposerMenu {
+  const isOpen = prev === menu;
+  const wantOpen = typeof v === "function" ? v(isOpen) : v;
+  if (wantOpen) return menu;
+  return isOpen ? null : prev;
+}
+
 export function InputBar({ centered = false }: InputBarProps) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<AttachedFile[]>([]);
@@ -93,16 +129,34 @@ export function InputBar({ centered = false }: InputBarProps) {
   const [attachError, setAttachError] = useState<string | null>(null);
   const [attachProcessing, setAttachProcessing] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  const [permMenuOpen, setPermMenuOpen] = useState(false);
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  // One state for the composer's menus, so at most one is ever open (it used to be three
+  // booleans that each menu closed by hand, and the keyboard could open two at once).
+  const [openMenu, setOpenMenu] = useState<ComposerMenu>(null);
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
+  const plusMenuOpen = openMenu === "plus";
+  const permMenuOpen = openMenu === "perm";
+  const modelMenuOpen = openMenu === "model";
+  const setPlusMenuOpen = useCallback(
+    (v: SetStateAction<boolean>) => setOpenMenu((prev) => nextComposerMenu(prev, "plus", v)),
+    [],
+  );
+  const setPermMenuOpen = useCallback(
+    (v: SetStateAction<boolean>) => setOpenMenu((prev) => nextComposerMenu(prev, "perm", v)),
+    [],
+  );
+  const setModelMenuOpen = useCallback(
+    (v: SetStateAction<boolean>) => setOpenMenu((prev) => nextComposerMenu(prev, "model", v)),
+    [],
+  );
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
   // Esc で閉じたスラッシュ候補（入力は消さない。次に文字を打つとまた開く）
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [listening, setListening] = useState(false);
+  // Remembered across launches: once speech recognition is known not to work here, the
+  // mic button points to Win+H instead of trying again.
+  const [voiceUnsupported, setVoiceUnsupported] = useState(readVoiceUnsupported);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const [slashFeedback, setSlashFeedback] = useState<string | null>(null);
 
@@ -325,15 +379,27 @@ export function InputBar({ centered = false }: InputBarProps) {
       cmd: "/memory",
       desc: tr(
         lang,
-        "右インスペクターの長期記憶 (Memory) タブを開く",
-        "Open long-term memory tab in inspector",
+        "インスペクターのメモリタブを開く",
+        "Open the inspector's memory tab",
       ),
       run: () => openRightDrawerTab("memory"),
     },
     {
       cmd: "/clear",
       desc: tr(lang, "現在のチャット履歴をクリア", "Clear current chat history"),
-      run: () => clearCurrentSession(),
+      // Clearing can't be undone, so like "Clear messages" in the menu it takes a second,
+      // deliberate step: the toast's button.
+      run: () =>
+        showToast(
+          tr(lang, "このチャットのメッセージをすべて消去しますか？", "Clear all messages in this chat?"),
+          "info",
+          {
+            action: {
+              label: tr(lang, "消去する", "Clear"),
+              run: () => void clearCurrentSession(),
+            },
+          },
+        ),
     },
     {
       cmd: "/compare",
@@ -385,8 +451,8 @@ export function InputBar({ centered = false }: InputBarProps) {
       cmd: "/server",
       desc: tr(
         lang,
-        "右インスペクターの Server タブを開く",
-        "Open server tab in inspector",
+        "インスペクターのサーバータブを開く",
+        "Open the inspector's server tab",
       ),
       run: () => openRightDrawerTab("server"),
     },
@@ -588,7 +654,33 @@ export function InputBar({ centered = false }: InputBarProps) {
     }
   };
 
+  const rememberVoiceUnsupported = () => {
+    setVoiceUnsupported(true);
+    try {
+      window.localStorage.setItem(VOICE_UNSUPPORTED_KEY, "1");
+    } catch {
+      // Not saved; the guide still shows for this run.
+    }
+  };
+
+  const showDictationGuide = () => {
+    // Win+H types into the focused field, so put the cursor in the message box first.
+    textareaRef.current?.focus();
+    showToast(
+      tr(
+        lang,
+        "このアプリ内の音声認識は使えません。メッセージ欄で Win+H を押すと、Windows の音声入力で話した内容が入力されます。",
+        "Speech recognition isn't available in this app. Press Win+H in the message box to dictate with Windows voice typing.",
+      ),
+      "info",
+    );
+  };
+
   const toggleVoiceInput = () => {
+    if (voiceUnsupported && !listening) {
+      showDictationGuide();
+      return;
+    }
     if (listening) {
       try {
         recognitionRef.current?.stop();
@@ -604,13 +696,8 @@ export function InputBar({ centered = false }: InputBarProps) {
     };
     const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!Ctor) {
-      setAttachError(
-        tr(
-          lang,
-          "この WebView 環境では音声入力 (Web Speech API) が利用できません",
-          "Voice input (Web Speech API) is unavailable in this WebView",
-        ),
-      );
+      rememberVoiceUnsupported();
+      showDictationGuide();
       return;
     }
     setAttachError(null);
@@ -632,16 +719,15 @@ export function InputBar({ centered = false }: InputBarProps) {
       };
       rec.onerror = (event) => {
         if (event.error && event.error !== "no-speech" && event.error !== "aborted") {
-          if (
-            event.error === "service-not-allowed" ||
-            event.error === "not-allowed" ||
-            event.error === "network"
-          ) {
+          if (isPermanentVoiceFailure(event.error)) {
+            rememberVoiceUnsupported();
+            showDictationGuide();
+          } else if (event.error === "not-allowed") {
             setAttachError(
               tr(
                 lang,
-                "この WebView2 環境では標準音声認識が制限されています（Windows の Win+H 音声入力はそのまま使えます）",
-                "Speech recognition is restricted in this WebView2 environment (Windows Win+H dictation works natively)",
+                "マイクの使用が許可されていません。Windows の設定でマイクを許可するか、Win+H の音声入力を使ってください。",
+                "Microphone access isn't allowed. Allow it in Windows settings, or use Win+H voice typing.",
               ),
             );
           } else {
@@ -676,54 +762,31 @@ export function InputBar({ centered = false }: InputBarProps) {
 
   const permissionLevel: PermissionLevel = config?.permissionLevel ?? "off";
 
+  // Esc and outside clicks close the open menu when it is the topmost layer (lib/overlayStack).
+  useOverlay(openMenu !== null, () => setOpenMenu(null), {
+    refs: [permMenuRef, plusMenuRef, modelMenuRef],
+  });
   useEffect(() => {
-    if (!permMenuOpen && !plusMenuOpen && !modelMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (
-        permMenuOpen &&
-        permMenuRef.current &&
-        !permMenuRef.current.contains(e.target as Node)
-      ) {
-        setPermMenuOpen(false);
-      }
-      if (
-        plusMenuOpen &&
-        plusMenuRef.current &&
-        !plusMenuRef.current.contains(e.target as Node)
-      ) {
-        setPlusMenuOpen(false);
-      }
-      if (
-        modelMenuOpen &&
-        modelMenuRef.current &&
-        !modelMenuRef.current.contains(e.target as Node)
-      ) {
-        setModelMenuOpen(false);
-        setUsagePanelOpen(false);
-      }
-    };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (!permMenuOpen && !plusMenuOpen && !modelMenuOpen) return;
-      // メニューを閉じるだけにして、生成停止（App の bubble リスナー）には渡さない
-      e.preventDefault();
-      setPermMenuOpen(false);
-      setPlusMenuOpen(false);
-      setModelMenuOpen(false);
-      setUsagePanelOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [permMenuOpen, plusMenuOpen, modelMenuOpen]);
+    if (openMenu !== "model") setUsagePanelOpen(false);
+  }, [openMenu]);
 
   const isStreaming = Boolean(
     currentSession &&
       (currentSession.isStreaming || streamingMessages[currentSession.id]),
   );
+
+  // A menu left open must not stay usable while a reply is generating.
+  useEffect(() => {
+    if (isStreaming) setOpenMenu(null);
+  }, [isStreaming]);
+
+  // The permission menu disappears when commands can't run; don't let it come back open.
+  const showPermissionPicker = Boolean(
+    config?.agentMode || (routerCfg.enabled && Boolean(config?.workspaceDir)),
+  );
+  useEffect(() => {
+    if (!showPermissionPicker) setOpenMenu((prev) => (prev === "perm" ? null : prev));
+  }, [showPermissionPicker]);
 
   // 生成が終わったら入力欄に戻る（ほかの入力欄やボタンにフォーカスがあるときは奪わない）
   // 空のチャットで最初に送信すると、中央の入力欄が下の入力欄（別のマウント）に替わり、
@@ -932,6 +995,7 @@ export function InputBar({ centered = false }: InputBarProps) {
 
   const handleSend = async () => {
     if (sendingRef.current) return;
+    setOpenMenu(null);
     const composed = composePromptWithAttachments(text, attachments);
     const videoFrames = attachments.flatMap((a) => a.frames ?? []);
     const allImages = [...images, ...videoFrames];
@@ -1395,8 +1459,7 @@ export function InputBar({ centered = false }: InputBarProps) {
               />
 
               {/* コマンドを実行できる場面（エージェント、または作業フォルダ＋自動振り分け）でだけ出す */}
-              {(config?.agentMode ||
-                (routerCfg.enabled && Boolean(config?.workspaceDir))) && (
+              {showPermissionPicker && (
                 <PermissionPicker
                   lang={lang}
                   permissionLevel={permissionLevel}
@@ -1547,11 +1610,17 @@ export function InputBar({ centered = false }: InputBarProps) {
                 title={
                   listening
                     ? tr(lang, "音声入力を停止", "Stop voice input")
-                    : tr(
-                        lang,
-                        "音声入力（非対応環境では Win+H）",
-                        "Voice input (use Win+H if unsupported)",
-                      )
+                    : voiceUnsupported
+                      ? tr(
+                          lang,
+                          "Windows の音声入力（Win+H）の使い方",
+                          "How to use Windows voice typing (Win+H)",
+                        )
+                      : tr(
+                          lang,
+                          "音声入力（非対応環境では Win+H）",
+                          "Voice input (use Win+H if unsupported)",
+                        )
                 }
                 aria-label={tr(lang, "音声入力", "Voice input")}
               >

@@ -12,6 +12,9 @@ const COMMAND_TIMEOUT_SECS: u64 = 30;
 
 /// 自律エージェントの `run_command` 対話承認イベント名
 pub const COMMAND_APPROVAL_EVENT_NAME: &str = "llm:command-approval";
+/// Sent with the request id once the native dialog for that request is answered,
+/// so the page can drop its card.
+pub const COMMAND_APPROVAL_RESOLVED_EVENT_NAME: &str = "llm:command-approval-resolved";
 
 /// フロントエンドへ送信する `run_command` 実行承認リクエスト
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -664,6 +667,17 @@ pub fn classify_command_risk_with_extra(
     CommandRisk::NeedsApproval
 }
 
+/// Whether running a command under `permission` needs the user's approval first.
+/// `Off` returns false because the policy refuses the command whatever the answer.
+/// The approval itself must come from a native dialog (`native_confirm`), never from the page.
+pub fn requires_user_approval(permission: PermissionLevel, risk: CommandRisk) -> bool {
+    match permission {
+        PermissionLevel::Off | PermissionLevel::AllowAll => false,
+        PermissionLevel::Ask => true,
+        PermissionLevel::AutoReview => risk != CommandRisk::SafeReadOnly,
+    }
+}
+
 /// Enforce permission policy (off / ask / auto_review / allow_all) in Rust backend before executing any command.
 pub async fn execute_command_with_policy(
     permission: PermissionLevel,
@@ -936,6 +950,19 @@ mod tests {
                 cmd
             );
         }
+    }
+
+    #[test]
+    fn approval_is_asked_exactly_where_the_policy_would_refuse_without_it() {
+        use CommandRisk::*;
+        for risk in [SafeReadOnly, NeedsApproval, HighRisk] {
+            assert!(!requires_user_approval(PermissionLevel::Off, risk));
+            assert!(!requires_user_approval(PermissionLevel::AllowAll, risk));
+            assert!(requires_user_approval(PermissionLevel::Ask, risk));
+        }
+        assert!(!requires_user_approval(PermissionLevel::AutoReview, SafeReadOnly));
+        assert!(requires_user_approval(PermissionLevel::AutoReview, NeedsApproval));
+        assert!(requires_user_approval(PermissionLevel::AutoReview, HighRisk));
     }
 
     #[tokio::test]

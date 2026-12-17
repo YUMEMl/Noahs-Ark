@@ -1744,7 +1744,14 @@ html[lang="ja"] .aw-welcome h3 {
 .aw-approval-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
+}
+
+.aw-approval-hint {
+  margin-right: auto;
+  color: var(--a-muted);
+  font-size: 11.5px;
 }
 
 /* Quick Ask overlay */

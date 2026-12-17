@@ -287,3 +287,74 @@ fn masked_keys_are_restored_only_for_the_origin_they_were_saved_with() {
     assert_eq!(cfg.resolve_api_key_input(&unknown, "https://openrouter.ai/api/v1"), "");
     assert_eq!(cfg.resolve_api_key_input("  sk-new  ", "https://attacker.example/v1"), "sk-new");
 }
+
+#[test]
+fn hosts_are_classified_by_text_without_dns() {
+    use super::{classify_host, HostClass::*};
+    for url in ["http://localhost:1234", "http://127.0.0.1", "http://127.8.0.1:80/v1", "http://[::1]:8080", "http://localhost.:1234"] {
+        assert_eq!(classify_host(url), Loopback, "{url}");
+    }
+    for url in [
+        "http://10.0.0.5:8080",
+        "http://172.16.0.1",
+        "http://172.31.255.255",
+        "http://192.168.1.50:8080",
+        "http://[fd12:3456::1]:8080",
+        "http://[fe80::1]",
+        "http://gpu-box.local:11434",
+        "http://server.lan",
+    ] {
+        assert_eq!(classify_host(url), Lan, "{url}");
+    }
+    for url in [
+        "https://api.openai.com/v1",
+        "http://172.32.0.1",
+        "http://169.254.169.254",
+        "http://0.0.0.0",
+        "http://[2001:db8::1]",
+        "http://localhost.evil.com",
+        "http://127.0.0.1.nip.io",
+        "http://user@192.168.1.5.evil.com",
+        "ftp://127.0.0.1",
+        "not a url",
+    ] {
+        assert_eq!(classify_host(url), Remote, "{url}");
+    }
+    // Userinfo cannot make a remote host look local.
+    assert_eq!(classify_host("http://127.0.0.1@evil.com"), Remote);
+}
+
+#[test]
+fn offline_lock_allows_this_pc_and_the_lan_only_when_asked() {
+    use super::NetworkPolicy;
+    let online = NetworkPolicy { offline: false, allow_lan: false };
+    assert!(online.allows("https://api.openai.com"));
+
+    let strict = NetworkPolicy { offline: true, allow_lan: false };
+    assert!(strict.allows("http://127.0.0.1:1234"));
+    assert!(!strict.allows("http://192.168.1.50:8080"));
+    assert!(!strict.allows("https://api.openai.com"));
+
+    let with_lan = NetworkPolicy { offline: true, allow_lan: true };
+    assert!(with_lan.allows("http://192.168.1.50:8080"));
+    assert!(!with_lan.allows("https://api.openai.com"));
+}
+
+#[test]
+fn configs_from_before_the_lan_setting_keep_working() {
+    let mut local = AppConfig { offline_allow_lan: None, ..AppConfig::default() };
+    local.api_url = "http://127.0.0.1:1234".to_string();
+    assert!(local.migrate_offline_allow_lan());
+    assert_eq!(local.offline_allow_lan, Some(false));
+    assert!(!local.migrate_offline_allow_lan(), "runs only once");
+
+    let mut lan = AppConfig { offline_allow_lan: None, ..AppConfig::default() };
+    lan.api_url = "http://127.0.0.1:1234".to_string();
+    lan.profiles[0].api_url = "http://192.168.1.50:8080".to_string();
+    assert!(lan.migrate_offline_allow_lan());
+    assert_eq!(lan.offline_allow_lan, Some(true));
+
+    // A saved config without the field deserializes as "not decided yet".
+    let old: AppConfig = serde_json::from_str(r#"{"apiUrl":"http://10.0.0.2:8080"}"#).unwrap();
+    assert_eq!(old.offline_allow_lan, None);
+}

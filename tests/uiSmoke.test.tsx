@@ -292,9 +292,12 @@ describe("UI component render smoke & design-system invariants", () => {
     const activeHtml = renderStatic(<ChatView />);
     expect(activeHtml).toContain("<table>");
     expect(activeHtml).toContain("git status");
-    expect(activeHtml).toContain("Allow &amp; run");
-    // Allow button colours come from the accent tokens via .command-approval-allow (index.css)
-    expect(activeHtml).toContain('class="command-approval-allow ');
+    // The card only shows the request: approval happens in the native Windows dialog,
+    // so the page offers Deny and no button that could approve on its own.
+    expect(activeHtml).toContain("Choose Run in the Windows dialog to run it.");
+    expect(activeHtml).toContain('class="command-approval-deny"');
+    expect(activeHtml).not.toContain("command-approval-allow");
+    expect(activeHtml).not.toContain("Allow &amp; run");
     expect(activeHtml).toContain('class="assistant-activity-card"');
     expect(activeHtml).toContain("Activity");
     expect(activeHtml).toContain("Tool calls");

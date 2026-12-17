@@ -119,7 +119,7 @@ interface ChatStore {
   toast: ToastState | null;
   initialized: boolean;
 
-  respondCommandApproval: (approved: boolean) => Promise<void>;
+  denyCommandApproval: () => Promise<void>;
   showToast: ChatStoreToast;
   /** 操作の失敗をエラートーストで知らせる。生成エラー（lastError）とは別の経路。 */
   showError: (summaryJa: string, summaryEn: string, err?: unknown) => void;
@@ -166,7 +166,8 @@ interface ChatStore {
   setApiUrl: (apiUrl: string) => Promise<boolean>;
   setApiKey: (apiKey: string) => Promise<boolean>;
   setModel: (modelName: string) => Promise<boolean>;
-  updateParams: (params: ModelParams) => Promise<boolean>;
+  /** `sessionId` targets one chat (Undo); omitted, the open chat is changed. */
+  updateParams: (params: ModelParams, sessionId?: string) => Promise<boolean>;
   setSystemPrompt: (systemPrompt: string) => Promise<boolean>;
   updatePromptPresets: (presets: SystemPromptPreset[]) => Promise<boolean>;
   updateParamPresets: (presets: import("../types/llm").ParamPreset[]) => Promise<boolean>;
@@ -186,6 +187,7 @@ interface ChatStore {
   setAgentMode: (enabled: boolean) => Promise<boolean>;
   setWebSearchEnabled: (enabled: boolean) => Promise<boolean>;
   setOfflineMode: (enabled: boolean) => Promise<boolean>;
+  setOfflineAllowLan: (allowed: boolean) => Promise<boolean>;
   setRouterConfig: (router: AutoRouterConfig) => Promise<boolean>;
   testRouterConnection: (
     router?: AutoRouterConfig,
@@ -322,12 +324,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   toast: null,
   initialized: false,
 
-  respondCommandApproval: async (approved: boolean) => {
+  denyCommandApproval: async () => {
     const req = get().pendingCommandApproval;
     if (!req) return;
     set({ pendingCommandApproval: null });
     try {
-      await tauriApi.respondCommandApproval(req.requestId, approved);
+      await tauriApi.denyCommandApproval(req.requestId);
     } catch {
       // タイムアウト・中断済みの場合は無視
     }
@@ -495,6 +497,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }),
       tauriApi.onCommandApproval((req) => {
         set({ pendingCommandApproval: req });
+      }),
+      tauriApi.onCommandApprovalResolved((requestId) => {
+        if (get().pendingCommandApproval?.requestId === requestId) {
+          set({ pendingCommandApproval: null });
+        }
       }),
     ]);
 
@@ -909,13 +916,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }
   },
 
-  updateParams: async (params: ModelParams) => {
+  updateParams: async (params: ModelParams, sessionId?: string) => {
     try {
-      await tauriApi.updateParams(params);
+      await tauriApi.updateParams(params, sessionId);
       const { currentSession, config } = get();
+      const changesOpenChat =
+        currentSession && (sessionId === undefined || currentSession.id === sessionId);
       set({
         config: config ? { ...config, defaultParams: params } : config,
-        currentSession: currentSession
+        currentSession: changesOpenChat
           ? { ...currentSession, params }
           : currentSession,
         lastError: null,
@@ -1019,6 +1028,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set({ config, lastError: null });
       return true;
     } catch (err) {
+      // Cancelling the Windows dialog for "Allow all" is a choice, not a failure.
+      if (String(err).includes("[USER_DENIED]")) {
+        const lang = resolveLanguage(get().config?.ui.language);
+        get().showToast(tr(lang, "権限はそのままです", "Permission unchanged"), "info");
+        return false;
+      }
       get().showError("権限を変更できませんでした", "Couldn't change the permission", err);
       return false;
     }
@@ -1109,6 +1124,17 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       return true;
     } catch (err) {
       get().showError("オフラインロックを切り替えられませんでした", "Couldn't toggle Offline Lock", err);
+      return false;
+    }
+  },
+
+  setOfflineAllowLan: async (allowed: boolean) => {
+    try {
+      const config = await tauriApi.setOfflineAllowLan(allowed);
+      set({ config, lastError: null });
+      return true;
+    } catch (err) {
+      get().showError("LAN の設定を保存できませんでした", "Couldn't save the LAN setting", err);
       return false;
     }
   },

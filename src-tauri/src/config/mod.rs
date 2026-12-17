@@ -6,8 +6,8 @@ mod server_cfg;
 mod tests;
 
 pub use endpoints::{
-    build_openai_endpoint, extract_url_origin, is_local_llm_endpoint, offline_lock_mirror,
-    set_offline_lock_mirror, should_attach_bearer_auth,
+    build_openai_endpoint, classify_host, extract_url_origin, is_local_llm_endpoint, offline_lock_mirror,
+    set_offline_lock_mirror, should_attach_bearer_auth, HostClass, NetworkPolicy,
     strip_trailing_v1, validate_and_normalize_api_url,
 };
 pub use models::{
@@ -74,6 +74,14 @@ pub struct AppConfig {
     /// 完全オフラインロック（Airplane Mode: 非ループバック通信・Web検索・Hub DL を Rust 層で一括遮断）
     #[serde(default)]
     pub offline_mode: bool,
+    /// Under the Offline Lock, allow servers on other devices of the local network.
+    /// `None` only in configs saved before v3.3.0; `migrate_offline_allow_lan` fills it in.
+    #[serde(default)]
+    pub offline_allow_lan: Option<bool>,
+    /// Fingerprints (`mcp::mcp_launch_fingerprint`) of MCP launches the user allowed in the
+    /// native dialog. Written only by the backend after that dialog; no command takes it from the page.
+    #[serde(default)]
+    pub mcp_approved_launches: Vec<String>,
 }
 
 pub const MAX_AUTO_REVIEW_PROMPT_CHARS: usize = 2000;
@@ -328,18 +336,18 @@ impl AppConfig {
     }
 
     /// SQLite 保存用に API キーおよび MCP 環境変数シークレットを OS DPAPI で保護したクローンを生成
-    pub fn protected_for_storage(&self) -> Self {
+    pub fn protected_for_storage(&self) -> Result<Self, String> {
         let mut out = self.clone();
-        out.api_key = crate::secret::protect_secret_for_storage(&out.api_key);
+        out.api_key = crate::secret::protect_secret_for_storage(&out.api_key)?;
         for prof in &mut out.profiles {
-            prof.api_key = crate::secret::protect_secret_for_storage(&prof.api_key);
+            prof.api_key = crate::secret::protect_secret_for_storage(&prof.api_key)?;
         }
         for srv in &mut out.mcp_servers {
             for v in srv.env.values_mut() {
-                *v = crate::secret::protect_secret_for_storage(v);
+                *v = crate::secret::protect_secret_for_storage(v)?;
             }
         }
-        out
+        Ok(out)
     }
 
     /// SQLite ロード後に DPAPI 暗号化済み API キー・MCP 環境変数をメモリ内復号
@@ -354,6 +362,32 @@ impl AppConfig {
             }
         }
         self
+    }
+}
+
+impl AppConfig {
+    /// The Offline Lock rule for this configuration.
+    pub fn network_policy(&self) -> NetworkPolicy {
+        NetworkPolicy {
+            offline: self.offline_mode,
+            allow_lan: self.offline_allow_lan.unwrap_or(false),
+        }
+    }
+
+    /// Before v3.3.0 the Offline Lock let every LAN address through. Configs from then get
+    /// the LAN allowance only if one of their endpoints is on the LAN, so nobody's setup
+    /// breaks on update while everyone else gets the stricter default.
+    /// Returns true when the value was filled in and should be saved.
+    pub fn migrate_offline_allow_lan(&mut self) -> bool {
+        if self.offline_allow_lan.is_some() {
+            return false;
+        }
+        let uses_lan = std::iter::once(self.api_url.as_str())
+            .chain(std::iter::once(self.router.api_url.as_str()))
+            .chain(self.profiles.iter().map(|p| p.api_url.as_str()))
+            .any(|url| classify_host(url) == HostClass::Lan);
+        self.offline_allow_lan = Some(uses_lan);
+        true
     }
 }
 
@@ -381,6 +415,8 @@ impl Default for AppConfig {
             vram_protection: default_vram_protection(),
             mcp_servers: Vec::new(),
             offline_mode: false,
+            offline_allow_lan: Some(false),
+            mcp_approved_launches: Vec::new(),
         }
     }
 }

@@ -220,7 +220,7 @@ impl AppState {
         };
         let http_client = self.http_client.clone();
 
-        if self.config.offline_mode && !crate::config::is_local_llm_endpoint(&api_url) {
+        if !self.config.network_policy().allows(&api_url) {
             return Err(if is_en {
                 format!(
                     "[OFFLINE_MODE] Cannot send requests to non-local endpoint ({}) while Offline Mode is enabled.",

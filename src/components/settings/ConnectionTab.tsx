@@ -4,6 +4,7 @@ import { resolveLanguage, tr } from "../../lib/i18n";
 import { PROVIDER_QUICK_PRESETS } from "../../lib/providerPresets";
 import { tauriApi } from "../../lib/tauri";
 import { useChatStore } from "../../store/chatStore";
+import { reinsertRemoved } from "../../lib/undo";
 import type {
   ConnectionCheckResult,
   DiscoveredServer,
@@ -398,9 +399,9 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
           <button
             type="button"
             onClick={async () => {
-              const before = config.profiles;
+              const index = config.profiles.findIndex((p) => p.id === prof.id);
               const ok = await updateProfiles(
-                before.filter((p) => p.id !== prof.id),
+                config.profiles.filter((p) => p.id !== prof.id),
               );
               if (!ok) return;
               useChatStore.getState().showToast(
@@ -409,7 +410,12 @@ export function ConnectionTab({ onSavedPulse }: SettingsTabProps) {
                 {
                   action: {
                     label: tr(lang, "元に戻す", "Undo"),
-                    run: () => void updateProfiles(before),
+                    // Put back only this profile, into the list as it is now.
+                    run: () => {
+                      const current = useChatStore.getState().config?.profiles ?? [];
+                      const next = reinsertRemoved(current, prof, index);
+                      if (next) void updateProfiles(next);
+                    },
                   },
                 },
               );

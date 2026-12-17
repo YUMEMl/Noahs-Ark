@@ -80,6 +80,37 @@ pub fn validate_mcp_env(env: &std::collections::HashMap<String, String>) -> Resu
     Ok(())
 }
 
+/// Most MCP launch approvals kept; the oldest are dropped first.
+pub const MAX_APPROVED_MCP_LAUNCHES: usize = 64;
+
+/// Fingerprint of everything that decides what an MCP server runs: the command, its
+/// arguments and its environment. Changing any of them needs a new approval.
+pub fn mcp_launch_fingerprint(cfg: &McpServerConfig) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"noahs-ark-mcp-launch-v1\0");
+    hasher.update(cfg.command.trim().as_bytes());
+    hasher.update(b"\0");
+    for arg in &cfg.args {
+        hasher.update(arg.as_bytes());
+        hasher.update(b"\0");
+    }
+    hasher.update(b"\0");
+    let mut env: Vec<(&String, &String)> = cfg.env.iter().collect();
+    env.sort();
+    for (k, v) in env {
+        hasher.update(k.trim().as_bytes());
+        hasher.update(b"=");
+        hasher.update(v.as_bytes());
+        hasher.update(b"\0");
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect()
+}
+
 fn validate_mcp_server_config(cfg: &McpServerConfig) -> Result<(), String> {
     if !cfg.enabled {
         return Err(format!("MCP server '{}' is disabled.", cfg.name));
@@ -167,7 +198,8 @@ where
         .stderr(Stdio::null())
         .kill_on_drop(true);
     for (k, v) in &cfg.env {
-        if !k.trim().is_empty() {
+        // An undecryptable secret stays as `dpapi:v1:` text and is not handed to the server.
+        if !k.trim().is_empty() && !crate::secret::is_unreadable_secret(v) {
             cmd.env(k.trim(), v);
         }
     }
@@ -334,6 +366,43 @@ pub async fn call_mcp_server_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fingerprint_cfg() -> McpServerConfig {
+        let mut env = std::collections::HashMap::new();
+        env.insert("TOKEN".to_string(), "a".to_string());
+        McpServerConfig {
+            id: "s".to_string(),
+            name: "S".to_string(),
+            command: "npx".to_string(),
+            args: vec!["-y".to_string(), "server".to_string()],
+            env,
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn launch_fingerprint_changes_with_anything_that_decides_what_runs() {
+        let base = fingerprint_cfg();
+        let fp = mcp_launch_fingerprint(&base);
+        assert_eq!(fp.len(), 64);
+
+        let mut renamed = base.clone();
+        renamed.name = "Other name".to_string();
+        renamed.enabled = false;
+        assert_eq!(mcp_launch_fingerprint(&renamed), fp, "name and enabled do not change what runs");
+
+        let mut cmd = base.clone();
+        cmd.command = "node".to_string();
+        let mut args = base.clone();
+        args.args = vec!["-y server".to_string()];
+        let mut env_value = base.clone();
+        env_value.env.insert("TOKEN".to_string(), "b".to_string());
+        let mut env_key = base.clone();
+        env_key.env.insert("EXTRA".to_string(), "a".to_string());
+        for changed in [cmd, args, env_value, env_key] {
+            assert_ne!(mcp_launch_fingerprint(&changed), fp);
+        }
+    }
 
     #[tokio::test]
     async fn mcp_stdio_e2e_initialize_list_and_call_with_permission_guard() {

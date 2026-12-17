@@ -36,6 +36,12 @@ Get-FileHash -Algorithm SHA256 .\<filename>
 
 Compare the output against `SHA256SUMS.txt` attached to each release.
 
+From v3.3.0, each release file also carries a GitHub build provenance attestation, which shows it was built by this repository's release workflow. With the [GitHub CLI](https://cli.github.com/):
+
+```powershell
+gh attestation verify .\<filename> --repo YUMEMl/Noahs-Ark
+```
+
 ## Get started
 
 ### Desktop app
@@ -152,8 +158,8 @@ console.log(response.choices[0].message.content);
 - **Pre-download GGUF VRAM fit**: Inspects local or remote Hugging Face GGUF headers (first 256 KB via HTTP Range) to calculate exact hybrid SSM + Attention KV cache requirements before downloading.
 - **Fast verified Model Hub**: Multi-part parallel HTTP Range downloads with Windows sparse file allocation, resumable checkpoints, and strict SHA-256 verification.
 - **Direct PDF / DOCX & Vision input**: Drop `.pdf`, `.docx`, source code, images, or videos straight into the chat composer; `/props` capability checks warn if Vision `mmproj` is not loaded.
-- **Offline Lock (Airplane Mode)**: One-click fail-closed lock in Rust (`/offline`) that blocks all non-loopback API requests, Web Search, and Hub downloads.
-- **Workspace Agent, Hybrid RAG & MCP**: File search/edit with Unified Diff and 1-click Revert Checkpoints, 4-tier shell approval policies, local BM25 + vector RAG, long-term memory, and native `stdio` MCP servers.
+- **Offline Lock (Airplane Mode)**: One-click fail-closed lock in Rust (`/offline`) that blocks all non-loopback API requests, Web Search, and Hub downloads. LAN servers can be allowed separately.
+- **Workspace Agent, Hybrid RAG & MCP**: File search/edit with Unified Diff and 1-click Revert Checkpoints, 4-tier shell approval policies with approvals in a native Windows dialog, local BM25 + vector RAG, long-term memory, and native `stdio` MCP servers.
 - **Thinking & Structured Outputs**: Toggle thinking mode (`enable_thinking`), inspect live elapsed thinking duration and KV cache hit rate (`KV %`), and constrain outputs with OpenAI-compatible JSON Schema or GBNF grammar.
 - **Quick Ask & Tree Chat**: System tray integration with global `Alt+Shift+Space` overlay, non-destructive conversation branching, side-by-side model comparison, and sandboxed HTML/SVG previews.
 

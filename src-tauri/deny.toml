@@ -1,0 +1,46 @@
+# cargo-deny policy (run in CI by the "dependency-policy" job).
+# Noah's Ark ships for Windows only, so the dependency graph is checked for that target.
+# Linux-only crates (the GTK/glib stack Tauri pulls in for Linux) are never built into a
+# release and are left out instead of being waived one by one.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+# Every optional feature is checked too (CI passes --all-features as well).
+all-features = true
+
+[advisories]
+# Fail on any RustSec advisory that affects a crate in the Windows build.
+version = 2
+yanked = "deny"
+ignore = [
+    # chrono is marked unmaintained (no known vulnerability). It is used for timestamps in
+    # ~10 files; moving to jiff or time is tracked as its own change.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained only, no vulnerability; migration planned" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io; no git or other registries can slip in through Cargo.lock.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

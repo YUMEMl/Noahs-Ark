@@ -1865,7 +1865,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "llm-desktop"
-version = "3.2.13"
+version = "3.3.0"
 dependencies = [
  "chrono",
  "flate2",
@@ -1884,6 +1884,7 @@ dependencies = [
  "tokio",
  "uuid",
  "webview2-com",
+ "windows",
  "windows-core",
 ]
 
@@ -2412,9 +2413,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"

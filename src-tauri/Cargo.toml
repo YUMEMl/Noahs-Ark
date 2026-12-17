@@ -1,6 +1,6 @@
 [package]
 name = "llm-desktop"
-version = "3.2.13"
+version = "3.3.0"
 description = "Noah's Ark — Native Local LLM Desktop GUI with 3-Tier Auto-Router, Model Hub, Hybrid RAG v2, MCP, and Agentic Tool Calling"
 license = "MIT"
 edition = "2021"
@@ -35,6 +35,8 @@ quick-xml = "0.42"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
+# Task Dialog for the native confirmations (native_confirm.rs). Same version webview2-com uses.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

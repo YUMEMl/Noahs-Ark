@@ -10,11 +10,13 @@
 
 Noah's Ark is built for local-first execution with strict defense-in-depth defaults:
 
-- **Encrypted Secret Storage**: API keys are encrypted at rest via Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) and never returned in plaintext over Tauri IPC (masked sentinels only).
+- **Encrypted Secret Storage**: API keys are encrypted at rest via Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) and never returned in plaintext over Tauri IPC (masked sentinels only). If encryption fails, the key is not saved (there is no plaintext fallback). A stored key that can no longer be decrypted (for example after a Windows account change) is kept as-is and never sent.
 - **Zero-Origin-Leak Credential Handling**: API keys are never forwarded to the Auto-Router endpoint or mismatched origins. HTTP auto-redirects are disabled (`Policy::none()`), and cloud metadata/SSRF targets (`169.254.169.254`, `0.0.0.0`) are blocked.
 - **Workspace Sandbox & Fail-Closed Command Execution**:
   - Agent file tools (`list_files`, `read_file`, `search_files`, `write_file`) enforce canonical path boundaries, reject symlinks and Windows NTFS junctions escaping the workspace, block Win32 trailing dot/space bypasses, and redact/deny sensitive files (`.env`, `.git/config`, SSH/TLS keys).
   - Shell execution defaults to `Off`. `AutoReview` uses a fail-closed static classifier that blocks shells, script blocks, chaining/redirection, UNC paths, environment expansion, and destructive commands.
+  - Running a command that needs approval, switching to `Allow all`, and the first launch of each MCP server (and again whenever its command, arguments or environment change) are confirmed in a native Windows dialog. A script in the web view can call Tauri commands but cannot press that dialog's buttons; the in-app card can only deny.
+- **Offline Lock**: Blocks every request that leaves this PC, enforced in the Rust backend. Servers on the local network are blocked too unless "Allow LAN under offline lock" is turned on.
 - **Strict Local Inference Launcher**:
   - Only allowlisted inference binaries (`llama-server`, `server`, `koboldcpp`) and `.gguf` models are permitted.
   - Bind host is strictly restricted to loopback (`127.0.0.1`, `localhost`, `::1`).
@@ -30,8 +32,8 @@ Noah's Ark is built for local-first execution with strict defense-in-depth defau
 
 | Version | Supported |
 | --- | --- |
-| `3.2.x` | Yes |
-| `< 3.2.0` | No |
+| `3.3.x` | Yes |
+| `< 3.3.0` | No |
 
 ## Reporting a Vulnerability
 

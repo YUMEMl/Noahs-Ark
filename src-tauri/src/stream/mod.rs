@@ -229,6 +229,7 @@ pub async fn stream_chat_completion(
         .try_state::<SharedCommandApprovals>()
         .map(|s| Arc::clone(s.inner()));
     let app_for_approval = app.clone();
+    let approvals_for_dialog = approvals.clone();
     let app_for_stream = app.clone();
     let flush_interval = std::time::Duration::from_millis(32);
     let coalescer = Arc::new(std::sync::Mutex::new(StreamEventCoalescer::new(
@@ -256,8 +257,28 @@ pub async fn stream_chat_completion(
             }
         },
         approvals,
-        move |req| {
+        move |req: CommandApprovalRequest| {
+            // The card in the page only shows what is being asked. The decision comes from a
+            // native dialog, so a script in the page cannot approve a command for the agent.
             let _ = app_for_approval.emit(COMMAND_APPROVAL_EVENT_NAME, &req);
+            let app_for_dialog = app_for_approval.clone();
+            let broker = approvals_for_dialog.clone();
+            tauri::async_runtime::spawn(async move {
+                let ok = crate::native_confirm::confirm_shell_command(
+                    &app_for_dialog,
+                    &req.command,
+                    req.cwd.as_deref(),
+                    req.risk,
+                )
+                .await;
+                if let Some(broker) = broker {
+                    broker.lock().await.resolve(&req.request_id, ok);
+                }
+                let _ = app_for_dialog.emit(
+                    crate::shell::COMMAND_APPROVAL_RESOLVED_EVENT_NAME,
+                    &req.request_id,
+                );
+            });
         },
         client,
         api_url,

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { resolveLanguage, tr } from "../lib/i18n";
 import { useChatStore } from "../store/chatStore";
+import { useOverlay } from "../lib/overlayStack";
 
 export interface LightboxImage {
   src: string;
@@ -52,16 +53,17 @@ export function ImageLightbox() {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const isOpen = images.length > 0;
 
+  // Esc closes the lightbox only when nothing (such as the right-click menu) is open above it.
+  // Backdrop clicks are handled by the backdrop's own onClick.
+  const isTopmost = useOverlay(isOpen, close, { closeOnOutsideClick: false });
+
   useEffect(() => {
     if (!isOpen) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      } else if (e.key === "ArrowRight") {
+      if (!isTopmost()) return;
+      if (e.key === "ArrowRight") {
         e.preventDefault();
         step(1);
       } else if (e.key === "ArrowLeft") {
@@ -69,13 +71,12 @@ export function ImageLightbox() {
         step(-1);
       }
     };
-    // capture で先に受け取り、伝播も止める。App の Esc（生成停止）は bubble で動くので届かない。
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       previouslyFocused?.focus?.();
     };
-  }, [isOpen, close, step]);
+  }, [isOpen, step, isTopmost]);
 
   if (!isOpen) return null;
   const current = images[index];

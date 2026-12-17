@@ -377,7 +377,7 @@ impl Database {
     }
 
     pub fn save_config(&self, config: &AppConfig) -> Result<(), String> {
-        let protected = config.protected_for_storage();
+        let protected = config.protected_for_storage()?;
         let json = serde_json::to_string(&protected)
             .map_err(|e| format!("Failed to serialize AppConfig: {}", e))?;
         self.conn

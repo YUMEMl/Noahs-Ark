@@ -17,7 +17,6 @@ import {
   Play,
   RotateCcw,
   Send,
-  ShieldAlert,
   Trash2,
   Volume2,
   VolumeX,
@@ -32,6 +31,7 @@ import {
   formatCommandForApproval,
   hasInvisibleOrSpoofChars,
 } from "../lib/commandDisplay";
+import { useOverlay } from "../lib/overlayStack";
 import { resolveLanguage, tr } from "../lib/i18n";
 import {
   isAllowedMarkdownImageSrc,
@@ -47,7 +47,6 @@ import { ConfirmButton } from "./ui/ConfirmButton";
 import { TaskProgressCard } from "./TaskProgressCard";
 import type {
   ChatMessage,
-  CommandRisk,
   LanguageMode,
   PermissionLevel,
   ShellExecResult,
@@ -157,7 +156,6 @@ function CodeBlock({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [running, setRunning] = useState(false);
-  const [pendingConfirm, setPendingConfirm] = useState<CommandRisk | null>(null);
   const [execResult, setExecResult] = useState<ShellExecResult | null>(null);
   const [execError, setExecError] = useState<string | null>(null);
 
@@ -165,30 +163,14 @@ function CodeBlock({
     setShowLineNumbers(defaultLineNumbers);
   }, [defaultLineNumbers]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointer = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    // Esc はメニューを閉じるだけ（生成停止などアプリ側の Esc には渡さない）
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      setMenuOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointer, true);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [menuOpen]);
+  // Esc and outside clicks close the menu when it is the topmost layer (lib/overlayStack).
+  useOverlay(menuOpen, () => setMenuOpen(false), { refs: [menuRef] });
 
   const lines = useMemo(() => code.split("\n"), [code]);
   const lineCount = lines.length;
   const isFoldable = lineCount > 24;
-  const effectiveCollapsed = collapsed && pendingConfirm === null;
-  const effectiveWrap = wrap || pendingConfirm !== null;
+  const effectiveCollapsed = collapsed;
+  const effectiveWrap = wrap;
   const visibleLines = effectiveCollapsed ? lines.slice(0, 12) : lines;
   const tokenizedLines = useMemo(
     () => visibleLines.map((line) => tokenizeCodeLine(line, language)),
@@ -201,10 +183,6 @@ function CodeBlock({
   const hasBidiOrInvisible = useMemo(
     () => hasInvisibleOrSpoofChars(code, isShell),
     [code, isShell],
-  );
-  const confirmPreview = useMemo(
-    () => (pendingConfirm ? formatCommandForApproval(code) : null),
-    [pendingConfirm, code],
   );
   const canPreview =
     code.trim().length > 0 &&
@@ -223,41 +201,21 @@ function CodeBlock({
     }
   };
 
-  const runNow = async (approvedByUser: boolean) => {
-    setRunning(true);
-    setExecError(null);
-    setPendingConfirm(null);
-    try {
-      const res = await tauriApi.executeShellCommand(code, approvedByUser);
-      setExecResult(res);
-    } catch (err) {
-      setExecError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRunning(false);
-    }
-  };
-
+  // Whether a command needs approval is decided in Rust, which then asks in a Windows
+  // dialog. The page only starts the request, so it can never approve a command itself.
   const handleRunClick = async () => {
     if (running || !canRun) return;
+    setRunning(true);
     setExecError(null);
-    if (permissionLevel === "allow_all") {
-      await runNow(true);
-      return;
-    }
-    if (permissionLevel === "ask") {
-      setPendingConfirm("needs_approval");
-      return;
-    }
-    // auto_review: 静的リスク分類を先に確認
     try {
-      const risk = await tauriApi.classifyShellCommand(code);
-      if (risk === "safe_read_only") {
-        await runNow(false);
-      } else {
-        setPendingConfirm(risk);
-      }
+      const res = await tauriApi.executeShellCommand(code);
+      setExecResult(res);
     } catch (err) {
-      setExecError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      // Cancelling the dialog is the user's choice, not an error worth a red banner.
+      if (!message.includes("[USER_DENIED]")) setExecError(message);
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -472,80 +430,6 @@ function CodeBlock({
             `Expand ${lineCount - 12} more lines`,
           )}
         </button>
-      )}
-
-      {pendingConfirm && confirmPreview && (
-        <div
-          className={`space-y-2 border-t px-3.5 py-2.5 text-xs ${
-            pendingConfirm === "high_risk"
-              ? "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]"
-              : "border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex flex-wrap items-center gap-1.5">
-              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-              {pendingConfirm === "high_risk"
-                ? tr(
-                    lang,
-                    "自動レビュー警告: 破壊的操作または高リスクコマンドです。本当に実行しますか？",
-                    "AutoReview warning: destructive or high-risk command. Execute anyway?",
-                  )
-                : tr(
-                    lang,
-                    "このコマンドの実行を承認しますか？（全文折り返し表示）",
-                    "Approve executing this command? (full wrapped view)",
-                  )}
-              {confirmPreview.hasHiddenChars && (
-                <span className="rounded bg-[var(--danger-soft)] px-1.5 py-0.5 text-[10px] text-[var(--danger)]">
-                  {tr(
-                    lang,
-                    "⚠ 不可視文字を可視化済み",
-                    "⚠ Invisible chars revealed",
-                  )}
-                </span>
-              )}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPendingConfirm(null)}
-                className="rounded-md border px-2.5 py-1 text-[11px] transition"
-                style={{
-                  borderColor: "var(--border-strong)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                {tr(lang, "キャンセル", "Cancel")}
-              </button>
-              <button
-                type="button"
-                onClick={() => void runNow(true)}
-                className="rounded-md px-2.5 py-1 text-[11px] font-medium transition"
-                style={
-                  pendingConfirm === "high_risk"
-                    ? { backgroundColor: "var(--danger)", color: "#ffffff" }
-                    : {
-                        backgroundColor: "var(--accent)",
-                        color: "var(--accent-fg)",
-                      }
-                }
-              >
-                {tr(lang, "承認して実行", "Approve & run")}
-              </button>
-            </div>
-          </div>
-          <pre
-            className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded border px-2.5 py-1.5 font-mono text-[11px]"
-            style={{
-              backgroundColor: "var(--bg-base)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-primary)",
-            }}
-          >
-            {confirmPreview.display}
-          </pre>
-        </div>
       )}
 
       {execError && (

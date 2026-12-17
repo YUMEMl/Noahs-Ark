@@ -55,6 +55,7 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
   const config = useChatStore((s) => s.config);
   const updateUiPreferences = useChatStore((s) => s.updateUiPreferences);
   const setOfflineMode = useChatStore((s) => s.setOfflineMode);
+  const setOfflineAllowLan = useChatStore((s) => s.setOfflineAllowLan);
 
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -278,8 +279,8 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
           >
             {tr(
               lang,
-              "クラウド API・Web 検索・モデルのダウンロード・MCP サーバー・ブラウザで開くリンクを止めます。この PC と同じネットワーク（LAN）内のサーバーには接続できます",
-              "Blocks cloud APIs, web search, model downloads, MCP servers and links that open in the browser. Servers on this PC and your local network (LAN) still work",
+              "クラウド API・Web 検索・モデルのダウンロード・MCP サーバー・ブラウザで開くリンクを止めます。この PC のサーバーには接続できます",
+              "Blocks cloud APIs, web search, model downloads, MCP servers and links that open in the browser. Servers on this PC still work",
             )}
           </p>
         </div>
@@ -289,6 +290,33 @@ export function GeneralTab({ onSavedPulse }: SettingsTabProps) {
             void setOfflineMode(v).then((ok) => ok && onSavedPulse());
           }}
           ariaLabel={tr(lang, "オフラインロック", "Offline lock")}
+        />
+      </div>
+      <div
+        className="flex items-center justify-between gap-4 px-4 py-3"
+        style={hairline}
+      >
+        <div>
+          <p className="text-xs font-medium">
+            {tr(lang, "オフラインロック中も LAN を許可", "Allow LAN under offline lock")}
+          </p>
+          <p
+            className="mt-0.5 text-[11px]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {tr(
+              lang,
+              "同じネットワークにある別の PC のサーバー（192.168.x.x など）にも接続します",
+              "Also connects to servers on other devices in your local network, such as 192.168.x.x",
+            )}
+          </p>
+        </div>
+        <ToggleSwitch
+          checked={Boolean(config.offlineAllowLan)}
+          onChange={(v) => {
+            void setOfflineAllowLan(v).then((ok) => ok && onSavedPulse());
+          }}
+          ariaLabel={tr(lang, "オフラインロック中も LAN を許可", "Allow LAN under offline lock")}
         />
       </div>
     </GroupSheet>

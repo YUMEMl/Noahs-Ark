@@ -53,6 +53,7 @@ export const SERVER_STATUS_EVENT_NAME = "llm:server-status";
 export const DOWNLOAD_PROGRESS_EVENT_NAME = "llm:download-progress";
 export const APP_UPDATE_PROGRESS_EVENT_NAME = "llm:app-update-progress";
 export const COMMAND_APPROVAL_EVENT_NAME = "llm:command-approval";
+export const COMMAND_APPROVAL_RESOLVED_EVENT_NAME = "llm:command-approval-resolved";
 export const QUICK_ASK_EVENT_NAME = "llm:quick-ask";
 
 export const tauriApi = {
@@ -91,8 +92,8 @@ export const tauriApi = {
     invoke<Session>("switch_branch", { sessionId, targetMessageId }),
 
   setModel: (modelName: string) => invoke<void>("set_model", { modelName }),
-  updateParams: (params: ModelParams) =>
-    invoke<void>("update_params", { params }),
+  updateParams: (params: ModelParams, sessionId?: string) =>
+    invoke<void>("update_params", { params, sessionId }),
   setSystemPrompt: (systemPrompt: string) =>
     invoke<void>("set_system_prompt", { systemPrompt }),
   updatePromptPresets: (presets: SystemPromptPreset[]) =>
@@ -166,6 +167,8 @@ export const tauriApi = {
     invoke<AppConfig>("set_web_search_enabled", { enabled }),
   setOfflineMode: (enabled: boolean) =>
     invoke<AppConfig>("set_offline_mode", { enabled }),
+  setOfflineAllowLan: (allowed: boolean) =>
+    invoke<AppConfig>("set_offline_allow_lan", { allowed }),
   extractAttachmentDocumentText: (filename: string, base64Data: string) =>
     invoke<string>("extract_attachment_document_text", { filename, base64Data }),
   setRouterConfig: (router: AutoRouterConfig) =>
@@ -186,16 +189,9 @@ export const tauriApi = {
     invoke<Session>("fork_session_from_message", { sessionId, messageId }),
   classifyShellCommand: (command: string) =>
     invoke<CommandRisk>("classify_shell_command", { command }),
-  executeShellCommand: (
-    command: string,
-    approvedByUser: boolean,
-    cwd?: string,
-  ) =>
-    invoke<ShellExecResult>("execute_shell_command", {
-      command,
-      approvedByUser,
-      cwd,
-    }),
+  // No approval flag: when approval is needed, Rust asks in a native dialog.
+  executeShellCommand: (command: string, cwd?: string) =>
+    invoke<ShellExecResult>("execute_shell_command", { command, cwd }),
   editMessageAndResend: (
     sessionId: string,
     messageId: string,
@@ -266,8 +262,16 @@ export const tauriApi = {
       toolName,
       arguments: args,
     }),
-  respondCommandApproval: (requestId: string, approved: boolean) =>
-    invoke<boolean>("respond_command_approval", { requestId, approved }),
+  // The page can only decline; approving happens in the native dialog Rust opens.
+  denyCommandApproval: (requestId: string) =>
+    invoke<boolean>("respond_command_approval", { requestId, approved: false }),
+
+  onCommandApprovalResolved: (
+    handler: (requestId: string) => void,
+  ): Promise<UnlistenFn> =>
+    listen<string>(COMMAND_APPROVAL_RESOLVED_EVENT_NAME, (ev) => {
+      handler(ev.payload);
+    }),
 
   onCommandApproval: (
     handler: (req: CommandApprovalRequest) => void,

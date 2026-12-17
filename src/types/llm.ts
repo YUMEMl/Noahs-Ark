@@ -398,6 +398,8 @@ export interface AppConfig {
   vramProtection?: VramProtectionLevel;
   mcpServers?: McpServerConfig[];
   offlineMode?: boolean;
+  /** Under the Offline Lock, allow servers on other devices of the local network. */
+  offlineAllowLan?: boolean | null;
 }
 
 export interface MessageMetrics {

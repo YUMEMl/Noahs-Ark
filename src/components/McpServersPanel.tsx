@@ -3,7 +3,8 @@ import { useState } from "react";
 import { tr } from "../lib/i18n";
 import { tauriApi } from "../lib/tauri";
 import type { LanguageMode, McpServerConfig, McpToolInfo } from "../types/llm";
-import type { ChatStoreToast } from "../store/chatStore";
+import { useChatStore, type ChatStoreToast } from "../store/chatStore";
+import { reinsertRemoved } from "../lib/undo";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 interface McpServersPanelProps {
@@ -56,15 +57,20 @@ export function McpServersPanel({
   };
 
   const handleRemove = async (srv: McpServerConfig) => {
-    const before = servers;
-    if (!(await onSaveServers(before.filter((s) => s.id !== srv.id)))) return;
+    const index = servers.findIndex((s) => s.id === srv.id);
+    if (!(await onSaveServers(servers.filter((s) => s.id !== srv.id)))) return;
     onToast(
       tr(lang, `「${srv.name}」を削除しました`, `Removed "${srv.name}"`),
       "info",
       {
         action: {
           label: tr(lang, "元に戻す", "Undo"),
-          run: () => void onSaveServers(before),
+          // Put back only this server, into the list as it is now.
+          run: () => {
+            const current = useChatStore.getState().config?.mcpServers ?? [];
+            const next = reinsertRemoved(current, srv, index);
+            if (next) void onSaveServers(next);
+          },
         },
       },
     );
@@ -84,8 +90,14 @@ export function McpServersPanel({
         "success",
       );
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("[USER_DENIED]")) {
+        // The user said no in the Windows dialog that guards the first launch.
+        onToast(tr(lang, `${srv.name} は起動しませんでした`, `${srv.name} was not started`), "info");
+        return;
+      }
       onToast(
-        `${tr(lang, "ツールを取得できませんでした", "Couldn't list tools")}: ${err instanceof Error ? err.message : String(err)}`,
+        `${tr(lang, "ツールを取得できませんでした", "Couldn't list tools")}: ${message}`,
         "error",
       );
     } finally {

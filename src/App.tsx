@@ -65,6 +65,7 @@ import {
 } from "./lib/exportMarkdown";
 import { connectionStatusLabel } from "./lib/connectionLabel";
 import { resolveLanguage, tr } from "./lib/i18n";
+import { useOverlay } from "./lib/overlayStack";
 import { matchesCtrlShortcut } from "./lib/shortcuts";
 import { tauriApi } from "./lib/tauri";
 import { useChatStore } from "./store/chatStore";
@@ -247,6 +248,7 @@ export default function App() {
   const [savedIndicator, setSavedIndicator] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  useOverlay(paletteOpen, () => setPaletteOpen(false), { closeOnOutsideClick: false });
   const [quickAskOpen, setQuickAskOpen] = useState(false);
   const [exported, setExported] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
@@ -268,9 +270,12 @@ export default function App() {
   const [inspectorMounted, setInspectorMounted] = useState(false);
   const inspectorCloseTimerRef = useRef<number | null>(null);
   const headerMoreRef = useRef<HTMLDetailsElement | null>(null);
+  const [headerMoreOpen, setHeaderMoreOpen] = useState(false);
   const closeHeaderMore = () => {
     if (headerMoreRef.current) headerMoreRef.current.open = false;
   };
+  // Esc and outside clicks reach only the topmost layer (lib/overlayStack).
+  useOverlay(headerMoreOpen, closeHeaderMore, { refs: [headerMoreRef] });
 
   const openSettingsAt = useCallback((tab: SettingsTab = "general") => {
     setActiveSettingsTab(tab);
@@ -455,28 +460,6 @@ export default function App() {
   }, [rightDrawerOpen, inspectorMounted]);
 
   useEffect(() => {
-    const onMouseDown = (event: MouseEvent) => {
-      const el = headerMoreRef.current;
-      if (el?.open && !el.contains(event.target as Node)) {
-        el.open = false;
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && headerMoreRef.current?.open) {
-        event.preventDefault();
-        headerMoreRef.current.open = false;
-      }
-    };
-    window.addEventListener("mousedown", onMouseDown);
-    // capture: Esc の生成停止（bubble）より先にメニューを閉じる
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, []);
-
-  useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("light", themeMode === "light");
     root.classList.toggle("midnight", themeMode === "midnight");
@@ -590,9 +573,8 @@ export default function App() {
     const onEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || needsLanguageSetup) return;
       if (e.isComposing) return;
-      if (paletteOpen) {
-        setPaletteOpen(false);
-      } else if (settingsOpen) {
+      // The command palette is a layer in lib/overlayStack, which closes it before this runs.
+      if (settingsOpen) {
         setSettingsOpen(false);
       } else if (compareMode && isCompareRunning) {
         void abortCompare();
@@ -604,7 +586,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onEscape);
   }, [
     needsLanguageSetup,
-    paletteOpen,
     settingsOpen,
     compareMode,
     isCompareRunning,
@@ -856,11 +837,19 @@ export default function App() {
                 <span
                   className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-[var(--warning)]"
                   style={{ backgroundColor: "var(--nav-active-bg)" }}
-                  title={tr(
-                    lang,
-                    "オフラインロック中：この PC と同じネットワーク（LAN）の外への通信を止めています",
-                    "Offline Lock on: nothing is sent beyond this PC and your local network (LAN)",
-                  )}
+                  title={
+                    config.offlineAllowLan
+                      ? tr(
+                          lang,
+                          "オフラインロック中：この PC と同じネットワーク（LAN）の外への通信を止めています",
+                          "Offline Lock on: nothing is sent beyond this PC and your local network (LAN)",
+                        )
+                      : tr(
+                          lang,
+                          "オフラインロック中：この PC の外への通信を止めています",
+                          "Offline Lock on: nothing is sent beyond this PC",
+                        )
+                  }
                 >
                   {tr(lang, "オフラインロック", "Offline lock")}
                 </span>
@@ -901,7 +890,11 @@ export default function App() {
 
               <div className="flex h-full shrink-0 items-center">
               <div className="header-actions flex items-center gap-1 px-2">
-                <details ref={headerMoreRef} className="header-more-menu">
+                <details
+                  ref={headerMoreRef}
+                  className="header-more-menu"
+                  onToggle={(e) => setHeaderMoreOpen(e.currentTarget.open)}
+                >
                   <summary
                     className={ghostIconCls}
                     title={tr(lang, "その他の操作", "More actions")}
@@ -981,12 +974,12 @@ export default function App() {
                   }`}
                   title={tr(
                     lang,
-                    "右インスペクター開閉 (Ctrl+.)",
+                    "インスペクターを開閉 (Ctrl+.)",
                     "Toggle inspector (Ctrl+.)",
                   )}
                   aria-label={tr(
                     lang,
-                    "右インスペクターを切り替え (Ctrl+.)",
+                    "インスペクターを開閉 (Ctrl+.)",
                     "Toggle inspector (Ctrl+.)",
                   )}
                 >

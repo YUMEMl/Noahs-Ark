@@ -168,22 +168,47 @@ mod win_dpapi {
     }
 }
 
-/// シークレットを保存用に保護する（空文字はそのまま、Windows では DPAPI 暗号化）
-pub fn protect_secret_for_storage(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with(DPAPI_PREFIX) {
-        return trimmed.to_string();
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(cipher) = win_dpapi::protect(trimmed.as_bytes()) {
-            return format!("{}{}", DPAPI_PREFIX, hex_encode(&cipher));
-        }
-    }
-    trimmed.to_string()
+/// A stored secret that could not be decrypted (for example after the Windows user changed).
+/// It is kept as the original `dpapi:v1:` text so saving again does not erase it, and it is
+/// never sent anywhere.
+pub fn is_unreadable_secret(value: &str) -> bool {
+    value.trim().starts_with(DPAPI_PREFIX)
 }
 
-/// 保存済みシークレットを復号する（旧平文データも透過読み込みし次回保存時に自動暗号化）
+fn protect_with(
+    raw: &str,
+    protect: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with(DPAPI_PREFIX) {
+        return Ok(trimmed.to_string());
+    }
+    let cipher = protect(trimmed.as_bytes()).map_err(|e| {
+        crate::i18n::tr_fmt!(
+            "[SECRET_PROTECT_FAILED] API キーなどの秘密情報を暗号化できなかったため、保存しませんでした: {}",
+            "[SECRET_PROTECT_FAILED] Couldn't encrypt the API key or other secret, so it was not saved: {}",
+            e
+        )
+    })?;
+    Ok(format!("{}{}", DPAPI_PREFIX, hex_encode(&cipher)))
+}
+
+/// シークレットを保存用に保護する（空文字はそのまま、Windows では DPAPI 暗号化）。
+/// Windows で暗号化に失敗したら、平文で保存せずにエラーを返す。
+/// Windows 以外（リリース対象外）では平文のまま保存する。
+pub fn protect_secret_for_storage(raw: &str) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        protect_with(raw, win_dpapi::protect)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(raw.trim().to_string())
+    }
+}
+
+/// 保存済みシークレットを復号する（旧平文データも透過読み込みし次回保存時に自動暗号化）。
+/// 復号できない値は空にせず、暗号文のまま返す（`is_unreadable_secret` が true になる）。
 pub fn unprotect_secret_from_storage(stored: &str) -> String {
     let trimmed = stored.trim();
     if let Some(hex) = trimmed.strip_prefix(DPAPI_PREFIX) {
@@ -194,13 +219,12 @@ pub fn unprotect_secret_from_storage(stored: &str) -> String {
                     return String::from_utf8_lossy(&plain).to_string();
                 }
             }
-            return String::new();
         }
         #[cfg(not(windows))]
         {
             let _ = hex;
-            return String::new();
         }
+        return trimmed.to_string();
     }
     trimmed.to_string()
 }
@@ -212,7 +236,7 @@ mod tests {
     #[test]
     fn dpapi_roundtrip_hides_plaintext_on_windows_and_decodes_cleanly() {
         let secret = "sk-test-secret-key-987654321";
-        let stored = protect_secret_for_storage(secret);
+        let stored = protect_secret_for_storage(secret).unwrap();
         #[cfg(windows)]
         {
             assert!(stored.starts_with(DPAPI_PREFIX));
@@ -220,7 +244,25 @@ mod tests {
         }
         let restored = unprotect_secret_from_storage(&stored);
         assert_eq!(restored, secret);
-        assert_eq!(protect_secret_for_storage(""), "");
+        assert_eq!(protect_secret_for_storage("").unwrap(), "");
         assert_eq!(unprotect_secret_from_storage("legacy-plain"), "legacy-plain");
+    }
+
+    #[test]
+    fn a_failed_encryption_is_an_error_and_never_plaintext() {
+        let err = protect_with("sk-live-123", |_| Err("DPAPI unavailable".to_string())).unwrap_err();
+        assert!(err.starts_with("[SECRET_PROTECT_FAILED]"));
+        assert!(!err.contains("sk-live-123"));
+        assert_eq!(protect_with("", |_| Err("unused".to_string())).unwrap(), "");
+    }
+
+    #[test]
+    fn an_unreadable_secret_is_kept_as_is_and_saved_back_unchanged() {
+        let stored = format!("{}zz-not-hex", DPAPI_PREFIX);
+        let loaded = unprotect_secret_from_storage(&stored);
+        assert_eq!(loaded, stored, "kept instead of being replaced by an empty string");
+        assert!(is_unreadable_secret(&loaded));
+        assert_eq!(protect_secret_for_storage(&loaded).unwrap(), stored);
+        assert!(!is_unreadable_secret("sk-plain"));
     }
 }

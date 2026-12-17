@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useOverlay } from "../../lib/overlayStack";
 
 export interface SelectMenuOption {
   value: string;
@@ -47,27 +48,8 @@ export function SelectMenu({
 
   const selectedOption = options.find((o) => o.value === value);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // 一覧を閉じるだけにする（設定画面を閉じる Esc とは別）
-        e.preventDefault();
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDocClick);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [open]);
+  // Esc closes only the list, not the settings screen behind it (lib/overlayStack).
+  useOverlay(open, () => setOpen(false), { refs: [rootRef] });
 
   const handleToggle = () => {
     if (disabled) return;

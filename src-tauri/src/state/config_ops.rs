@@ -22,12 +22,17 @@ impl AppState {
 
     pub fn set_params(&mut self, params: ModelParams) {
         let sid = self.current_session_id.clone();
-        if let Some(session) = self.sessions.get_mut(&sid) {
+        self.set_params_for(&sid, params);
+    }
+
+    /// Set the parameters of one chat (and the defaults), whichever chat is open now.
+    pub fn set_params_for(&mut self, session_id: &str, params: ModelParams) {
+        if let Some(session) = self.sessions.get_mut(session_id) {
             session.params = params.clone();
         }
         self.config.default_params = params;
         self.persist_config();
-        self.persist_session(&sid);
+        self.persist_session(session_id);
     }
 
     pub fn set_prompt_presets(&mut self, presets: Vec<SystemPromptPreset>) {
@@ -47,9 +52,9 @@ impl AppState {
         Ok(())
     }
 
-    pub fn set_profiles(&mut self, profiles: Vec<EndpointProfile>) {
+    pub fn set_profiles(&mut self, profiles: Vec<EndpointProfile>) -> Result<(), String> {
         self.config.profiles = profiles;
-        self.persist_config();
+        self.try_persist_config()
     }
 
     pub fn set_ui_preferences(&mut self, ui: UiPreferences) -> Result<(), String> {
@@ -153,13 +158,18 @@ impl AppState {
 
     /// 送信ターンで実際に使う Auto-Router 設定。
     /// 完全オフラインロック中はローカル以外のルーター URL へユーザー発話を送らないよう無効化する
-    /// （判定はメイン LLM と同じ `is_local_llm_endpoint` 基準）。保存済み設定そのものは変更しない。
+    /// （判定はメイン LLM と同じ `AppConfig::network_policy` 基準）。保存済み設定そのものは変更しない。
     pub fn effective_router_config(&self) -> crate::router::AutoRouterConfig {
         let mut router = self.config.router.clone();
-        if self.config.offline_mode && !crate::config::is_local_llm_endpoint(&router.api_url) {
+        if !self.config.network_policy().allows(&router.api_url) {
             router.enabled = false;
         }
         router
+    }
+
+    pub fn set_offline_allow_lan(&mut self, allowed: bool) {
+        self.config.offline_allow_lan = Some(allowed);
+        self.persist_config();
     }
 
     pub fn set_offline_mode(&mut self, enabled: bool) {
@@ -351,8 +361,14 @@ impl AppState {
                 }
             }
         }
+        // Keep only approvals that still match a configured server, so removing a server or
+        // changing its command means asking again.
+        let current: Vec<String> = servers.iter().map(crate::mcp::mcp_launch_fingerprint).collect();
+        self.config
+            .mcp_approved_launches
+            .retain(|fp| current.contains(fp));
         self.config.mcp_servers = servers;
-        self.persist_config();
+        self.try_persist_config()?;
         Ok(self.config.redacted_for_ipc())
     }
 }

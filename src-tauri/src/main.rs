@@ -9,6 +9,7 @@ pub mod hub;
 pub mod i18n;
 pub mod mcp;
 pub mod metrics;
+pub mod native_confirm;
 pub mod native_webview;
 pub mod rag;
 pub mod router;
@@ -299,6 +300,7 @@ fn main() {
             commands::set_agent_mode,
             commands::set_web_search_enabled,
             commands::set_offline_mode,
+            commands::set_offline_allow_lan,
             commands::extract_attachment_document_text,
             commands::set_router_config,
             commands::test_router_connection,

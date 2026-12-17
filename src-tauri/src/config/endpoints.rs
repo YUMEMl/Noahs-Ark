@@ -61,6 +61,93 @@ pub fn is_local_llm_endpoint(api_url: &str) -> bool {
     false
 }
 
+/// Where a URL's host is, for the Offline Lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostClass {
+    /// This PC: `localhost`, 127.0.0.0/8, `::1`.
+    Loopback,
+    /// Another device on the local network: 10/8, 172.16/12, 192.168/16, IPv6 unique-local
+    /// (fc00::/7) and link-local (fe80::/10), and `.local` / `.lan` names.
+    Lan,
+    /// Anything else, including names that need DNS and 169.254/16 (cloud metadata).
+    Remote,
+}
+
+fn url_host(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let after_scheme = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))?;
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    let host = authority
+        .strip_prefix('[')
+        .and_then(|s| s.split(']').next())
+        .unwrap_or_else(|| authority.split(':').next().unwrap_or(authority));
+    Some(host.trim_end_matches('.').to_ascii_lowercase())
+}
+
+/// Classify a URL's host from its text only (no DNS lookup, so a name can't be made to
+/// look local later). Unparseable URLs count as remote.
+pub fn classify_host(url: &str) -> HostClass {
+    let Some(host) = url_host(url) else {
+        return HostClass::Remote;
+    };
+    if host == "localhost" {
+        return HostClass::Loopback;
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        if ip.is_loopback() {
+            return HostClass::Loopback;
+        }
+        return if ip.is_private() {
+            HostClass::Lan
+        } else {
+            HostClass::Remote
+        };
+    }
+    if let Ok(ip6) = host.parse::<std::net::Ipv6Addr>() {
+        if ip6.is_loopback() {
+            return HostClass::Loopback;
+        }
+        let first = ip6.segments()[0];
+        let unique_local = (first & 0xfe00) == 0xfc00;
+        let link_local = (first & 0xffc0) == 0xfe80;
+        return if unique_local || link_local {
+            HostClass::Lan
+        } else {
+            HostClass::Remote
+        };
+    }
+    if host.ends_with(".local") || host.ends_with(".lan") {
+        return HostClass::Lan;
+    }
+    HostClass::Remote
+}
+
+/// The one rule for outbound requests under the Offline Lock. Every check that depends on
+/// a URL goes through `allows`; actions that always reach the internet (Hugging Face,
+/// updates, opening links) check `offline` directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetworkPolicy {
+    pub offline: bool,
+    /// Under the Offline Lock, whether other devices on the local network may be reached.
+    pub allow_lan: bool,
+}
+
+impl NetworkPolicy {
+    pub fn allows(self, url: &str) -> bool {
+        if !self.offline {
+            return true;
+        }
+        match classify_host(url) {
+            HostClass::Loopback => true,
+            HostClass::Lan => self.allow_lan,
+            HostClass::Remote => false,
+        }
+    }
+}
+
 /// API URL のスキーム検証および正規化（末尾スラッシュ・`/v1` 除去・クエリ/フラグメント/バックスラッシュ拒否）
 pub fn validate_and_normalize_api_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
@@ -121,7 +208,8 @@ pub fn extract_url_origin(url: &str) -> String {
 /// 非ローカルの平文 `http://` エンドポイントへの Bearer 送出（盗聴によるシークレット漏洩）を遮断し、
 /// `https://` またはローカル／同一 LAN 推論エンドポイント（`is_local_llm_endpoint`）のみ許可する。
 pub fn should_attach_bearer_auth(api_url: &str, api_key: &str) -> bool {
-    if api_key.trim().is_empty() {
+    // An undecryptable stored key stays as `dpapi:v1:` text; it is never sent.
+    if api_key.trim().is_empty() || crate::secret::is_unreadable_secret(api_key) {
         return false;
     }
     let lower = api_url.trim().to_ascii_lowercase();

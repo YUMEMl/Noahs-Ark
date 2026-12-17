@@ -2,6 +2,40 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.3.0] - 2026-12-17
+
+### Security
+- **Approvals Happen in a Windows Dialog (`native_confirm.rs`, `commands.rs`, `stream/mod.rs`)**:
+  - Running a command that needs approval (from a code block or the agent), switching to "Allow all", and the first launch of each MCP server are now confirmed in a native Windows dialog. A script in the web view can call app commands but cannot press that dialog's buttons. The in-app approval card shows what is being asked and can only deny.
+  - MCP launches are remembered by a fingerprint of the command, arguments and environment, so changing any of them asks again.
+  - The dialog is calm for ordinary commands (no icon, no sound) and shows the warning icon only for commands judged high-risk. For high-risk commands and "Allow all", Enter means Cancel.
+- **Offline Lock Also Covers the Local Network (`config/endpoints.rs`)**:
+  - Offline Lock now blocks servers on other devices in your network as well as the internet. A new setting, "Allow LAN under offline lock", lets them through. If your current endpoint or a profile already points to a LAN server, that setting is turned on during the update so nothing stops working.
+  - Every check that decides whether a request may leave this PC now goes through one function.
+- **API Keys Are Never Saved in Plain Text (`secret.rs`)**:
+  - If Windows can't encrypt a key, saving fails with a message instead of falling back to plain text. A saved key that can't be decrypted (for example after a Windows account change) is kept as it is, never sent, and the connection check says to enter it again.
+- **Release Pipeline (`.github/workflows/`, `deny.toml`)**:
+  - Releases are built in a job with read-only access and no secrets. A second job gets the signing key and publishes; it builds the signing tool itself rather than using the first job's output.
+  - Release files carry GitHub build provenance (`gh attestation verify`).
+  - cargo-deny checks licenses, RustSec advisories and crate sources for both Rust workspaces on every push.
+  - Builds from this version on refuse updates that are not signed.
+
+### Changed
+- **Undo Changes Only What It Says (`lib/undo.ts`)**:
+  - Undo for deleting an MCP server or a profile puts back just that item, and keeps changes you made in the meantime. Undo for resetting parameters goes back to the chat it came from. Undo for a response style only applies while the style is still the one it set.
+  - `/clear` asks before clearing, like "Clear messages" in the menu.
+- **Esc Closes One Thing at a Time (`lib/overlayStack.ts`)**:
+  - Menus, the image viewer, the right-click menu, Quick Ask, the command palette and an armed delete button share one stack. Esc and outside clicks go to the topmost one only, so Esc in a right-click menu over an image closes just the menu.
+  - The message box opens one menu at a time and closes it when you send or a reply starts.
+- **Voice Input Falls Back to Windows Dictation (`InputBar.tsx`)**:
+  - When speech recognition isn't available in the app, the mic button explains how to use Win+H instead, and remembers it.
+- **Wording and Layout**:
+  - The inspector and its tabs use the same names everywhere. Sidebar titles line up whether or not a chat has a pin or temporary icon.
+
+### Fixed
+- **Yanked Dependency (`Cargo.lock`)**:
+  - pin-project-lite moved from the yanked 0.2.18 to 0.2.19.
+
 ## [3.2.13] - 2026-12-17
 
 ### Security
