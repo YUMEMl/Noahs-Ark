@@ -8,9 +8,9 @@ use std::collections::HashSet;
 pub(super) const DEFAULT_LOCAL_REPEAT_LAST_N: i32 = 512;
 
 /// Keep raw base64 image payloads only for image-bearing turns inside the most recent N
-/// history messages (and at most K such turns), preventing stale images from burning thousands
-/// of vision tokens across long multi-turn conversations.
-const MAX_HISTORY_IMAGE_WINDOW: usize = 4;
+/// normalized user turns (and at most K such turns), preventing stale images from burning
+/// thousands of vision tokens across long chats while keeping multi-turn follow-ups working.
+const MAX_HISTORY_IMAGE_USER_TURNS: usize = 4;
 const MAX_HISTORY_IMAGE_TURNS: usize = 2;
 
 #[derive(Debug, Serialize)]
@@ -171,16 +171,18 @@ pub(super) fn build_openai_message<'a>(
         };
     }
 
+    // Causal decoder-only VLMs (Qwen-VL / MiMo-VL / Gemma-3) require image tokens BEFORE prompt
+    // text tokens so every token of the user's question can attend directly to the visual patches.
     let mut parts = Vec::with_capacity(images.len() + 1);
-    if !text.is_empty() {
-        parts.push(OpenAiContentPart::Text { text });
-    }
     for img in images {
         parts.push(OpenAiContentPart::ImageUrl {
             image_url: ImageUrlRef {
                 url: &img.data_url,
             },
         });
+    }
+    if !text.is_empty() {
+        parts.push(OpenAiContentPart::Text { text });
     }
     OpenAiMessage {
         role,
@@ -225,55 +227,29 @@ struct NormalizedTurn {
 }
 
 /// Build the outbound OpenAI `/v1/chat/completions` `messages` list from stored history:
-/// 1. Retains raw image payloads only for up to 2 recent image-bearing turns within the last
-///    4 messages (older images become compact text placeholders so DB/UI stay intact while
-///    vision tokens stop piling up).
-/// 2. Drops empty assistant placeholders and merges consecutive same-role turns (such as
+/// 1. Drops empty assistant placeholders and merges consecutive same-role turns (such as
 ///    `user` -> `user` after an interrupted request) so strict chat templates stay balanced.
+/// 2. Retains raw image payloads for up to 2 recent image-bearing turns within the last
+///    4 normalized user turns (older images become compact text placeholders so DB/UI stay
+///    intact while multi-turn follow-up questions on an image still see the image).
 /// 3. Adds a UI-language prompt when a `user` turn contains images with empty text.
 pub(super) fn build_conversation_messages(
     effective_system: &str,
     history: &[ChatMessage],
     ui_language: &str,
 ) -> Vec<serde_json::Value> {
-    let mut keep_images_at: HashSet<usize> = HashSet::new();
-    let recent_start = history.len().saturating_sub(MAX_HISTORY_IMAGE_WINDOW);
-    for (idx, msg) in history.iter().enumerate().skip(recent_start).rev() {
-        if !msg.images.is_empty() {
-            keep_images_at.insert(idx);
-            if keep_images_at.len() >= MAX_HISTORY_IMAGE_TURNS {
-                break;
-            }
-        }
-    }
-
     let mut turns: Vec<NormalizedTurn> = Vec::with_capacity(history.len());
-    for (idx, msg) in history.iter().enumerate() {
-        let mut text = if msg.role == "assistant" {
+    for msg in history {
+        let text = if msg.role == "assistant" {
             strip_think_blocks_for_history(&msg.content)
         } else {
             msg.content.clone()
         };
 
-        let images = if msg.images.is_empty() {
-            Vec::new()
-        } else if keep_images_at.contains(&idx) {
-            msg.images.clone()
-        } else {
-            let note = omitted_images_placeholder(ui_language, msg.images.len());
-            if text.trim().is_empty() {
-                text = note;
-            } else {
-                text.push('\n');
-                text.push_str(&note);
-            }
-            Vec::new()
-        };
-
-        if msg.role == "assistant" && text.trim().is_empty() && images.is_empty() {
+        if msg.role == "assistant" && text.trim().is_empty() && msg.images.is_empty() {
             continue;
         }
-        if msg.role == "user" && text.trim().is_empty() && images.is_empty() {
+        if msg.role == "user" && text.trim().is_empty() && msg.images.is_empty() {
             continue;
         }
 
@@ -284,13 +260,27 @@ pub(super) fn build_conversation_messages(
                 }
                 prev.text.push_str(&text);
             }
-            prev.images.extend(images);
+            prev.images.extend(msg.images.iter().cloned());
         } else {
             turns.push(NormalizedTurn {
                 role: msg.role.clone(),
                 text,
-                images,
+                images: msg.images.clone(),
             });
+        }
+    }
+
+    let mut keep_images_at: HashSet<usize> = HashSet::new();
+    let mut user_turns_seen = 0usize;
+    for (idx, turn) in turns.iter().enumerate().rev() {
+        if turn.role == "user" {
+            user_turns_seen += 1;
+            if user_turns_seen > MAX_HISTORY_IMAGE_USER_TURNS {
+                break;
+            }
+        }
+        if !turn.images.is_empty() && keep_images_at.len() < MAX_HISTORY_IMAGE_TURNS {
+            keep_images_at.insert(idx);
         }
     }
 
@@ -301,7 +291,17 @@ pub(super) fn build_conversation_messages(
                 .unwrap_or_default(),
         );
     }
-    for mut turn in turns {
+    for (idx, mut turn) in turns.into_iter().enumerate() {
+        if !turn.images.is_empty() && !keep_images_at.contains(&idx) {
+            let note = omitted_images_placeholder(ui_language, turn.images.len());
+            if turn.text.trim().is_empty() {
+                turn.text = note;
+            } else {
+                turn.text.push('\n');
+                turn.text.push_str(&note);
+            }
+            turn.images.clear();
+        }
         if turn.role == "user" && !turn.images.is_empty() && turn.text.trim().is_empty() {
             turn.text = default_image_only_prompt(ui_language, turn.images.len()).to_string();
         }

@@ -446,6 +446,63 @@ fn is_generic_shared_models_dir(dir: &Path) -> bool {
     )
 }
 
+/// GGUF ファイル名から、`Noahs-Ark-9B` と `Qwen3.5-9B` を同一視しない「個別モデル名タグ」を抽出する。
+/// `mmproj` の自動選択で、互換な親系統より「そのモデル専用の mmproj」を優先するために使う。
+fn extract_exact_model_stem_tag(path_or_name: &str) -> Option<String> {
+    let base = path_or_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path_or_name)
+        .trim();
+    let stem = base
+        .strip_suffix(".gguf")
+        .or_else(|| base.strip_suffix(".GGUF"))
+        .unwrap_or(base)
+        .to_ascii_lowercase();
+    if stem.is_empty() {
+        return None;
+    }
+    let norm = stem.replace('_', "-");
+    if norm.contains("noahs-ark-9b") {
+        return Some("noahs-ark-9b".to_string());
+    }
+    if norm.contains("qwen3.5-9b") || norm.contains("qwen35-9b") {
+        return Some("qwen3.5-9b".to_string());
+    }
+    extract_model_family_tag(path_or_name)
+}
+
+/// 検出済み GGUF 一覧から `main_path` に最も適した互換 `mmproj` を選ぶ。
+/// 優先順位: (1) 個別モデル名一致 (`Noahs-Ark-9B` には `Noahs-Ark-9B-mmproj` を最優先)
+///           (2) 主力 GGUF と同じ親フォルダ
+///           (3) ファイルサイズ降順
+pub fn pick_best_compatible_mmproj(
+    main_path: &str,
+    candidates: &[GgufModelEntry],
+) -> Option<String> {
+    let main_exact = extract_exact_model_stem_tag(main_path);
+    let main_parent = Path::new(main_path.trim())
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/").to_ascii_lowercase());
+
+    candidates
+        .iter()
+        .filter(|e| {
+            e.name.to_ascii_lowercase().contains("mmproj")
+                && are_companion_ggufs_compatible(main_path, &e.path, true)
+        })
+        .max_by_key(|e| {
+            let cand_exact = extract_exact_model_stem_tag(&e.path);
+            let exact_match = main_exact.is_some() && main_exact == cand_exact;
+            let cand_parent = Path::new(e.path.trim())
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/").to_ascii_lowercase());
+            let same_dir = main_parent.is_some() && main_parent == cand_parent;
+            (exact_match, same_dir, e.size_mb)
+        })
+        .map(|e| e.path.clone())
+}
+
 /// 主力 GGUF と補助 GGUF（`mmproj` / `draft`）が互換かを判定する。
 /// Model Hub のフラット共有フォルダ (`.../models`) に複数モデルが混在していても誤結合しない。
 pub fn are_companion_ggufs_compatible(
@@ -857,14 +914,7 @@ pub fn detect_three_tier_preset() -> Option<ServerLaunchConfig> {
 
     let detected_mmproj = env_file("LLM_DESKTOP_MMPROJ")
         .filter(|mm| are_companion_ggufs_compatible(&model_path, mm, true))
-        .or_else(|| {
-            discovered_ggufs
-                .iter()
-                .find(|e| {
-                    is_mmproj(&e.name) && are_companion_ggufs_compatible(&model_path, &e.path, true)
-                })
-                .map(|e| e.path.clone())
-        })
+        .or_else(|| pick_best_compatible_mmproj(&model_path, &discovered_ggufs))
         .unwrap_or_default();
 
     let detected_router = env_file("LLM_DESKTOP_ROUTER_MODEL").or_else(|| {
@@ -2033,6 +2083,30 @@ mod tests {
         // ただし専用サブフォルダ内でも別系統名が明記された mmproj は拒否
         let lms_wrong_mmproj = "C:/Users/demo/.lmstudio/models/ggml-org/gemma-3-12b-it-GGUF/Noahs-Ark-9B-mmproj-F16.gguf";
         assert!(!are_companion_ggufs_compatible(lms_gemma, lms_wrong_mmproj, true));
+
+        // 3) Qwen3.5 系のより大きな BF16 mmproj が別フォルダにあっても、Noahs-Ark-9B には専用/同フォルダの mmproj を最優先選択する
+        let noah_main = "C:/Users/demo/.lmstudio/models/y0mes/Noahs-Ark-9B-GGUF/Noahs-Ark-9B-Q4_K_M.gguf";
+        let qwen_main = "C:/Users/demo/.lmstudio/models/lmstudio-community/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf";
+        let candidates = vec![
+            GgufModelEntry {
+                name: "mmproj-Qwen3.5-9B-BF16.gguf".to_string(),
+                path: "C:/Users/demo/.lmstudio/models/lmstudio-community/Qwen3.5-9B-GGUF/mmproj-Qwen3.5-9B-BF16.gguf".to_string(),
+                size_mb: 879,
+            },
+            GgufModelEntry {
+                name: "Noahs-Ark-9B-mmproj-F16.gguf".to_string(),
+                path: "C:/Users/demo/.lmstudio/models/y0mes/Noahs-Ark-9B-GGUF/Noahs-Ark-9B-mmproj-F16.gguf".to_string(),
+                size_mb: 875,
+            },
+        ];
+        assert_eq!(
+            pick_best_compatible_mmproj(noah_main, &candidates).as_deref(),
+            Some("C:/Users/demo/.lmstudio/models/y0mes/Noahs-Ark-9B-GGUF/Noahs-Ark-9B-mmproj-F16.gguf")
+        );
+        assert_eq!(
+            pick_best_compatible_mmproj(qwen_main, &candidates).as_deref(),
+            Some("C:/Users/demo/.lmstudio/models/lmstudio-community/Qwen3.5-9B-GGUF/mmproj-Qwen3.5-9B-BF16.gguf")
+        );
     }
 
     #[tokio::test]

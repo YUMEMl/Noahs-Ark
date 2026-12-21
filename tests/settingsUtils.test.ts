@@ -12,6 +12,7 @@ import {
   maskServerLogLine,
   notifyTurnCompletedIfBackground,
   parseClampedFloat,
+  pickBestCompatibleMmproj,
   withSyncedModelPath,
 } from "../src/lib/settingsUtils";
 import { useChatStore } from "../src/store/chatStore";
@@ -321,5 +322,31 @@ describe("v2.7.0 settings utilities & native features", () => {
     expect(isRunnableMainGgufName("Qwen3.5-9B-DFlash-Q4_K_M.gguf")).toBe(false);
     expect(isRunnableMainGgufName("Noahs-Ark-Router-126M.gguf")).toBe(false);
     expect(isRunnableMainGgufName("Qwen3-draft-0.6B.gguf")).toBe(false);
+  });
+
+  test("pickBestCompatibleMmproj prefers dedicated model stem and sibling folder over larger parent-family mmproj", () => {
+    const noahMain = "C:\\models\\y0mes\\Noahs-Ark-9B-GGUF\\Noahs-Ark-9B-Q4_K_M.gguf";
+    const qwenMain = "C:\\models\\lmstudio-community\\Qwen3.5-9B-GGUF\\Qwen3.5-9B-Q4_K_M.gguf";
+    const llamaMain = "C:\\models\\Llama-3.2-3B-Instruct-Q4_K_M.gguf";
+    const qwenMmproj = {
+      name: "mmproj-Qwen3.5-9B-BF16.gguf",
+      path: "C:\\models\\lmstudio-community\\Qwen3.5-9B-GGUF\\mmproj-Qwen3.5-9B-BF16.gguf",
+      sizeMb: 879,
+    };
+    const noahMmproj = {
+      name: "Noahs-Ark-9B-mmproj-F16.gguf",
+      path: "C:\\models\\y0mes\\Noahs-Ark-9B-GGUF\\Noahs-Ark-9B-mmproj-F16.gguf",
+      sizeMb: 875,
+    };
+
+    expect(
+      pickBestCompatibleMmproj(noahMain, [qwenMmproj, noahMmproj], qwenMmproj.path),
+    ).toBe(noahMmproj.path);
+    expect(
+      pickBestCompatibleMmproj(qwenMain, [qwenMmproj, noahMmproj], noahMmproj.path),
+    ).toBe(qwenMmproj.path);
+    expect(
+      pickBestCompatibleMmproj(llamaMain, [qwenMmproj, noahMmproj], noahMmproj.path),
+    ).toBeNull();
   });
 });

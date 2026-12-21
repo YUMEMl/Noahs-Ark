@@ -4,6 +4,7 @@ import { resolveLanguage, tr } from "../lib/i18n";
 import {
   areCompanionGgufPathsCompatible,
   notifyTurnCompletedIfBackground,
+  pickBestCompatibleMmproj,
   shouldAutoCompactBeforeSend,
   withSyncedModelPath,
 } from "../lib/settingsUtils";
@@ -1395,8 +1396,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       }
     }
 
-    const sameVisionFamily = areCompanionGgufPathsCompatible(
+    const bestMmproj = pickBestCompatibleMmproj(
       modelPath,
+      get().ggufModels,
       baseServer.mmprojPath,
     );
     const sameDraftFamily = areCompanionGgufPathsCompatible(
@@ -1405,8 +1407,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     );
 
     let nextServer = withSyncedModelPath(baseServer, modelPath);
-    if (nextServer.withVision && !sameVisionFamily) {
-      nextServer = { ...nextServer, withVision: false };
+    if (nextServer.withVision) {
+      if (bestMmproj) {
+        nextServer = { ...nextServer, mmprojPath: bestMmproj };
+      } else {
+        nextServer = { ...nextServer, withVision: false };
+      }
     }
     if (
       (nextServer.specMode === "dflash" ||
@@ -1500,26 +1506,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     const candidateConfigured = cfg.server.mmprojPath?.trim() || "";
     const candidatePreset = preset?.mmprojPath?.trim() || "";
-    let mmprojPath = areCompanionGgufPathsCompatible(
-      modelPath,
-      candidateConfigured,
-    )
-      ? candidateConfigured
-      : areCompanionGgufPathsCompatible(modelPath, candidatePreset)
-        ? candidatePreset
-        : "";
-    if (!mmprojPath) {
-      const scanned =
-        get().ggufModels.length > 0
-          ? get().ggufModels
-          : await get().scanGgufModels();
-      mmprojPath =
-        scanned.find(
-          (g) =>
-            g.name.toLowerCase().includes("mmproj") &&
-            areCompanionGgufPathsCompatible(modelPath, g.path),
-        )?.path ?? "";
-    }
+    const scanned =
+      get().ggufModels.length > 0
+        ? get().ggufModels
+        : await get().scanGgufModels();
+    const extraCandidates = candidatePreset
+      ? [...scanned, { path: candidatePreset, name: candidatePreset, sizeMb: 0 }]
+      : scanned;
+    const mmprojPath =
+      pickBestCompatibleMmproj(modelPath, extraCandidates, candidateConfigured) ??
+      "";
 
     if (!mmprojPath) {
       get().showToast(

@@ -406,6 +406,92 @@ export function extractModelFamilyTag(pathOrName: string): string | null {
 }
 
 /**
+ * Extracts a brand-preserving model stem tag without merging `Noahs-Ark-9B` into `Qwen3.5-9B`,
+ * so `mmproj` auto-selection prefers a model's dedicated projector over a parent-family fallback.
+ */
+export function extractExactModelStemTag(pathOrName: string): string | null {
+  const trimmed = pathOrName.trim();
+  if (!trimmed) return null;
+  const base = trimmed.replace(/\\/g, "/").split("/").pop() ?? trimmed;
+  const stem = base.replace(/\.gguf$/i, "").toLowerCase();
+  if (!stem) return null;
+  const norm = stem.replace(/_/g, "-");
+  if (norm.includes("noahs-ark-9b")) return "noahs-ark-9b";
+  if (norm.includes("qwen3.5-9b") || norm.includes("qwen35-9b")) {
+    return "qwen3.5-9b";
+  }
+  return extractModelFamilyTag(pathOrName);
+}
+
+function normalizedParentDir(p: string): string {
+  const parts = p.trim().replace(/\\/g, "/").replace(/\/+$/, "").split("/");
+  parts.pop();
+  return parts.join("/").toLowerCase();
+}
+
+/**
+ * Picks the best compatible `mmproj` GGUF for `mainPath`, prioritizing:
+ * 1. Exact model-stem match (e.g. `Noahs-Ark-9B-mmproj` over `mmproj-Qwen3.5-9B`)
+ * 2. Same parent directory as `mainPath`
+ * 3. `preferredCurrentPath` (preserves user's explicit selection within the same match tier)
+ * 4. Larger file size (`sizeMb`)
+ */
+export function pickBestCompatibleMmproj(
+  mainPath: string,
+  candidates: readonly { path: string; name?: string; sizeMb?: number }[],
+  preferredCurrentPath?: string | null,
+): string | null {
+  const m = mainPath.trim();
+  if (!m) return null;
+
+  const mainExact = extractExactModelStemTag(m);
+  const mainDir = normalizedParentDir(m);
+  const prefNorm = (preferredCurrentPath ?? "").trim().replace(/\\/g, "/").toLowerCase();
+
+  const pool: { path: string; sizeMb: number; isPreferred: boolean }[] = [];
+  const seen = new Set<string>();
+  const pushCandidate = (rawPath: string | null | undefined, sizeMb: number) => {
+    const trimmed = (rawPath ?? "").trim();
+    if (!trimmed) return;
+    const key = trimmed.replace(/\\/g, "/").toLowerCase();
+    if (seen.has(key)) return;
+    const baseName = key.split("/").pop() ?? "";
+    if (!baseName.includes("mmproj")) return;
+    if (!areCompanionGgufPathsCompatible(m, trimmed)) return;
+    seen.add(key);
+    pool.push({
+      path: trimmed,
+      sizeMb,
+      isPreferred: prefNorm.length > 0 && key === prefNorm,
+    });
+  };
+
+  for (const c of candidates) {
+    const nameOrPath = c.name ?? c.path;
+    if (!nameOrPath.toLowerCase().includes("mmproj")) continue;
+    pushCandidate(c.path, c.sizeMb ?? 0);
+  }
+  pushCandidate(preferredCurrentPath, 0);
+
+  if (pool.length === 0) return null;
+
+  pool.sort((a, b) => {
+    const aExact = mainExact !== null && extractExactModelStemTag(a.path) === mainExact ? 1 : 0;
+    const bExact = mainExact !== null && extractExactModelStemTag(b.path) === mainExact ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+
+    const aDir = mainDir.length > 0 && normalizedParentDir(a.path) === mainDir ? 1 : 0;
+    const bDir = mainDir.length > 0 && normalizedParentDir(b.path) === mainDir ? 1 : 0;
+    if (aDir !== bDir) return bDir - aDir;
+
+    if (a.isPreferred !== b.isPreferred) return a.isPreferred ? -1 : 1;
+    return b.sizeMb - a.sizeMb;
+  });
+
+  return pool[0]?.path ?? null;
+}
+
+/**
  * Checks whether a companion GGUF (`mmproj` or `draft`/`dflash`) belongs to the same
  * model family as `mainPath`, avoiding false matches inside flat shared `models/` folders.
  */

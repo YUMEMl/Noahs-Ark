@@ -13,12 +13,13 @@ fn multimodal_payload_uses_string_without_images_and_parts_with_images() {
     }];
     let vision = build_openai_message("user", "what is this?", &imgs);
     let vision_json = serde_json::to_value(&vision).unwrap();
-    assert_eq!(vision_json["content"][0]["type"], "text");
-    assert_eq!(vision_json["content"][1]["type"], "image_url");
+    assert_eq!(vision_json["content"][0]["type"], "image_url");
     assert_eq!(
-        vision_json["content"][1]["image_url"]["url"],
+        vision_json["content"][0]["image_url"]["url"],
         "data:image/png;base64,AAAA"
     );
+    assert_eq!(vision_json["content"][1]["type"], "text");
+    assert_eq!(vision_json["content"][1]["text"], "what is this?");
 }
 
 #[test]
@@ -1104,29 +1105,36 @@ fn local_repeat_penalty_widens_repeat_last_n_when_unset_without_touching_cloud_o
 
 #[test]
 fn conversation_builder_omits_stale_images_and_keeps_recent_ones() {
+    // 5 normalized user turns: turn 1 ("old photo") is 5 user turns back (> 4) so its image is
+    // omitted, while turn 3 ("recent photo") is 3 user turns back (<= 4) so it stays visible
+    // across 2 consecutive follow-up questions!
     let history = vec![
         make_test_msg("user", "old photo", vec![make_test_image("old.png")]),
         make_test_msg("assistant", "old answer", Vec::new()),
-        make_test_msg("user", "middle q", Vec::new()),
-        make_test_msg("assistant", "middle a", Vec::new()),
-        make_test_msg("user", "new photo", vec![make_test_image("new.png")]),
+        make_test_msg("user", "topic 2", Vec::new()),
+        make_test_msg("assistant", "answer 2", Vec::new()),
+        make_test_msg("user", "recent photo", vec![make_test_image("new.png")]),
         make_test_msg("assistant", "new answer", Vec::new()),
-        make_test_msg("user", "follow-up", Vec::new()),
+        make_test_msg("user", "follow-up 1", Vec::new()),
+        make_test_msg("assistant", "follow-up 1 answer", Vec::new()),
+        make_test_msg("user", "follow-up 2", Vec::new()),
     ];
     let msgs = build_conversation_messages("sys", &history, "ja");
     assert_eq!(msgs[0]["role"], "system");
-    // Index 1 in `msgs` is the old photo turn: image payload must be omitted as a text placeholder
+    // Index 1 in `msgs` is the old photo turn (5 user turns back): omitted as text placeholder
     assert!(msgs[1]["content"].is_string());
     let old_text = msgs[1]["content"].as_str().unwrap();
     assert!(old_text.contains("old photo"));
     assert!(old_text.contains("以前の添付画像 1 枚を省略"));
-    // Index 5 in `msgs` is the recent photo turn (within last 4 messages): image payload kept
+    // Index 5 in `msgs` is the recent photo turn (3 user turns back): image payload kept BEFORE text!
     assert!(msgs[5]["content"].is_array());
-    assert_eq!(msgs[5]["content"][1]["type"], "image_url");
+    assert_eq!(msgs[5]["content"][0]["type"], "image_url");
     assert_eq!(
-        msgs[5]["content"][1]["image_url"]["url"],
+        msgs[5]["content"][0]["image_url"]["url"],
         "data:image/png;base64,IMG_new.png"
     );
+    assert_eq!(msgs[5]["content"][1]["type"], "text");
+    assert_eq!(msgs[5]["content"][1]["text"], "recent photo");
 }
 
 #[test]
@@ -1135,16 +1143,16 @@ fn conversation_builder_adds_ui_language_prompt_for_image_only_turn() {
 
     let ja_msgs = build_conversation_messages("", &history, "ja");
     assert_eq!(ja_msgs.len(), 1);
-    assert_eq!(ja_msgs[0]["content"][0]["type"], "text");
+    assert_eq!(ja_msgs[0]["content"][0]["type"], "image_url");
+    assert_eq!(ja_msgs[0]["content"][1]["type"], "text");
     assert_eq!(
-        ja_msgs[0]["content"][0]["text"],
+        ja_msgs[0]["content"][1]["text"],
         default_image_only_prompt("ja", 1)
     );
-    assert_eq!(ja_msgs[0]["content"][1]["type"], "image_url");
 
     let en_msgs = build_conversation_messages("", &history, "en");
     assert_eq!(
-        en_msgs[0]["content"][0]["text"],
+        en_msgs[0]["content"][1]["text"],
         default_image_only_prompt("en", 1)
     );
 }

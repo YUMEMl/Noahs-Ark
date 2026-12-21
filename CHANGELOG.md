@@ -2,6 +2,15 @@
 
 All notable changes to Noah's Ark are documented here.
 
+## [3.3.2] - 2026-12-22
+
+### Fixed
+- **Dedicated `mmproj` Selection Priority (`server.rs`, `settingsUtils.ts`, `chatStore.ts`)**:
+  - Auto-detection and model hot-swapping now rank compatible `mmproj` files by exact model-stem match (for example, `Noahs-Ark-9B-mmproj-F16.gguf` for `Noahs-Ark-9B`) and same parent folder ahead of raw file size, preventing larger parent-family projectors (such as `mmproj-Qwen3.5-9B-BF16.gguf`) in other folders from overriding a model's dedicated projector.
+- **Causal VLM Multimodal Part Ordering and User-Turn Image Retention (`stream/payload.rs`)**:
+  - Placed `image_url` parts before `text` parts in outbound multimodal messages so causal decoder-only VLMs (`Noahs-Ark-9B`, `Qwen-VL`, `MiMo-VL`, `Gemma-3`) allow every prompt token to attend directly to preceding visual patches.
+  - Counted the image-retention window in normalized user turns (`4` recent user turns, up to `2` image-bearing turns) instead of raw messages, keeping uploaded images visible across consecutive follow-up questions while still shedding stale images in long chats.
+
 ## [3.3.1] - 2026-12-17
 
 ### Changed
