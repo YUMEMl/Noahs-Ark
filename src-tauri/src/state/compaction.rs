@@ -1,6 +1,6 @@
 use super::{resolve_session_view, AppState};
 use crate::config::{ChatMessage, FileCheckpoint, Session};
-use chrono::Utc;
+use crate::rfc3339::now_rfc3339;
 use uuid::Uuid;
 
 const MAX_IN_MEMORY_CHECKPOINTS: usize = 100;
@@ -190,7 +190,7 @@ impl AppState {
         }
 
         let recent: Vec<ChatMessage> = session.messages[split_idx..].to_vec();
-        let now = Utc::now().to_rfc3339();
+        let now = now_rfc3339();
         let is_en = self.config.ui.language == "en";
 
         let summary_user_id = Uuid::new_v4().to_string();

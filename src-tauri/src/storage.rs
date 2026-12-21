@@ -131,7 +131,7 @@ pub fn migrate_legacy_app_data_dir(
         let marker = format!(
             "migrated_from={}\ntimestamp={}\nfiles={}\n",
             trimmed,
-            chrono::Utc::now().to_rfc3339(),
+            crate::rfc3339::now_rfc3339(),
             copied_files.join(",")
         );
         let _ = fs::write(new_dir.join(".migrated_from_legacy"), marker);

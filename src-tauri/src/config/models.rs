@@ -322,9 +322,9 @@ fn last_activity_at(s: &Session) -> String {
         .chain(s.messages.iter())
         .map(|m| m.created_at.as_str())
         .chain(std::iter::once(s.created_at.as_str()))
-        .filter_map(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
-        .max()
-        .map(|t| t.to_rfc3339())
+        .filter_map(crate::rfc3339::Rfc3339::parse)
+        .max_by_key(|t| t.instant())
+        .map(|t| t.to_string())
         .unwrap_or_else(|| s.created_at.clone())
 }
 

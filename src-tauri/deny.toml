@@ -12,11 +12,7 @@ all-features = true
 # Fail on any RustSec advisory that affects a crate in the Windows build.
 version = 2
 yanked = "deny"
-ignore = [
-    # chrono is marked unmaintained (no known vulnerability). It is used for timestamps in
-    # ~10 files; moving to jiff or time is tracked as its own change.
-    { id = "RUSTSEC-2026-0543", reason = "unmaintained only, no vulnerability; migration planned" },
-]
+ignore = []
 
 [licenses]
 version = 2

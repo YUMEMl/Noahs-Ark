@@ -3,7 +3,7 @@ use crate::config::{
     ModelParams, RagSourceHit, RagSourceSummary, Session, ToolCallRecord,
 };
 use crate::storage::load_persisted;
-use chrono::Utc;
+use crate::rfc3339::now_rfc3339;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::fs;
@@ -257,7 +257,7 @@ impl Database {
         } else {
             safe_label
         };
-        let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
+        let ts = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
         let backup_db = backups_dir.join(format!("llm_desktop.pre-update-{}-{}.db", safe_label, ts));
         let tmp_db = backups_dir.join(format!("llm_desktop.pre-update-{}-{}.db.tmp", safe_label, ts));
 
@@ -540,7 +540,7 @@ impl Database {
     pub fn upsert_session(&mut self, session: &Session) -> Result<(), String> {
         let params_json = serde_json::to_string(&session.params)
             .map_err(|e| format!("Serialize params error: {}", e))?;
-        let now = Utc::now().to_rfc3339();
+        let now = now_rfc3339();
         let pinned_int: i64 = if session.pinned { 1 } else { 0 };
         let archived_int: i64 = if session.archived { 1 } else { 0 };
 
@@ -690,7 +690,7 @@ impl Database {
         doc_name: &str,
         chunks: &[String],
     ) -> Result<usize, String> {
-        let now = Utc::now().to_rfc3339();
+        let now = now_rfc3339();
         let tx = self
             .conn
             .transaction()

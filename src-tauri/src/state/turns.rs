@@ -5,7 +5,7 @@ use crate::config::{
 };
 use crate::rag::build_rag_augmented_system_prompt;
 use crate::tools::load_workspace_instruction_file;
-use chrono::Utc;
+use crate::rfc3339::now_rfc3339;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -79,7 +79,7 @@ impl AppState {
                 tool_calls: Vec::new(),
                 task_progress: None,
                 route_decision: None,
-                created_at: Utc::now().to_rfc3339(),
+                created_at: now_rfc3339(),
                 sibling_index: 0,
                 sibling_count: 1,
                 sibling_ids: Vec::new(),
@@ -154,7 +154,7 @@ impl AppState {
                 tool_calls: Vec::new(),
                 task_progress: None,
                 route_decision: None,
-                created_at: Utc::now().to_rfc3339(),
+                created_at: now_rfc3339(),
                 sibling_index: 0,
                 sibling_count: 1,
                 sibling_ids: Vec::new(),
@@ -491,7 +491,7 @@ impl AppState {
                     tool_calls,
                     task_progress,
                     route_decision,
-                    created_at: Utc::now().to_rfc3339(),
+                    created_at: now_rfc3339(),
                     sibling_index: 0,
                     sibling_count: 1,
                     sibling_ids: Vec::new(),

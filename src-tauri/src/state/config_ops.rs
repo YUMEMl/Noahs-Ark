@@ -5,7 +5,7 @@ use crate::config::{
     UiPreferences,
 };
 use crate::rag::{prepare_rag_documents, search_chunks, PreparedRagDoc};
-use chrono::Utc;
+use crate::rfc3339::now_rfc3339;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -215,7 +215,7 @@ impl AppState {
         let item = MemoryItem {
             id: Uuid::new_v4().to_string(),
             content: trimmed.chars().take(1000).collect(),
-            created_at: Utc::now().to_rfc3339(),
+            created_at: now_rfc3339(),
         };
         if let Some(ref db) = self.db {
             db.add_memory(&item)?;

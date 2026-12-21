@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::{PermissionLevel, RagConfig, SessionSummary, ToolCallRecord};
+use crate::rfc3339::Rfc3339;
 use uuid::Uuid;
 use std::fs;
 
@@ -297,8 +298,8 @@ fn fork_session_clones_history_up_to_target_message_with_fresh_uuids() {
     let summary = SessionSummary::from(&forked);
     assert!(!summary.updated_at.starts_with("2020-"), "{}", summary.updated_at);
     assert_eq!(
-        chrono::DateTime::parse_from_rfc3339(&summary.updated_at).unwrap(),
-        chrono::DateTime::parse_from_rfc3339(&forked.created_at).unwrap()
+        Rfc3339::parse(&summary.updated_at).unwrap().instant(),
+        Rfc3339::parse(&forked.created_at).unwrap().instant()
     );
     assert_ne!(forked.id, sid);
     assert!(forked.title.contains("(Fork)"));
@@ -937,15 +938,40 @@ fn import_replaces_future_or_unreadable_timestamps_and_caps_reasoning() {
     exported.nodes[0].created_at = "not a date".to_string();
     exported.nodes[0].reasoning = Some("x".repeat(600 * 1024));
 
-    let before = chrono::Utc::now();
+    let before = jiff::Timestamp::now();
     let imported = state.import_session(exported);
-    let limit = before + chrono::Duration::minutes(2);
+    let limit = before + jiff::SignedDuration::from_mins(2);
     for raw in [&imported.created_at, &imported.messages[0].created_at] {
-        let parsed = chrono::DateTime::parse_from_rfc3339(raw).unwrap();
+        let parsed = Rfc3339::parse(raw).unwrap().instant();
         assert!(parsed <= limit, "{raw}");
     }
     // 一覧の並びに使う時刻も未来にならない
     let summary = SessionSummary::from(&imported);
-    assert!(chrono::DateTime::parse_from_rfc3339(&summary.updated_at).unwrap() <= limit);
+    assert!(Rfc3339::parse(&summary.updated_at).unwrap().instant() <= limit);
     assert_eq!(imported.messages[0].reasoning.as_ref().unwrap().len(), 512 * 1024);
+}
+
+/// v3.2.13 以前（chrono）が SQLite に書いた時刻をそのまま読めて、一覧用の時刻も同じ文字列で返すこと。
+#[test]
+fn chats_saved_with_chrono_timestamps_load_unchanged() {
+    let mut state = AppState::with_in_memory_db();
+    let sid = state.current_session_id.clone();
+    state.begin_user_turn(&sid, "質問".to_string(), vec![]).unwrap();
+    let mut session = state.get_session(&sid).unwrap();
+    // chrono の Utc::now().to_rfc3339() が Windows で書いた形（100ns 単位でナノ秒 9 桁、+00:00）
+    session.created_at = "2026-12-16T08:41:07.123456700+00:00".to_string();
+    // 取り込んだ会話はオフセット付きのまま保存されてきた（UTC で 08:42:11.5、作成時刻より新しい）
+    session.nodes[0].created_at = "2026-12-16T17:42:11.500+09:00".to_string();
+
+    let mut db = crate::db::Database::open_in_memory().unwrap();
+    db.upsert_session(&session).unwrap();
+    let (loaded, _) = db.load_all_sessions().unwrap();
+    let loaded = &loaded[0];
+    assert_eq!(loaded.created_at, "2026-12-16T08:41:07.123456700+00:00");
+    assert_eq!(loaded.nodes[0].created_at, "2026-12-16T17:42:11.500+09:00");
+
+    // 一覧の更新時刻は一番新しいメッセージの時刻を、元のオフセットのまま返す
+    let summary = SessionSummary::from(loaded);
+    assert_eq!(summary.updated_at, "2026-12-16T17:42:11.500+09:00");
+    assert_eq!(summary.created_at, "2026-12-16T08:41:07.123456700+00:00");
 }

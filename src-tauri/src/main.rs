@@ -12,6 +12,7 @@ pub mod metrics;
 pub mod native_confirm;
 pub mod native_webview;
 pub mod rag;
+pub mod rfc3339;
 pub mod router;
 pub mod runtime_hub;
 pub mod secret;

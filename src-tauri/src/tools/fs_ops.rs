@@ -375,7 +375,7 @@ pub fn write_workspace_file_with_checkpoint(
         previous_content,
         diff,
         reverted: false,
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: crate::rfc3339::now_rfc3339(),
     };
 
     Ok(WriteFileOutcome {

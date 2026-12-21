@@ -2,15 +2,16 @@ use super::{AppState, MAX_IMPORT_MESSAGE_CHARS, MAX_IMPORT_NODES};
 use crate::config::{
     ChatMessage, ModelParams, Session, SessionSummary, MAX_IMAGE_PAYLOADS_PER_MESSAGE,
 };
-use chrono::Utc;
+use crate::rfc3339::{now_rfc3339, Rfc3339};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// 取り込む会話の時刻を検証する。RFC3339 として読めて、今より先でなければ整えて返す。それ以外は今の時刻。
-fn sane_import_timestamp(raw: &str, now: chrono::DateTime<Utc>) -> String {
-    match chrono::DateTime::parse_from_rfc3339(raw.trim()) {
-        Ok(t) if t.with_timezone(&Utc) <= now + chrono::Duration::minutes(1) => t.to_rfc3339(),
-        _ => now.to_rfc3339(),
+fn sane_import_timestamp(raw: &str, now: Rfc3339) -> String {
+    let limit = now.instant() + jiff::SignedDuration::from_mins(1);
+    match Rfc3339::parse(raw.trim()) {
+        Some(t) if t.instant() <= limit => t.to_string(),
+        _ => now.to_string(),
     }
 }
 
@@ -45,7 +46,7 @@ impl AppState {
             pinned: false,
             archived: false,
             temporary,
-            created_at: Utc::now().to_rfc3339(),
+            created_at: now_rfc3339(),
         };
         self.sessions.insert(id.clone(), session.clone());
         self.session_order.insert(0, id.clone());
@@ -66,7 +67,7 @@ impl AppState {
             imported.title = imported.title.trim().chars().take(80).collect();
         }
         // 読めない時刻・未来の時刻は今の時刻に置き換える（未来の時刻だと一覧の先頭に居座る）
-        let now = Utc::now();
+        let now = Rfc3339::now();
         imported.created_at = sane_import_timestamp(&imported.created_at, now);
         if imported.params.validate().is_err() {
             imported.params = ModelParams::default();
@@ -502,7 +503,7 @@ impl AppState {
             pinned: false,
             archived: false,
             temporary: source.temporary,
-            created_at: Utc::now().to_rfc3339(),
+            created_at: now_rfc3339(),
         };
 
         let resolved = resolve_session_view(&raw);
