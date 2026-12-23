@@ -1298,3 +1298,41 @@ fn thinking_off_retry_only_applies_to_local_reasoning_without_an_answer() {
     assert!(!retry(true, false, None, "回答", true), "has an answer");
     assert!(!retry(true, false, None, "", false), "no reasoning");
 }
+
+#[tokio::test]
+async fn e2e_inline_think_without_an_answer_retries_and_keeps_the_answer_visible() {
+    let closed = "data: {\"choices\":[{\"delta\":{\"content\":\"<think>途中の計算</think>\\n\"}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+         data: [DONE]\n\n";
+    let unclosed = "data: {\"choices\":[{\"delta\":{\"content\":\"<thought>途中の計算\"}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n\
+         data: [DONE]\n\n";
+    for first in [closed, unclosed] {
+        let (outcome, requests) =
+            run_against_sse_bodies(vec![first, ANSWER_SSE], ModelParams::default()).await;
+        assert_eq!(requests.len(), 2, "{first}");
+        assert_eq!(requests[1]["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(strip_think_blocks_for_history(&outcome.content), "回答です。");
+    }
+
+    // Inline thinking followed by an answer is complete: no second request
+    let answered = "data: {\"choices\":[{\"delta\":{\"content\":\"<think>計算</think>回答です。\"}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+         data: [DONE]\n\n";
+    let (_, requests) = run_against_sse_bodies(vec![answered], ModelParams::default()).await;
+    assert_eq!(requests.len(), 1);
+}
+
+#[tokio::test]
+async fn e2e_thinking_off_retry_sums_token_usage_of_both_attempts() {
+    let first = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"計算\"}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40}}\n\n\
+         data: [DONE]\n\n";
+    let second = "data: {\"choices\":[{\"delta\":{\"content\":\"回答\"}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":102,\"completion_tokens\":7}}\n\n\
+         data: [DONE]\n\n";
+    let (outcome, _) = run_against_sse_bodies(vec![first, second], ModelParams::default()).await;
+    let metrics = outcome.metrics.expect("metrics");
+    assert_eq!(metrics.prompt_tokens, Some(202));
+    assert_eq!(metrics.completion_tokens, Some(47));
+}

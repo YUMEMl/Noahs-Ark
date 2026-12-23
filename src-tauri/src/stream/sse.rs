@@ -249,6 +249,14 @@ pub struct StreamOutcome {
     pub terminal_event: StreamEvent,
 }
 
+/// Sum two optional token counts, keeping `None` only when neither attempt reported one.
+pub(super) fn add_token_counts(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.saturating_add(y)),
+        (x, y) => x.or(y),
+    }
+}
+
 pub(super) fn build_metrics(
     started_at: Instant,
     ttft_ms: Option<u64>,

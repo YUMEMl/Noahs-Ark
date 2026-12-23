@@ -184,7 +184,7 @@ export function CompareView() {
               <div className="mt-2 whitespace-pre-wrap">{res.reasoning}</div>
             </details>
           )}
-          {res.content ? (
+          {res.content.trim() ? (
             <div className="markdown-body">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}

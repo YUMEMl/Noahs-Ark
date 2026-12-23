@@ -45,14 +45,14 @@ pub(super) fn should_retry_without_thinking(
     is_local: bool,
     already_retried: bool,
     enable_thinking: Option<bool>,
-    step_content: &str,
+    visible_answer: &str,
     step_has_reasoning: bool,
 ) -> bool {
     is_local
         && !already_retried
         && enable_thinking != Some(false)
         && step_has_reasoning
-        && step_content.trim().is_empty()
+        && visible_answer.trim().is_empty()
 }
 
 /// Force thinking off for the retry. `reasoning_effort` is dropped because it could turn it back on.

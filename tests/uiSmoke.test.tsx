@@ -797,4 +797,20 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(normal).toContain('data-open="false"');
     expect(normal).not.toContain("There is no answer text");
   });
+
+  test("compare view says there is no answer when a slot has only thinking and whitespace", () => {
+    seedStore("en", false);
+    const slot = { isStreaming: false, error: null, metrics: null };
+    const previous = useChatStore.getState().compareResults;
+    useChatStore.setState({
+      compareResults: {
+        left: { ...slot, content: " \n", reasoning: "Only thinking." },
+        right: { ...slot, content: "Answer.", reasoning: "" },
+      },
+    });
+    const html = renderStatic(<CompareView />);
+    useChatStore.setState({ compareResults: previous });
+    expect(html.split("There is no answer text.").length - 1).toBe(1);
+    expect(html).not.toContain("Enter a prompt to run");
+  });
 });

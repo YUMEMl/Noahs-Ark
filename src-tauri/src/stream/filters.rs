@@ -15,7 +15,21 @@ pub fn strip_think_blocks_for_history(raw: &str) -> String {
         return raw.to_string();
     }
 
+    let (visible, _) = split_visible_answer(raw);
+    let cleaned_think = visible.trim();
+    let base = if cleaned_think.is_empty() {
+        raw.trim()
+    } else {
+        cleaned_think
+    };
+    strip_raw_tool_call_tags(base)
+}
+
+/// Text outside inline think blocks, plus the closing tag still missing if the last block never closed.
+pub(super) fn split_visible_answer(raw: &str) -> (String, Option<&'static str>) {
+    let lower = raw.to_ascii_lowercase();
     let mut cursor = 0usize;
+    let mut unclosed = None;
     // Handle orphan leading closing tag (common when chat template injects `<think>\n` in generation prompt)
     for close_tag in ["</think>", "</thought>"] {
         let open_tag = if close_tag == "</think>" {
@@ -50,18 +64,13 @@ pub fn strip_think_blocks_for_history(raw: &str) -> String {
         if let Some(rel_end) = lower[body_start..].find(close_tag) {
             cursor = body_start + rel_end + close_tag.len();
         } else {
-            // Unclosed trailing think block: omit from outbound history
+            // Unclosed trailing think block: not part of the visible answer
+            unclosed = Some(close_tag);
             break;
         }
     }
 
-    let cleaned_think = out.trim();
-    let base = if cleaned_think.is_empty() {
-        raw.trim()
-    } else {
-        cleaned_think
-    };
-    strip_raw_tool_call_tags(base)
+    (out, unclosed)
 }
 
 /// 単純質問で進捗カードが誤爆しないための本格推論文字数しきい値
