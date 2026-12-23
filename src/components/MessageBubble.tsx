@@ -581,7 +581,6 @@ function MessageBubbleInner({
     isStreaming || (message.toolCalls ?? []).some((t) => Boolean(t.diff)),
   );
   const [ragOpen, setRagOpen] = useState(false);
-  const [thinkOpen, setThinkOpen] = useState(isStreaming);
   const [thinkLiveMs, setThinkLiveMs] = useState<number | null>(null);
   const [revertingId, setRevertingId] = useState<string | null>(null);
   const [openToolDetails, setOpenToolDetails] = useState<Record<number, boolean>>({});
@@ -594,6 +593,10 @@ function MessageBubbleInner({
     () => splitThinkBlocks(message.content, message.reasoning),
     [message.content, message.reasoning],
   );
+  // Finished with thinking but no answer: keep the thinking open and say so, instead of a blank reply.
+  const answerMissing =
+    !isUser && !isStreaming && Boolean(parsed.reasoning) && !parsed.content.trim();
+  const [thinkOpen, setThinkOpen] = useState(isStreaming || answerMissing);
 
   // Right-click "Copy as Markdown": the user's text as typed, or the answer without thinking.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -626,10 +629,12 @@ function MessageBubbleInner({
   useEffect(() => {
     if (isStreaming && parsed.isThinkingOpen) {
       setThinkOpen(true);
+    } else if (answerMissing) {
+      setThinkOpen(true);
     } else if (!isStreaming && uiPrefs?.autoCollapseThink !== false) {
       setThinkOpen(false);
     }
-  }, [isStreaming, parsed.isThinkingOpen, uiPrefs?.autoCollapseThink]);
+  }, [isStreaming, parsed.isThinkingOpen, answerMissing, uiPrefs?.autoCollapseThink]);
 
   useEffect(() => {
     const hasDiff = (message.toolCalls ?? []).some((t) => Boolean(t.diff));
@@ -1268,6 +1273,16 @@ function MessageBubbleInner({
             className="streaming-caret"
             aria-label={tr(lang, "生成中", "Streaming")}
           />
+        ) : answerMissing ? (
+          <p className="text-[13px]" style={{ color: "var(--text-muted)" }}>
+            {canRegenerate && onRegenerate
+              ? tr(
+                  lang,
+                  "回答の本文がありません。再生成してください。",
+                  "There is no answer text. Try regenerating.",
+                )
+              : tr(lang, "回答の本文がありません。", "There is no answer text.")}
+          </p>
         ) : null}
       </div>
 

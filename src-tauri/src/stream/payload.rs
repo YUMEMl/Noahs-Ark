@@ -38,6 +38,32 @@ pub(super) struct OpenAiMessage<'a> {
     content: OpenAiMessageContent<'a>,
 }
 
+/// Whether a step that ended with reasoning but no answer should be retried once with thinking off.
+/// Local servers only: `enable_thinking` is a llama.cpp extension, and a silent second request to a
+/// cloud API would be billed.
+pub(super) fn should_retry_without_thinking(
+    is_local: bool,
+    already_retried: bool,
+    enable_thinking: Option<bool>,
+    step_content: &str,
+    step_has_reasoning: bool,
+) -> bool {
+    is_local
+        && !already_retried
+        && enable_thinking != Some(false)
+        && step_has_reasoning
+        && step_content.trim().is_empty()
+}
+
+/// Force thinking off for the retry. `reasoning_effort` is dropped because it could turn it back on.
+pub(super) fn disable_thinking_in_payload(obj: &mut serde_json::Map<String, serde_json::Value>) {
+    obj.remove("reasoning_effort");
+    obj.insert(
+        "chat_template_kwargs".to_string(),
+        serde_json::json!({ "enable_thinking": false }),
+    );
+}
+
 pub(super) fn apply_model_params_to_payload(
     obj: &mut serde_json::Map<String, serde_json::Value>,
     params: &ModelParams,

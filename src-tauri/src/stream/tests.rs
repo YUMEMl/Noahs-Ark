@@ -1173,3 +1173,128 @@ fn conversation_builder_merges_consecutive_user_turns_and_skips_empty_assistant(
     assert_eq!(msgs[1]["role"], "assistant");
     assert_eq!(msgs[1]["content"], "answer");
 }
+
+/// Serves one SSE body per connection and returns the outcome plus every request body received.
+async fn run_against_sse_bodies(
+    bodies: Vec<&'static str>,
+    params: ModelParams,
+) -> (StreamOutcome, Vec<serde_json::Value>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let requests_ref = std::sync::Arc::clone(&requests);
+    let server = tokio::spawn(async move {
+        for body in bodies {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 8192];
+            let json = loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0, "request ended early");
+                raw.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&raw);
+                if let Some((_, payload)) = text.split_once("\r\n\r\n") {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) {
+                        break v;
+                    }
+                }
+            };
+            requests_ref.lock().unwrap().push(json);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+        }
+    });
+
+    let client = crate::state::build_app_http_client();
+    let (_tx, rx) = oneshot::channel();
+    let outcome = stream_chat_completion_with_sink(
+        |_| {},
+        &client,
+        &format!("http://{}", addr),
+        "",
+        "noahs-ark-9b",
+        "sys",
+        &[],
+        "質問",
+        &params,
+        32768,
+        false,
+        false,
+        "",
+        PermissionLevel::Off,
+        &[],
+        0,
+        "s-empty",
+        "m-empty",
+        rx,
+    )
+    .await;
+    // An unexpected extra request hits the closed listener and turns the outcome into an Error;
+    // a missing one leaves the server waiting, so fail instead of hanging.
+    tokio::time::timeout(std::time::Duration::from_secs(5), server)
+        .await
+        .expect("fewer requests than expected")
+        .unwrap();
+    let seen = requests.lock().unwrap().clone();
+    (outcome, seen)
+}
+
+const REASONING_ONLY_SSE: &str = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"途中の計算\"}}]}\n\n\
+     data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+     data: [DONE]\n\n";
+const ANSWER_SSE: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"回答です。\"}}]}\n\n\
+     data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+     data: [DONE]\n\n";
+
+#[tokio::test]
+async fn e2e_reasoning_only_response_retries_once_with_thinking_off() {
+    let params = ModelParams {
+        reasoning_effort: Some("high".to_string()),
+        ..ModelParams::default()
+    };
+    let (outcome, requests) =
+        run_against_sse_bodies(vec![REASONING_ONLY_SSE, ANSWER_SSE], params).await;
+
+    assert_eq!(outcome.content, "回答です。");
+    assert_eq!(outcome.reasoning, "途中の計算");
+    assert!(matches!(outcome.terminal_event, StreamEvent::Done { .. }));
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].get("chat_template_kwargs").is_none());
+    assert_eq!(requests[0]["reasoning_effort"], "high");
+    assert_eq!(requests[1]["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(requests[1].get("reasoning_effort").is_none());
+    assert_eq!(requests[0]["messages"], requests[1]["messages"]);
+}
+
+#[tokio::test]
+async fn e2e_reasoning_only_response_stops_after_a_single_retry() {
+    let (outcome, requests) = run_against_sse_bodies(
+        vec![REASONING_ONLY_SSE, REASONING_ONLY_SSE],
+        ModelParams::default(),
+    )
+    .await;
+
+    assert_eq!(requests.len(), 2);
+    assert!(outcome.content.is_empty());
+    assert!(!outcome.reasoning.is_empty());
+    assert!(matches!(outcome.terminal_event, StreamEvent::Done { .. }));
+}
+
+#[test]
+fn thinking_off_retry_only_applies_to_local_reasoning_without_an_answer() {
+    use super::payload::should_retry_without_thinking as retry;
+    assert!(retry(true, false, None, "", true));
+    assert!(retry(true, false, Some(true), " \n", true));
+    assert!(!retry(false, false, None, "", true), "cloud API");
+    assert!(!retry(true, true, None, "", true), "already retried");
+    assert!(!retry(true, false, Some(false), "", true), "already off");
+    assert!(!retry(true, false, None, "回答", true), "has an answer");
+    assert!(!retry(true, false, None, "", false), "no reasoning");
+}

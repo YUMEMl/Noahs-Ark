@@ -4,6 +4,9 @@ All notable changes to Noah's Ark are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **Blank Replies When a Model Only Thinks (`stream/mod.rs`, `MessageBubble.tsx`, `CompareView.tsx`)**: A local model could finish after its thinking without writing an answer, which left a blank reply. The app now retries that step once with thinking off. If there is still no answer, the thinking stays open and the reply says there is no answer text. Cloud APIs are never retried automatically.
+
 ### Changed
 - **Timestamps Use `jiff` Instead of `chrono`**: `chrono` is marked unmaintained (RUSTSEC-2026-0543). Timestamps are now read and written by a small `rfc3339` module on top of `jiff`. Saved chats, sessions and settings keep exactly the same timestamp text, so existing data is read and written back byte for byte. The advisory exception is removed from `deny.toml`.
 - **Dependency Updates**: `lucide-react` 1.94, `@types/react` 19.3.4, `actions/upload-pages-artifact` v5.0.1 and the SignPath signing action v3.3 (both pinned by commit SHA).

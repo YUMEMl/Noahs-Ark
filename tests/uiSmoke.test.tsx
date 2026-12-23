@@ -766,4 +766,35 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(htmlStreaming).not.toContain("is-complete");
     expect(htmlStreaming).toMatch(/<button[^>]*class="activity-file-diff-action"[^>]*disabled=""/);
   });
+
+  test("a reply with thinking but no answer opens the thinking and says so", () => {
+    seedStore("en", false);
+    const render = (content: string, canRegenerate: boolean) =>
+      renderStatic(
+        <MessageBubble
+          isStreaming={false}
+          canRegenerate={canRegenerate}
+          onRegenerate={() => {}}
+          message={{
+            id: "msg-empty-1",
+            role: "assistant",
+            content,
+            reasoning: "Draft kept in the thinking.",
+            createdAt: "2026-12-24T00:00:00Z",
+          }}
+        />,
+      );
+
+    const last = render("", true);
+    expect(last).toContain('data-open="true"');
+    expect(last).toContain("There is no answer text. Try regenerating.");
+    // An older reply has no Regenerate button, so it must not suggest one
+    const older = render("", false);
+    expect(older).toContain("There is no answer text.");
+    expect(older).not.toContain("Try regenerating");
+    // A normal reply keeps its thinking collapsed
+    const normal = render("Answer.", true);
+    expect(normal).toContain('data-open="false"');
+    expect(normal).not.toContain("There is no answer text");
+  });
 });

@@ -19,7 +19,10 @@ pub use payload::should_fallback_without_tools;
 pub use sse::{SseDelta, SseLineParser, StreamOutcome};
 
 use filters::ToolCallStreamFilter;
-use payload::{apply_model_params_to_payload, build_conversation_messages};
+use payload::{
+    apply_model_params_to_payload, build_conversation_messages, disable_thinking_in_payload,
+    should_retry_without_thinking,
+};
 #[cfg(test)]
 use payload::{build_openai_message, default_image_only_prompt, DEFAULT_LOCAL_REPEAT_LAST_N};
 use sse::{build_metrics, truncate_chars, MAX_ERROR_BODY_CHARS};
@@ -598,6 +601,7 @@ where
     let mut tools_disabled_fallback = false;
     let mut wrapup_injected = false;
     let mut empty_tool_tag_fallback_used = false;
+    let mut thinking_off_retry_used = false;
     let mut failed_tool_sigs: std::collections::HashMap<(String, String), usize> =
         std::collections::HashMap::new();
     let mut repeated_fail_total: usize = 0;
@@ -629,6 +633,9 @@ where
         });
         if let Some(obj) = payload.as_object_mut() {
             apply_model_params_to_payload(obj, params, grammar, include_local_extensions);
+            if thinking_off_retry_used {
+                disable_thinking_in_payload(obj);
+            }
             if allow_tools_this_step {
                 obj.insert("tools".to_string(), serde_json::json!(tools_schema));
                 obj.insert("tool_choice".to_string(), serde_json::json!("auto"));
@@ -729,6 +736,7 @@ where
         let mut tool_tag_filter = ToolCallStreamFilter::new();
         let mut received_done = false;
         let mut step_content = String::new();
+        let reasoning_len_before_step = reasoning_acc.len();
         let mut step_reasoning_notified = false;
         let mut step_answer_notified = false;
         let mut pending_tools: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
@@ -995,6 +1003,20 @@ where
                     max_steps = step + 2;
                 }
                 step += 1;
+                continue;
+            }
+            // 思考だけで終わり回答本文が無い場合は、思考 OFF で同じステップを 1 回だけやり直す
+            if should_retry_without_thinking(
+                include_local_extensions,
+                thinking_off_retry_used,
+                params.enable_thinking,
+                &step_content,
+                reasoning_acc.len() > reasoning_len_before_step,
+            ) {
+                thinking_off_retry_used = true;
+                if thinking_ended_at.is_none() {
+                    thinking_ended_at = Some(Instant::now());
+                }
                 continue;
             }
             break;
