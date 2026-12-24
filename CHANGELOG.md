@@ -4,6 +4,8 @@ All notable changes to Noah's Ark are documented here.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-24
+
 ### Added
 - **Calculation Check Under Replies (`arithmeticCheck.ts`, `MessageBubble.tsx`)**: Small local models often write the right formula and then get the result wrong. The app now recomputes the equations in a finished reply and, when one does not add up, shows the right result below it. The reply itself is never changed. Formulas it cannot read in full (variables, powers, mixed units, code blocks) are skipped.
 
