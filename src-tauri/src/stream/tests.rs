@@ -1179,6 +1179,14 @@ async fn run_against_sse_bodies(
     bodies: Vec<&'static str>,
     params: ModelParams,
 ) -> (StreamOutcome, Vec<serde_json::Value>) {
+    run_against_sse_bodies_in_mode(bodies, params, false).await
+}
+
+async fn run_against_sse_bodies_in_mode(
+    bodies: Vec<&'static str>,
+    params: ModelParams,
+    agent_mode: bool,
+) -> (StreamOutcome, Vec<serde_json::Value>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -1225,7 +1233,7 @@ async fn run_against_sse_bodies(
         "質問",
         &params,
         32768,
-        false,
+        agent_mode,
         false,
         "",
         PermissionLevel::Off,
@@ -1335,4 +1343,28 @@ async fn e2e_thinking_off_retry_sums_token_usage_of_both_attempts() {
     let metrics = outcome.metrics.expect("metrics");
     assert_eq!(metrics.prompt_tokens, Some(202));
     assert_eq!(metrics.completion_tokens, Some(47));
+}
+
+#[tokio::test]
+async fn e2e_disconnect_on_a_later_request_is_an_error_despite_an_earlier_finish_reason() {
+    let tool_call = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"function\":{\"name\":\"update_plan\",\"arguments\":\"{}\"}}]}}]}\n\n\
+         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+         data: [DONE]\n\n";
+    // The connection closes with neither a finish_reason nor [DONE]
+    let cut_off = "data: {\"choices\":[{\"delta\":{\"content\":\"途中まで\"}}]}\n\n";
+    for (first, agent_mode) in [(REASONING_ONLY_SSE, false), (tool_call, true)] {
+        let (outcome, requests) = run_against_sse_bodies_in_mode(
+            vec![first, cut_off],
+            ModelParams::default(),
+            agent_mode,
+        )
+        .await;
+        assert_eq!(requests.len(), 2, "agent_mode={agent_mode}");
+        assert!(outcome.content.contains("途中まで"));
+        assert!(
+            matches!(outcome.terminal_event, StreamEvent::Error { .. }),
+            "agent_mode={agent_mode}: {:?}",
+            outcome.terminal_event
+        );
+    }
 }
