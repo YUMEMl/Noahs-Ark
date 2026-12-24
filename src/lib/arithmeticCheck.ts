@@ -63,10 +63,14 @@ const OPERATORS: Record<string, string> = {
   "÷": "/",
 };
 
-/** Drop fenced code, and the Markdown and LaTeX marks that would split an equation. */
+/** Drop code blocks, and the Markdown and LaTeX marks that would split an equation. */
 function readableLines(text: string): string[] {
   const lines: string[] = [];
   let fence: string | null = null;
+  // Column where the text of the current list item starts: indented code is 4 columns deeper
+  let listColumn = 0;
+  let afterBlank = true;
+  let indentedCode = false;
   for (const raw of text.slice(0, MAX_TEXT_CHARS).split(/\r?\n/)) {
     const mark = /^\s*(`{3,}|~{3,})/.exec(raw)?.[1];
     if (mark) {
@@ -79,6 +83,23 @@ function readableLines(text: string): string[] {
       lines.push("");
       continue;
     }
+    const expanded = raw.replace(/^[ \t]+/, (space) => space.replace(/\t/g, "    "));
+    const indent = expanded.search(/\S/);
+    if (indent < 0) {
+      afterBlank = true;
+      lines.push("");
+      continue;
+    }
+    indentedCode = indent >= listColumn + 4 && (afterBlank || indentedCode);
+    if (indentedCode) {
+      afterBlank = false;
+      lines.push("");
+      continue;
+    }
+    const marker = /^\s*(?:[-*+•]|\d+[.)])\s+/.exec(expanded)?.[0];
+    if (marker) listColumn = marker.length;
+    else if (afterBlank && indent < listColumn) listColumn = indent < 2 ? 0 : indent;
+    afterBlank = false;
     lines.push(
       raw
         .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "")
@@ -180,7 +201,11 @@ function evaluate(tokens: Token[]): number | null {
   const sum = (): number => {
     let value = product();
     for (let sign = op("+", "-"); sign; sign = op("+", "-")) {
-      value = sign === "+" ? value + product() : value - product();
+      const term = product();
+      const total = sign === "+" ? value + term : value - term;
+      // "0.3 - 0.1 - 0.2" is 0, not the -2.8e-17 that floating point leaves
+      const noise = Math.max(Math.abs(value), Math.abs(term)) * 1e-12;
+      value = Math.abs(total) <= noise ? 0 : total;
     }
     return value;
   };
@@ -293,15 +318,22 @@ function checkLine(line: string, continuesLine: boolean): ArithmeticMismatch[] {
     const factors = [1];
     if (result.scale > 1) factors.push(result.scale);
     for (const t of numbers) if (t.scale > 1) factors.push(1 / t.scale);
-    const hasPercent = result.percent || numbers.some((t) => t.percent);
-    if (hasPercent || formula.some((t) => t.kind === "op" && t.text === "/")) factors.push(100, 0.01);
+    const anyPercent = numbers.some((t) => t.percent);
+    const allPercent = numbers.every((t) => t.percent);
+    if (result.percent) {
+      // "218/485*100 = 44.9%", "100 - 15 = 85%": the formula is already in percent
+      if (!allPercent) factors.push(0.01);
+    } else if (anyPercent || formula.some((t) => t.kind === "op" && t.text === "/")) {
+      factors.push(100);
+    }
     if (factors.some((f) => agrees(actual * f, stated, step, approximate))) return;
-    // "100 + 10% = 110" means 10% of 100
-    if (numbers.some((t) => t.percent) && formula.some((t) => t.kind === "op" && /[+-]/.test(t.text))) return;
+    // "100 + 10% = 110" means 10% of 100, but "10% + 20% = 35%" has only one reading
+    if (anyPercent && !(allPercent && result.percent) && formula.some((t) => t.kind === "op" && /[+-]/.test(t.text))) return;
 
     // "218/485 = 43.8%" and "218/485*100 = 43.8%" both mean 44.9%
     const shown =
-      result.percent && Math.abs(actual - stated) < Math.abs(actual - stated * 100)
+      result.percent &&
+      (allPercent || Math.abs(actual - stated) < Math.abs(actual - stated * 100))
         ? actual * 100
         : actual;
     found.push({
@@ -328,8 +360,12 @@ export function findArithmeticMismatches(text: string): ArithmeticMismatch[] {
   return [...found.values()];
 }
 
-/** Digits for display: grouped, with at most four decimals. */
-export function formatCheckedResult({ actual, percent }: ArithmeticMismatch): string {
-  const digits = actual.toLocaleString("en-US", { maximumFractionDigits: 4 });
+/** Digits for display: grouped, with four decimals, or more where the numbers need them. */
+export function formatCheckedResult({ actual, percent, stated }: ArithmeticMismatch): string {
+  const statedDecimals = /\.(\d+)/.exec(stated)?.[1].length ?? 0;
+  const smallDecimals = actual === 0 ? 0 : 3 - Math.floor(Math.log10(Math.abs(actual)));
+  const digits = actual.toLocaleString("en-US", {
+    maximumFractionDigits: Math.min(20, Math.max(4, statedDecimals, smallDecimals)),
+  });
   return percent ? `${digits}%` : digits;
 }

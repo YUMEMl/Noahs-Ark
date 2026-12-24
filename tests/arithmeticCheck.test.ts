@@ -97,6 +97,40 @@ describe("findArithmeticMismatches", () => {
     }
   });
 
+  test("skips indented code but still reads list items", () => {
+    for (const code of [
+      "Example:\n\n    1 + 1 = 3\n    2 + 2 = 5",
+      "Example:\n\n    1 + 1 = 2\n\n    2 + 2 = 5",
+      "Example:\n\n\t1 + 1 = 3",
+      "- item\n\n      1 + 1 = 3",
+      "- item\n\nText\n\n    1 + 1 = 3",
+    ]) {
+      expect(find(code), code).toEqual([]);
+    }
+    for (const prose of [
+      "- item\n    - 1 + 1 = 3",
+      "- item\n\n    1 + 1 = 3",
+      "Text\n    1 + 1 = 3",
+      "Example:\n\n    a = 1\n\n1 + 1 = 3",
+    ]) {
+      expect(find(prose), prose).toHaveLength(1);
+    }
+  });
+
+  test("converts percentages only in the direction they are written", () => {
+    const shown = (text: string) => find(text).map(formatCheckedResult);
+    expect(shown("10% + 20% = 35%")).toEqual(["30%"]);
+    expect(shown("10% + 20% = 0.3%")).toEqual(["30%"]);
+    expect(shown("1/2000 = 5%")).toEqual(["0.05%"]);
+    expect(shown("500/10 = 0.5")).toEqual(["50"]);
+    // Models often leave "%" out of the formula, so these are not mistakes
+    for (const ok of ["10% + 20% = 30%", "100 - 15 = 85%", "0.4*30 + 0.6*50 = 42%"]) {
+      expect(find(ok), ok).toEqual([]);
+    }
+    // Mixed operands stay ambiguous
+    expect(find("100 + 10% = 120")).toEqual([]);
+  });
+
   test("checks the last step of a chain and lists each mistake once", () => {
     expect(find("7×0.4 + 9×0.35 = 2.8 + 3.15 = 6.95")[0]?.actual).toBe(5.95);
     expect(find("1 + 1 = 3\n1 + 1 = 3\n2 + 2 = 5")).toHaveLength(2);
@@ -115,6 +149,10 @@ describe("findArithmeticMismatches", () => {
     const shown = (text: string) => formatCheckedResult(find(text)[0]);
     expect(shown("3480*27 + 1250*14 + 1800 = 92900")).toBe("113,260");
     expect(shown("100 / 7 = 12.5")).toBe("14.2857");
+    // Small results and small differences must not be rounded away
+    expect(shown("0.00001 + 0.00001 = 0.00003")).toBe("0.00002");
+    expect(shown("1.00001 + 0.00001 = 1.00003")).toBe("1.00002");
+    expect(shown("0.3 - 0.1 - 0.2 = 1")).toBe("0");
     expect(shown("218/485 = 43.8%")).toBe("44.9485%");
     expect(shown("218/485*100 = 43.8%")).toBe("44.9485%");
   });
