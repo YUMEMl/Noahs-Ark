@@ -737,6 +737,8 @@ where
         let mut parser = SseLineParser::new();
         let mut tool_tag_filter = ToolCallStreamFilter::new();
         let mut received_done = false;
+        // 前のリクエストの終了理由が残っていると、このリクエストの途中切断を検知できない
+        finish_reason = None;
         let mut step_content = String::new();
         let reasoning_len_before_step = reasoning_acc.len();
         let mut step_reasoning_notified = false;

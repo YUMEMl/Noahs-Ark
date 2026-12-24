@@ -8,6 +8,7 @@ All notable changes to Noah's Ark are documented here.
 - **Calculation Check Under Replies (`arithmeticCheck.ts`, `MessageBubble.tsx`)**: Small local models often write the right formula and then get the result wrong. The app now recomputes the equations in a finished reply and, when one does not add up, shows the right result below it. The reply itself is never changed. Formulas it cannot read in full (variables, powers, mixed units, code blocks) are skipped.
 
 ### Fixed
+- **Cut-off Replies Reported as Complete (`stream/mod.rs`)**: When the model server dropped the connection after a tool call, or during the retry with thinking off, the partial reply was shown as finished. The finish reason of the earlier request was still set, which hid the disconnect. It is now cleared for each request, so the connection error is shown and the partial text is kept.
 - **Blank Replies When a Model Only Thinks (`stream/mod.rs`, `MessageBubble.tsx`, `CompareView.tsx`)**: A local model could finish after its thinking without writing an answer, which left a blank reply. The app now retries that step once with thinking off. If there is still no answer, the thinking stays open and the reply says there is no answer text. Cloud APIs are never retried automatically.
 
 ### Changed
