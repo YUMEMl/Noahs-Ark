@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Brain,
+  Calculator,
   Activity,
   Check,
   ChevronDown,
@@ -26,6 +27,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import ReactMarkdown from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { findArithmeticMismatches, formatCheckedResult } from "../lib/arithmeticCheck";
 import { formatMetrics } from "../lib/exportMarkdown";
 import {
   formatCommandForApproval,
@@ -52,6 +54,8 @@ import type {
   ShellExecResult,
   ToolCallRecord,
 } from "../types/llm";
+
+const MAX_SHOWN_MISCALCULATIONS = 5;
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -597,6 +601,10 @@ function MessageBubbleInner({
   const answerMissing =
     !isUser && !isStreaming && Boolean(parsed.reasoning) && !parsed.content.trim();
   const [thinkOpen, setThinkOpen] = useState(isStreaming || answerMissing);
+  const miscalculations = useMemo(
+    () => (isUser || isStreaming ? [] : findArithmeticMismatches(parsed.content)),
+    [isUser, isStreaming, parsed.content],
+  );
 
   // Right-click "Copy as Markdown": the user's text as typed, or the answer without thinking.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1285,6 +1293,38 @@ function MessageBubbleInner({
           </p>
         ) : null}
       </div>
+
+      {/* 回答は書き換えず、計算が合わない式だけ正しい結果を下に添える（式の方が誤りのこともある） */}
+      {miscalculations.length > 0 && (
+        <div
+          role="note"
+          aria-label={tr(lang, "検算", "Calculation check")}
+          className="arithmetic-check mt-2 border-l pl-3 text-[12.5px] leading-relaxed"
+          style={{ borderColor: "var(--border-strong)", color: "var(--text-secondary)" }}
+        >
+          <div className="flex items-center gap-1.5 font-medium">
+            <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {tr(lang, "検算: 計算が合わない式があります", "Check: some calculations don't add up")}
+          </div>
+          <ul>
+            {miscalculations.slice(0, MAX_SHOWN_MISCALCULATIONS).map((item) => (
+              <li key={`${item.expression}=${item.stated}`} className="break-words tabular-nums">
+                {item.expression} = <strong>{formatCheckedResult(item)}</strong>
+                {tr(lang, `（回答では ${item.stated}）`, ` (the answer says ${item.stated})`)}
+              </li>
+            ))}
+          </ul>
+          {miscalculations.length > MAX_SHOWN_MISCALCULATIONS && (
+            <div style={{ color: "var(--text-muted)" }}>
+              {tr(
+                lang,
+                `ほか ${miscalculations.length - MAX_SHOWN_MISCALCULATIONS} 件`,
+                `${miscalculations.length - MAX_SHOWN_MISCALCULATIONS} more`,
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {!isStreaming &&
         (message.content || metricsText || message.siblingCount > 1) && (
