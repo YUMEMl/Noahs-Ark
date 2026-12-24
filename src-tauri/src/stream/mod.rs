@@ -18,11 +18,14 @@ pub use filters::{
 pub use payload::should_fallback_without_tools;
 pub use sse::{SseDelta, SseLineParser, StreamOutcome};
 
-use filters::ToolCallStreamFilter;
-use payload::{apply_model_params_to_payload, build_conversation_messages};
+use filters::{split_visible_answer, ToolCallStreamFilter};
+use payload::{
+    apply_model_params_to_payload, build_conversation_messages, disable_thinking_in_payload,
+    should_retry_without_thinking,
+};
 #[cfg(test)]
 use payload::{build_openai_message, default_image_only_prompt, DEFAULT_LOCAL_REPEAT_LAST_N};
-use sse::{build_metrics, truncate_chars, MAX_ERROR_BODY_CHARS};
+use sse::{add_token_counts, build_metrics, truncate_chars, MAX_ERROR_BODY_CHARS};
 use crate::config::{
     ChatMessage, FileCheckpoint, ModelParams, PermissionLevel, StreamEvent, ToolCallRecord,
 };
@@ -598,6 +601,9 @@ where
     let mut tools_disabled_fallback = false;
     let mut wrapup_injected = false;
     let mut empty_tool_tag_fallback_used = false;
+    let mut thinking_off_retry_used = false;
+    // 作り直し前の試行が使ったトークン数（prompt, completion, cached）。メトリクスの所要時間は両方の試行を含むため合算する
+    let mut retried_usage: (Option<u32>, Option<u32>, Option<u32>) = (None, None, None);
     let mut failed_tool_sigs: std::collections::HashMap<(String, String), usize> =
         std::collections::HashMap::new();
     let mut repeated_fail_total: usize = 0;
@@ -629,6 +635,9 @@ where
         });
         if let Some(obj) = payload.as_object_mut() {
             apply_model_params_to_payload(obj, params, grammar, include_local_extensions);
+            if thinking_off_retry_used {
+                disable_thinking_in_payload(obj);
+            }
             if allow_tools_this_step {
                 obj.insert("tools".to_string(), serde_json::json!(tools_schema));
                 obj.insert("tool_choice".to_string(), serde_json::json!("auto"));
@@ -729,6 +738,7 @@ where
         let mut tool_tag_filter = ToolCallStreamFilter::new();
         let mut received_done = false;
         let mut step_content = String::new();
+        let reasoning_len_before_step = reasoning_acc.len();
         let mut step_reasoning_notified = false;
         let mut step_answer_notified = false;
         let mut pending_tools: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
@@ -746,11 +756,11 @@ where
                         Some(build_metrics(
                             started_at,
                             ttft_ms,
-                            prompt_tokens,
-                            completion_tokens,
+                            add_token_counts(retried_usage.0, prompt_tokens),
+                            add_token_counts(retried_usage.1, completion_tokens),
                             server_tps,
                             thinking_ms,
-                            cached_tokens,
+                            add_token_counts(retried_usage.2, cached_tokens),
                         ))
                     } else {
                         None
@@ -995,6 +1005,39 @@ where
                     max_steps = step + 2;
                 }
                 step += 1;
+                continue;
+            }
+            // 思考だけで終わり回答本文が無い場合は、思考 OFF で同じステップを 1 回だけやり直す
+            // （`reasoning_content` ではなく本文内の `<think>` で思考を返すサーバーも同じ扱い）
+            let (visible_answer, unclosed_think) = split_visible_answer(&step_content);
+            let has_inline_thinking =
+                !step_content.trim().is_empty() && visible_answer.trim().is_empty();
+            if should_retry_without_thinking(
+                include_local_extensions,
+                thinking_off_retry_used,
+                params.enable_thinking,
+                &visible_answer,
+                has_inline_thinking || reasoning_acc.len() > reasoning_len_before_step,
+            ) {
+                thinking_off_retry_used = true;
+                if thinking_ended_at.is_none() {
+                    thinking_ended_at = Some(Instant::now());
+                }
+                retried_usage = (
+                    prompt_tokens.take(),
+                    completion_tokens.take(),
+                    cached_tokens.take(),
+                );
+                // 未閉じのままだと、作り直した回答まで思考として隠れてしまう
+                if let Some(close_tag) = unclosed_think {
+                    let delta = format!("{}\n\n", close_tag);
+                    content_acc.push_str(&delta);
+                    emit_event(StreamEvent::Chunk {
+                        session_id: session_id.to_string(),
+                        message_id: message_id.to_string(),
+                        delta,
+                    });
+                }
                 continue;
             }
             break;
@@ -1275,11 +1318,11 @@ where
     let metrics = Some(build_metrics(
         started_at,
         ttft_ms,
-        prompt_tokens,
-        completion_tokens,
+        add_token_counts(retried_usage.0, prompt_tokens),
+        add_token_counts(retried_usage.1, completion_tokens),
         server_tps,
         thinking_ms,
-        cached_tokens,
+        add_token_counts(retried_usage.2, cached_tokens),
     ));
 
     StreamOutcome {

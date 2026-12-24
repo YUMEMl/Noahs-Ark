@@ -184,7 +184,7 @@ export function CompareView() {
               <div className="mt-2 whitespace-pre-wrap">{res.reasoning}</div>
             </details>
           )}
-          {res.content ? (
+          {res.content.trim() ? (
             <div className="markdown-body">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
@@ -246,11 +246,13 @@ export function CompareView() {
             />
           ) : (
             <p className="text-xs text-slate-500">
-              {tr(
-                lang,
-                "プロンプトを入力して並列比較を実行してください",
-                "Enter a prompt to run a side-by-side comparison",
-              )}
+              {res.reasoning
+                ? tr(lang, "回答の本文がありません。", "There is no answer text.")
+                : tr(
+                    lang,
+                    "プロンプトを入力して並列比較を実行してください",
+                    "Enter a prompt to run a side-by-side comparison",
+                  )}
             </p>
           )}
         </div>

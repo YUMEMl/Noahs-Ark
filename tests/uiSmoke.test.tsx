@@ -766,4 +766,51 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(htmlStreaming).not.toContain("is-complete");
     expect(htmlStreaming).toMatch(/<button[^>]*class="activity-file-diff-action"[^>]*disabled=""/);
   });
+
+  test("a reply with thinking but no answer opens the thinking and says so", () => {
+    seedStore("en", false);
+    const render = (content: string, canRegenerate: boolean) =>
+      renderStatic(
+        <MessageBubble
+          isStreaming={false}
+          canRegenerate={canRegenerate}
+          onRegenerate={() => {}}
+          message={{
+            id: "msg-empty-1",
+            role: "assistant",
+            content,
+            reasoning: "Draft kept in the thinking.",
+            createdAt: "2026-12-24T00:00:00Z",
+          }}
+        />,
+      );
+
+    const last = render("", true);
+    expect(last).toContain('data-open="true"');
+    expect(last).toContain("There is no answer text. Try regenerating.");
+    // An older reply has no Regenerate button, so it must not suggest one
+    const older = render("", false);
+    expect(older).toContain("There is no answer text.");
+    expect(older).not.toContain("Try regenerating");
+    // A normal reply keeps its thinking collapsed
+    const normal = render("Answer.", true);
+    expect(normal).toContain('data-open="false"');
+    expect(normal).not.toContain("There is no answer text");
+  });
+
+  test("compare view says there is no answer when a slot has only thinking and whitespace", () => {
+    seedStore("en", false);
+    const slot = { isStreaming: false, error: null, metrics: null };
+    const previous = useChatStore.getState().compareResults;
+    useChatStore.setState({
+      compareResults: {
+        left: { ...slot, content: " \n", reasoning: "Only thinking." },
+        right: { ...slot, content: "Answer.", reasoning: "" },
+      },
+    });
+    const html = renderStatic(<CompareView />);
+    useChatStore.setState({ compareResults: previous });
+    expect(html.split("There is no answer text.").length - 1).toBe(1);
+    expect(html).not.toContain("Enter a prompt to run");
+  });
 });
