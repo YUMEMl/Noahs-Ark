@@ -813,4 +813,36 @@ describe("UI component render smoke & design-system invariants", () => {
     expect(html.split("There is no answer text.").length - 1).toBe(1);
     expect(html).not.toContain("Enter a prompt to run");
   });
+
+  test("a finished reply shows the right result under a wrong calculation and keeps its text", () => {
+    seedStore("en", false);
+    const render = (content: string, extra: { isStreaming?: boolean; role?: "user" | "assistant" } = {}) =>
+      renderStatic(
+        <MessageBubble
+          isStreaming={extra.isStreaming ?? false}
+          message={{
+            id: "msg-calc-1",
+            role: extra.role ?? "assistant",
+            content,
+            createdAt: "2026-12-24T00:00:00Z",
+          }}
+        />,
+      );
+    const wrong = "Total: 3480 + 1250 = 4,630";
+    const html = render(wrong);
+    expect(html).toContain("arithmetic-check");
+    expect(html).toContain("<strong>4,730</strong>");
+    expect(html).toContain("(the answer says 4,630)");
+    expect(html).toContain(wrong);
+
+    expect(render("Total: 3480 + 1250 = 4,730")).not.toContain("arithmetic-check");
+    expect(render(wrong, { isStreaming: true })).not.toContain("arithmetic-check");
+    expect(render(wrong, { role: "user" })).not.toContain("arithmetic-check");
+    // Thinking is not part of the answer
+    expect(render("<think>1 + 1 = 3</think>Done.")).not.toContain("arithmetic-check");
+
+    const many = render(Array.from({ length: 7 }, (_, i) => `${i} + 1 = 99`).join("\n"));
+    expect(many.match(/the answer says/g)).toHaveLength(5);
+    expect(many).toContain("2 more");
+  });
 });
