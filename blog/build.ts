@@ -25,8 +25,10 @@ export function escapeHtml(text: string): string {
 function render(source: string, name: string): string {
   // Raw HTML in a post is shown as text, never as markup.
   const html = markdown.html(source, { noHtmlBlocks: true, noHtmlSpans: true });
-  for (const [, url] of html.matchAll(/<(?:a|img)\b[^>]*?\s(?:href|src)="([^"]*)"/g)) {
-    if (!/^(https:\/\/|\.\.?\/|#)/.test(url)) throw new Error(`${name}: link not allowed: ${url}`);
+  for (const [, tag, url] of html.matchAll(/<(a|img)\b[^>]*?\s(?:href|src)="([^"]*)"/g)) {
+    // The page CSP only loads images from the site itself.
+    const allowed = tag === "img" ? /^\.\.?\// : /^(https:\/\/|\.\.?\/|#)/;
+    if (!allowed.test(url)) throw new Error(`${name}: ${tag === "img" ? "image" : "link"} not allowed: ${url}`);
   }
   return html
     .replace(/<table>/g, '<div class="table-scroll"><table>')

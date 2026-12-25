@@ -26,7 +26,7 @@ description_en: One sentence for the list
 English body
 ```
 
-生の HTML は文字として表示されます。リンクは `https://`、相対パス、`#` だけ使えます。
+生の HTML は文字として表示されます。リンクは `https://`、相対パス、`#` だけ使えます。画像はサイト内のファイルを相対パスで指定します。
 
 ## 書き方
 

@@ -37,6 +37,8 @@ describe("blog", () => {
     for (const url of ["javascript:alert(1)", "http://example.com", "//example.com", "data:text/html,x"]) {
       expect(() => parsePost("2026-01-02-a.md", post(`[x](${url})`)), url).toThrow("link not allowed");
     }
+    expect(() => parsePost("2026-01-02-a.md", post("![x](https://example.com/x.png)"))).toThrow("image not allowed");
+    expect(parsePost("2026-01-02-a.md", post("![x](../../assets/logo.png)")).ja).toContain("<img");
   });
 
   test("reads CRLF files and rejects incomplete posts", () => {
