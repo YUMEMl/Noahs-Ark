@@ -5,7 +5,7 @@ Thank you for your interest in contributing to Noah's Ark.
 ## Prerequisites
 
 - **Rust** (stable toolchain with `clippy` and `rustfmt`)
-- **Bun** (`>= 1.2`)
+- **Bun** (`>= 1.4`)
 - **Windows**: WebView2 Runtime & Visual Studio Build Tools (MSVC)
 
 ## Local Development

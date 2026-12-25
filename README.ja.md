@@ -198,7 +198,7 @@ console.log(response.choices[0].message.content);
 
 ## ソースからのビルド
 
-前提環境: Rust（stable + `clippy`）・Bun（`>= 1.2`）・Windows WebView2 Runtime・MSVC Build Tools。
+前提環境: Rust（stable + `clippy`）・Bun（`>= 1.4`）・Windows WebView2 Runtime・MSVC Build Tools。
 
 ```powershell
 bun install

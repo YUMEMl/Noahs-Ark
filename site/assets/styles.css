@@ -792,6 +792,104 @@ html[lang="ja"] .article-section .wrap-narrow p {
   margin-top: 28px;
 }
 
+/* ---------- Blog (built by blog/build.ts) ---------- */
+
+/* Yu Gothic UI squeezes kana to fit menus, so Japanese posts use text faces instead. */
+html[lang="ja"] .blog {
+  --font: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "BIZ UDPGothic", "Meiryo", sans-serif;
+  --font-display: var(--font);
+  font-family: var(--font);
+}
+
+.post-list {
+  margin: 0;
+  padding: 0 0 var(--gap-section);
+  list-style: none;
+}
+
+.post-list li {
+  padding: 28px 0;
+  border-top: 1px solid var(--line);
+}
+
+.post-list .h3 {
+  margin: 4px 0 8px;
+}
+
+.post-list a {
+  text-decoration: none;
+}
+
+.post-list a:hover {
+  text-decoration: underline;
+}
+
+.post-body {
+  font-size: 17px;
+  overflow-wrap: break-word;
+}
+
+html[lang="ja"] .post-body {
+  font-size: 16px;
+}
+
+.post-body > * {
+  margin: 20px 0 0;
+}
+
+.post-body > :first-child {
+  margin-top: 0;
+}
+
+.post-body h2 {
+  margin-top: 48px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.post-body h3 {
+  margin-top: 36px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.post-body ul,
+.post-body ol {
+  padding-left: 1.4em;
+}
+
+.post-body pre {
+  padding: 18px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--tint);
+  overflow-x: auto;
+  line-height: 1.7;
+}
+
+.post-body blockquote {
+  padding-left: 18px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.post-body table {
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.post-body th,
+.post-body td {
+  padding: 10px 24px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.post-back {
+  padding: 56px 0 var(--gap-section);
+}
+
 /* =========================================================
    App mockups (.aw-*) — mirrors the real UI, never interactive
    ========================================================= */
