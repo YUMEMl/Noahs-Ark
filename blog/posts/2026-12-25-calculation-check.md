@@ -1,62 +1,70 @@
 ---
-title_ja: 式は合ってるのに答えが違う、を見つける
+title_ja: 式は合ってるのに、答えが違うんですけど
 title_en: Right formula, wrong answer
-description_ja: v3.4.0 で、返信の中の計算が合わないときに正しい値を添えるようにしました。
-description_en: Since v3.4.0, the app shows the right value when a calculation in a reply does not add up.
+description_ja: ローカルモデルの計算ミス、アプリのほうで見つけるようにしました。
+description_en: Local models slip up on arithmetic, so the app now double-checks them.
 ---
 
 <!-- ja -->
-小さめのローカルモデルに計算を頼むと、式はちゃんと書けているのに、最後の答えだけ違うことがあります。
+小さめのローカルモデルに計算を頼むと、式はちゃんと書けてるのに、最後の答えだけしれっと間違えることがあるんですよね。
 
-たとえばこんな感じです。
+たとえばこれ。
 
 ```
 (3480 * 27) + (1250 * 14) + 1800 = 92900
 ```
 
-それっぽい数字ですが、正しくは **113,260** です。式が合っているぶん、読み流してしまいがちです。
+それっぽい顔してますけど、正解は **113,260** です。けっこう違う。
 
-## アプリ側で計算し直す
+式が合ってると、つい答えまで信じちゃうんですよね。
 
-v3.4.0 から、返信が終わったあとに中の式をアプリが計算し直すようになりました。合わないものがあれば、返信の下に正しい値を出します。モデルの返信そのものは書き換えません。
+## なので、アプリが検算します
 
-四捨五入や「約」がついた値は、誤差の範囲なら間違い扱いしません。
+v3.4.0 から、返信が終わったらアプリが中の式を計算し直すようにしました。合ってなかったら、返信の下に正しい値を出します。
 
-## できないこと
+モデルの返信には手を入れません。横からそっと教えるだけです。
 
-見ているのは、返信に書かれた式と答えが合っているかだけです。
+四捨五入や「約」がついた数字は、だいたい合ってれば見逃します。そこまで細かくは言いません。
 
-- 式の立て方が間違っていても気づけません
-- 変数、べき乗、単位が混ざった式など、読み切れないものは飛ばします
+## できないこともあります
 
-なので「何も出ていない＝正しい」ではないです。大事な計算は、式のほうも見てください。
+見てるのは「書いてある式と答えが合ってるか」だけです。
 
-[v3.4.0 のリリースノート](https://github.com/YUMEMl/Noahs-Ark/releases/tag/v3.4.0)に、ほかの変更点も載せています。
+- 式そのものが間違ってたら、気づけません
+- 変数とか、べき乗とか、単位が混ざった式は飛ばします
+
+だから、何も出てなくても「正しい」とは限らないです。お金の計算とか大事なやつは、式のほうも見てあげてください。
+
+ほかに変わったところは [v3.4.0 のリリースノート](https://github.com/YUMEMl/Noahs-Ark/releases/tag/v3.4.0)にあります。
 
 <!-- en -->
-Ask a small local model to do some arithmetic and it will often write the right formula, then get only the final number wrong.
+Ask a small local model to do some math and it'll often get the formula right, then quietly fumble the answer.
 
-For example:
+Like this one:
 
 ```
 (3480 * 27) + (1250 * 14) + 1800 = 92900
 ```
 
-It looks plausible, but the answer is **113,260**. Because the formula is right, it is easy to read straight past it.
+Looks fine, right? It's actually **113,260**. Not even close.
 
-## The app does the sum again
+When the formula checks out, it's really easy to trust the number too.
 
-Since v3.4.0, the app recalculates the equations in a reply once it has finished. If one does not add up, the right value appears below the reply. The reply itself is never changed.
+## So the app checks the math
 
-Rounded and approximate values are fine as long as they are close enough.
+Since v3.4.0, the app redoes the equations in a reply once it's finished. If one doesn't add up, you'll see the right value below the reply.
 
-## What it cannot do
+It doesn't touch the reply itself. It just gives you a nudge.
 
-It only checks whether an equation written in the reply matches its stated result.
+Rounded or "about" numbers get a pass if they're close enough. We're not that picky.
 
-- It cannot tell when the formula itself is wrong
-- It skips anything it cannot read in full, such as variables, powers or mixed units
+## It can't catch everything
 
-So no warning does not mean the answer is correct. When a number matters, check the formula too.
+All it checks is whether an equation in the reply matches its answer.
 
-The [v3.4.0 release notes](https://github.com/YUMEMl/Noahs-Ark/releases/tag/v3.4.0) list the other changes.
+- If the formula itself is wrong, it won't notice
+- Variables, powers and mixed units get skipped
+
+So no warning doesn't mean it's right. If it matters, like anything with money, give the formula a look too.
+
+The rest of what changed is in the [v3.4.0 release notes](https://github.com/YUMEMl/Noahs-Ark/releases/tag/v3.4.0).

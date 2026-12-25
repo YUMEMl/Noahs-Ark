@@ -794,6 +794,13 @@ html[lang="ja"] .article-section .wrap-narrow p {
 
 /* ---------- Blog (built by blog/build.ts) ---------- */
 
+/* Yu Gothic UI squeezes kana to fit menus, so Japanese posts use text faces instead. */
+html[lang="ja"] .blog {
+  --font: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "BIZ UDPGothic", "Meiryo", sans-serif;
+  --font-display: var(--font);
+  font-family: var(--font);
+}
+
 .post-list {
   margin: 0;
   padding: 0 0 var(--gap-section);

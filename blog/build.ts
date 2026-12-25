@@ -128,7 +128,7 @@ function page(template: string, p: Page): string {
   <link rel="stylesheet" href="${up}assets/styles.css" />
   <script src="${up}assets/site.js"></script>
 </head>
-${deepen(top)}<main id="main">
+${deepen(top)}<main id="main" class="blog">
 ${p.main}
   ${deepen(template.slice(mainEnd))}`;
 }
