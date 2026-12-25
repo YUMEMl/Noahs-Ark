@@ -33,6 +33,9 @@ const SCALES: Record<string, number> = {
 const CONVERTIBLE_UNIT =
   /^(?:年|[ヶか]月|カ月|週間?|日|時間|分|秒|km|cm|mm|m|kg|mg|g|ml|mL|L|KB|MB|GB|TB)$/;
 
+/** Marks that tie a number to the one before or after it: "2·3", "1〜3", "5 ± 1". */
+const JOINS_NUMBERS = /^[·⋅∙・･〜～~±∓]$/;
+
 const NUMBER = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/;
 const UNIT =
   /^(百万|千|万|億|兆)?(円|ドル|個|人|名|本|枚|台|件|回|冊|点|ポイント|倍|歳|年|[ヶか]月|カ月|週間?|日|時間|分|秒|(?:km|cm|mm|kg|mg|ml|mL|KB|MB|GB|TB|m|g|L)(?![A-Za-z]))?/;
@@ -235,6 +238,9 @@ function formulaBefore(tokens: Token[], end: number, continuesLine: boolean): To
     return null;
   }
   if (before?.kind === "other") {
+    // Only between numbers: "・3 + 4" is a bullet
+    const joined = tokens[start - 2]?.kind;
+    if (JOINS_NUMBERS.test(before.text) && (joined === "num" || joined === "close")) return null;
     // "価格8×0.5＋品質6×0.3 = 5.8": a label inside a longer formula, so this is only its tail
     let label = start - 1;
     while (tokens[label]?.kind === "other" && !/^[。．;；]$/.test(textOf(tokens[label]))) label -= 1;
@@ -286,6 +292,8 @@ function checkLine(line: string, continuesLine: boolean): ArithmeticMismatch[] {
       // "= 2.8 + 3.15" is a step, not the result
       if (after.kind === "op" || after.kind === "num") return;
       if (after.kind === "other") {
+        // "= 4〜6", "= 7 ± 1": the result is a range
+        if (JOINS_NUMBERS.test(after.text)) return;
         if (/^[\^!²³]$/.test(after.text)) return;
         if (/^(?:余|あ|remainder|R\d*|r\d*|[kKMBT]|bn|thousand|million|billion|trillion)$/.test(after.text)) {
           return;
