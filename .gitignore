@@ -3,6 +3,7 @@ node_modules/
 
 # Build outputs
 dist/
+site/blog/
 src-tauri/target/
 companion/target/
 

@@ -4,6 +4,9 @@ All notable changes to Noah's Ark are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Website Blog (`blog/`, `pages.yml`)**: The website has a blog in Japanese and English. A Markdown file added to `blog/posts/` is built into a page when the site is deployed.
+
 ## [3.4.0] - 2026-12-24
 
 ### Added
