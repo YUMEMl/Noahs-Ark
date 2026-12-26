@@ -198,7 +198,7 @@ console.log(response.choices[0].message.content);
 
 ## Building from source
 
-Prerequisites: Rust (stable + `clippy`), Bun (`>= 1.2`), Windows WebView2 Runtime, and MSVC Build Tools.
+Prerequisites: Rust (stable + `clippy`), Bun (`>= 1.4`), Windows WebView2 Runtime, and MSVC Build Tools.
 
 ```powershell
 bun install

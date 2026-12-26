@@ -4,6 +4,9 @@ All notable changes to Noah's Ark are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Website Blog (`blog/`, `pages.yml`)**: The website has a blog in Japanese and English. A Markdown file added to `blog/posts/` is built into a page when the site is deployed.
+
 ### Fixed
 - **Wrong Calculation Warnings (`arithmeticCheck.ts`)**: A formula written with a dot as the multiplication sign (`2·3 + 1 = 7`), a range (`1〜3 + 2 = 3〜5`) or a tolerance (`5 ± 1 + 2 = 7 ± 1`) was checked from the middle and reported as a mistake. Such formulas are now skipped.
 
