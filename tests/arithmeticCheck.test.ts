@@ -97,6 +97,28 @@ describe("findArithmeticMismatches", () => {
     }
   });
 
+  test("never checks part of a formula joined by a dot, range or plus-minus mark", () => {
+    for (const unclear of [
+      // A dot used as the multiplication sign
+      "2·3 + 1 = 7",
+      "2 ⋅ 3 + 1 = 7",
+      "2 ∙ 3 + 1 = 7",
+      "2 ・ 3 + 1 = 7",
+      // Ranges and tolerances
+      "1〜3 + 2 = 3〜5",
+      "1～3 + 2 = 3～5",
+      "5 ± 1 + 2 = 7 ± 1",
+      "2 + 3 = 4〜6",
+      "2 + 3 = 4 ± 1",
+    ]) {
+      expect(find(unclear), unclear).toEqual([]);
+    }
+    // The same marks as a Japanese bullet or "about" do not hide a mistake
+    for (const prose of ["・3 + 4 = 8", "合計は～3 + 4 = 8"]) {
+      expect(find(prose), prose).toHaveLength(1);
+    }
+  });
+
   test("skips indented code but still reads list items", () => {
     for (const code of [
       "Example:\n\n    1 + 1 = 3\n    2 + 2 = 5",
